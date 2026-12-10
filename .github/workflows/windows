@@ -1,0 +1,65 @@
+name: Build Windows EXE
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build-exe:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install dependencies & Build Web
+        run: |
+          npm install
+          npm run build
+
+      - name: Configure Electron & Build Portable EXE
+        shell: pwsh
+        run: |
+          npm install --save-dev electron electron-builder
+          @"
+          const { app, BrowserWindow } = require('electron');
+          const path = require('path');
+          function createWindow() {
+            const win = new BrowserWindow({
+              width: 1280,
+              height: 800,
+              autoHideMenuBar: true,
+              webPreferences: { nodeIntegration: false, contextIsolation: true }
+            });
+            win.loadFile(path.join(__dirname, 'dist', 'index.html'));
+          }
+          app.whenReady().then(createWindow);
+          app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
+          "@ | Out-File -FilePath electron-main.js -Encoding utf8
+
+          node -e "
+            const fs = require('fs');
+            const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
+            pkg.main = 'electron-main.js';
+            pkg.build = {
+              appId: 'com.abdulqaher.circuit',
+              productName: 'AbdulqaherCircuit',
+              directories: { output: 'release' },
+              files: ['dist/**/*', 'electron-main.js'],
+              win: { target: 'portable' }
+            };
+            fs.writeFileSync('package.json', JSON.stringify(pkg, null, 2));
+          "
+
+          npx electron-builder --win portable
+
+      - name: Upload Windows EXE Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Abdulqaher-Circuit-Windows-EXE
+          path: release/*.exe
