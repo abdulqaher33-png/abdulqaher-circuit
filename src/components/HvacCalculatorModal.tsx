@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Calculator, Snowflake, Wind, ThermometerSnowflake, Wrench, X } from 'lucide-react';
+import { SmartNumberInput } from './SmartNumberInput';
 
 interface HvacCalculatorModalProps {
   open: boolean;
@@ -381,24 +382,24 @@ export const HvacCalculatorModal: React.FC<HvacCalculatorModalProps> = ({ open, 
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-950/55 backdrop-blur-xs flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-slate-950/55 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-5xl rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
+        className="w-full max-w-5xl rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl overflow-hidden flex flex-col max-h-[93dvh]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-md bg-sky-600 text-white flex items-center justify-center">
+        <div className="flex items-center justify-between px-3.5 sm:px-5 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60 gap-2 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-md bg-sky-600 text-white flex items-center justify-center shrink-0">
               <Calculator className="w-4 h-4" />
             </div>
-            <div>
-              <h2 className="text-base font-bold text-slate-900 dark:text-slate-100">
+            <div className="min-w-0">
+              <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 truncate">
                 حاسبة هندسة التكييف والتبريد الشاملة (HVAC & Refrigeration)
               </h2>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              <p className="text-[10.5px] sm:text-[11px] text-slate-500 dark:text-slate-400 truncate">
                 حسابات الأحمال الحرارية، الدكت، غرف التبريد، ضغوط الفريون، المواسير النحاسية، والمكثفات
               </p>
             </div>
@@ -406,14 +407,14 @@ export const HvacCalculatorModal: React.FC<HvacCalculatorModalProps> = ({ open, 
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-500"
+            className="p-1.5 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-500 shrink-0 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Navigation Tabs */}
-        <div className="flex items-center gap-1.5 px-5 pt-3 border-b border-slate-200 dark:border-slate-800 overflow-x-auto bg-white dark:bg-slate-900">
+        <div className="no-scrollbar flex items-center gap-1 sm:gap-1.5 px-3 sm:px-5 pt-2.5 border-b border-slate-200 dark:border-slate-800 overflow-x-auto bg-white dark:bg-slate-900 shrink-0">
           {[
             { id: 'cooling_load' as CalcTab, label: 'حمل التبريد والتكييف (BTU / Ton)', icon: Snowflake },
             { id: 'duct_sizing' as CalcTab, label: 'حساب الدكت وتدفق الهواء', icon: Wind },
@@ -427,7 +428,7 @@ export const HvacCalculatorModal: React.FC<HvacCalculatorModalProps> = ({ open, 
                 key={t.id}
                 type="button"
                 onClick={() => setTab(t.id)}
-                className={`flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap shrink-0 ${
+                className={`flex items-center gap-1.5 px-3 sm:px-3.5 py-2 sm:py-2.5 text-xs font-semibold border-b-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   active
                     ? 'border-sky-600 text-sky-700 dark:text-sky-400 bg-sky-50/60 dark:bg-sky-950/30 rounded-t'
                     : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
@@ -441,7 +442,7 @@ export const HvacCalculatorModal: React.FC<HvacCalculatorModalProps> = ({ open, 
         </div>
 
         {/* Body */}
-        <div className="p-5 overflow-y-auto flex-1 text-xs">
+        <div className="p-3.5 sm:p-5 overflow-y-auto flex-1 text-xs">
           {/* TAB 1: COOLING LOAD */}
           {tab === 'cooling_load' && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
@@ -450,15 +451,15 @@ export const HvacCalculatorModal: React.FC<HvacCalculatorModalProps> = ({ open, 
                 <div className="grid grid-cols-3 gap-2">
                   <div>
                     <label className="block text-[11px] text-slate-500 mb-1">الطول (م)</label>
-                    <input type="number" min={1} max={100} step={0.5} value={roomL} onChange={(e) => setRoomL(Number(e.target.value) || 1)} className="w-full px-2.5 py-1.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono" />
+                    <SmartNumberInput min={1} max={100} step={0.5} fallback={5} value={roomL} onChange={setRoomL} className="w-full h-8" inputClassName="text-xs px-1" />
                   </div>
                   <div>
                     <label className="block text-[11px] text-slate-500 mb-1">العرض (م)</label>
-                    <input type="number" min={1} max={100} step={0.5} value={roomW} onChange={(e) => setRoomW(Number(e.target.value) || 1)} className="w-full px-2.5 py-1.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono" />
+                    <SmartNumberInput min={1} max={100} step={0.5} fallback={4} value={roomW} onChange={setRoomW} className="w-full h-8" inputClassName="text-xs px-1" />
                   </div>
                   <div>
                     <label className="block text-[11px] text-slate-500 mb-1">الارتفاع (م)</label>
-                    <input type="number" min={2} max={15} step={0.2} value={roomH} onChange={(e) => setRoomH(Number(e.target.value) || 2.5)} className="w-full px-2.5 py-1.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono" />
+                    <SmartNumberInput min={2} max={15} step={0.2} fallback={3} value={roomH} onChange={setRoomH} className="w-full h-8" inputClassName="text-xs px-1" />
                   </div>
                 </div>
 
@@ -503,15 +504,15 @@ export const HvacCalculatorModal: React.FC<HvacCalculatorModalProps> = ({ open, 
                 <div className="grid grid-cols-3 gap-2">
                   <div>
                     <label className="block text-[11px] text-slate-500 mb-1">عدد الأشخاص</label>
-                    <input type="number" min={0} max={500} value={occupants} onChange={(e) => setOccupants(Math.max(0, Number(e.target.value)))} className="w-full px-2.5 py-1.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono" />
+                    <SmartNumberInput min={0} max={500} step={1} fallback={3} value={occupants} onChange={setOccupants} className="w-full h-8" inputClassName="text-xs px-1" />
                   </div>
                   <div>
                     <label className="block text-[11px] text-slate-500 mb-1">أجهزة/إنارة (W)</label>
-                    <input type="number" min={0} max={50000} step={100} value={equipWatts} onChange={(e) => setEquipWatts(Math.max(0, Number(e.target.value)))} className="w-full px-2.5 py-1.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono" />
+                    <SmartNumberInput min={0} max={50000} step={100} fallback={500} value={equipWatts} onChange={setEquipWatts} className="w-full h-8" inputClassName="text-xs px-1" />
                   </div>
                   <div>
                     <label className="block text-[11px] text-slate-500 mb-1">كفاءة (EER)</label>
-                    <input type="number" min={7} max={20} step={0.5} value={eer} onChange={(e) => setEer(Math.max(7, Number(e.target.value) || 10))} className="w-full px-2.5 py-1.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono" />
+                    <SmartNumberInput min={7} max={20} step={0.5} fallback={11.5} value={eer} onChange={setEer} className="w-full h-8" inputClassName="text-xs px-1" />
                   </div>
                 </div>
               </div>
@@ -583,11 +584,11 @@ export const HvacCalculatorModal: React.FC<HvacCalculatorModalProps> = ({ open, 
                 <div className="grid grid-cols-3 gap-2">
                   <div className="col-span-2">
                     <label className="block text-[11px] text-slate-500 mb-1">كمية التدفق</label>
-                    <input type="number" min={20} max={50000} step={50} value={airflowInput} onChange={(e) => setAirflowInput(Math.max(20, Number(e.target.value) || 20))} className="w-full px-2.5 py-1.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono" />
+                    <SmartNumberInput min={20} max={50000} step={50} fallback={1200} value={airflowInput} onChange={setAirflowInput} className="w-full h-8" inputClassName="text-xs px-1.5" />
                   </div>
                   <div>
                     <label className="block text-[11px] text-slate-500 mb-1">الوحدة</label>
-                    <select value={airflowUnit} onChange={(e) => setAirflowUnit(e.target.value as typeof airflowUnit)} className="w-full px-2 py-1.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono">
+                    <select value={airflowUnit} onChange={(e) => setAirflowUnit(e.target.value as typeof airflowUnit)} className="w-full h-8 px-2 py-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono">
                       <option value="cfm">CFM</option>
                       <option value="cmh">m³/h</option>
                       <option value="ls">L/s</option>
@@ -596,17 +597,23 @@ export const HvacCalculatorModal: React.FC<HvacCalculatorModalProps> = ({ open, 
                 </div>
 
                 <div>
-                  <label className="block text-[11px] text-slate-500 mb-1">
-                    معدل الاحتكاك (Pa/m): <span className="font-mono font-semibold">{frictionPaPerM} Pa/m</span>
-                  </label>
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <label className="text-[11px] text-slate-500">
+                      معدل الاحتكاك (Pa/m):
+                    </label>
+                    <SmartNumberInput min={0.4} max={2.0} step={0.1} fallback={1.0} value={frictionPaPerM} onChange={setFrictionPaPerM} className="w-28 h-6" inputClassName="text-[11px] px-1" />
+                  </div>
                   <input type="range" min={0.4} max={2.0} step={0.1} value={frictionPaPerM} onChange={(e) => setFrictionPaPerM(Number(e.target.value))} className="w-full accent-sky-600" />
                   <p className="text-[10px] text-slate-400 mt-0.5">القيمة القياسية لمجاري الصاج: 0.8 – 1.2 Pa/m (منخفض الضوضاء)</p>
                 </div>
 
                 <div>
-                  <label className="block text-[11px] text-slate-500 mb-1">
-                    نسبة أبعاد المستطيل (العرض : الارتفاع): <span className="font-mono font-semibold">{aspectRatio}:1</span>
-                  </label>
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <label className="text-[11px] text-slate-500">
+                      نسبة أبعاد المستطيل:
+                    </label>
+                    <SmartNumberInput min={1.0} max={4.0} step={0.25} fallback={1.5} value={aspectRatio} onChange={setAspectRatio} className="w-28 h-6" inputClassName="text-[11px] px-1" />
+                  </div>
                   <input type="range" min={1.0} max={4.0} step={0.25} value={aspectRatio} onChange={(e) => setAspectRatio(Number(e.target.value))} className="w-full accent-sky-600" />
                 </div>
               </div>
@@ -662,30 +669,30 @@ export const HvacCalculatorModal: React.FC<HvacCalculatorModalProps> = ({ open, 
                 <div className="grid grid-cols-3 gap-2">
                   <div>
                     <label className="block text-[11px] text-slate-500 mb-1">الطول (م)</label>
-                    <input type="number" min={1.5} max={50} step={0.5} value={crL} onChange={(e) => setCrL(Number(e.target.value) || 2)} className="w-full px-2 py-1.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono" />
+                    <SmartNumberInput min={1.5} max={50} step={0.5} fallback={4} value={crL} onChange={setCrL} className="w-full h-8" inputClassName="text-xs px-1" />
                   </div>
                   <div>
                     <label className="block text-[11px] text-slate-500 mb-1">العرض (م)</label>
-                    <input type="number" min={1.5} max={50} step={0.5} value={crW} onChange={(e) => setCrW(Number(e.target.value) || 2)} className="w-full px-2 py-1.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono" />
+                    <SmartNumberInput min={1.5} max={50} step={0.5} fallback={3} value={crW} onChange={setCrW} className="w-full h-8" inputClassName="text-xs px-1" />
                   </div>
                   <div>
                     <label className="block text-[11px] text-slate-500 mb-1">الارتفاع (م)</label>
-                    <input type="number" min={2} max={10} step={0.2} value={crH} onChange={(e) => setCrH(Number(e.target.value) || 2.5)} className="w-full px-2 py-1.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono" />
+                    <SmartNumberInput min={2} max={10} step={0.2} fallback={2.8} value={crH} onChange={setCrH} className="w-full h-8" inputClassName="text-xs px-1" />
                   </div>
                 </div>
 
                 <div className="grid grid-cols-3 gap-2">
                   <div>
                     <label className="block text-[11px] text-slate-500 mb-1">حرارة الغرفة (°C)</label>
-                    <input type="number" min={-30} max={15} value={crTemp} onChange={(e) => setCrTemp(Number(e.target.value))} className="w-full px-2 py-1.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono" />
+                    <SmartNumberInput min={-30} max={15} step={1} fallback={-18} value={crTemp} onChange={setCrTemp} className="w-full h-8" inputClassName="text-xs px-1" />
                   </div>
                   <div>
                     <label className="block text-[11px] text-slate-500 mb-1">المحيط (°C)</label>
-                    <input type="number" min={20} max={55} value={crAmbient} onChange={(e) => setCrAmbient(Number(e.target.value))} className="w-full px-2 py-1.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono" />
+                    <SmartNumberInput min={20} max={55} step={1} fallback={40} value={crAmbient} onChange={setCrAmbient} className="w-full h-8" inputClassName="text-xs px-1" />
                   </div>
                   <div>
                     <label className="block text-[11px] text-slate-500 mb-1">عزل البانل</label>
-                    <select value={panelMm} onChange={(e) => setPanelMm(Number(e.target.value))} className="w-full px-2 py-1.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono">
+                    <select value={panelMm} onChange={(e) => setPanelMm(Number(e.target.value))} className="w-full h-8 px-2 py-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono">
                       <option value={60}>60mm</option>
                       <option value={80}>80mm</option>
                       <option value={100}>100mm</option>
@@ -698,7 +705,7 @@ export const HvacCalculatorModal: React.FC<HvacCalculatorModalProps> = ({ open, 
                 <div className="grid grid-cols-2 gap-2">
                   <div>
                     <label className="block text-[11px] text-slate-500 mb-1">المنتج المخزن</label>
-                    <select value={productType} onChange={(e) => setProductType(e.target.value as typeof productType)} className="w-full px-2 py-1.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800">
+                    <select value={productType} onChange={(e) => setProductType(e.target.value as typeof productType)} className="w-full h-8 px-2 py-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800">
                       <option value="meat">لحوم حمراء</option>
                       <option value="poultry_fish">دواجن وأسماك</option>
                       <option value="produce">خضار وفواكه</option>
@@ -707,18 +714,18 @@ export const HvacCalculatorModal: React.FC<HvacCalculatorModalProps> = ({ open, 
                   </div>
                   <div>
                     <label className="block text-[11px] text-slate-500 mb-1">الكمية اليومية (kg)</label>
-                    <input type="number" min={0} max={50000} step={50} value={dailyIntakeKg} onChange={(e) => setDailyIntakeKg(Math.max(0, Number(e.target.value)))} className="w-full px-2 py-1.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono" />
+                    <SmartNumberInput min={0} max={50000} step={50} fallback={600} value={dailyIntakeKg} onChange={setDailyIntakeKg} className="w-full h-8" inputClassName="text-xs px-1" />
                   </div>
                 </div>
 
                 <div className="grid grid-cols-2 gap-2">
                   <div>
                     <label className="block text-[11px] text-slate-500 mb-1">حرارة دخول المنتج (°C)</label>
-                    <input type="number" min={-20} max={40} value={entryTemp} onChange={(e) => setEntryTemp(Number(e.target.value))} className="w-full px-2 py-1.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono" />
+                    <SmartNumberInput min={-20} max={40} step={1} fallback={15} value={entryTemp} onChange={setEntryTemp} className="w-full h-8" inputClassName="text-xs px-1" />
                   </div>
                   <div>
                     <label className="block text-[11px] text-slate-500 mb-1">ساعات التشغيل/يوم</label>
-                    <input type="number" min={12} max={22} value={runHours} onChange={(e) => setRunHours(Math.min(22, Math.max(12, Number(e.target.value))))} className="w-full px-2 py-1.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono" />
+                    <SmartNumberInput min={12} max={22} step={1} fallback={18} value={runHours} onChange={setRunHours} className="w-full h-8" inputClassName="text-xs px-1" />
                   </div>
                 </div>
               </div>
@@ -801,19 +808,19 @@ export const HvacCalculatorModal: React.FC<HvacCalculatorModalProps> = ({ open, 
                   <div className="grid grid-cols-2 gap-2">
                     <div>
                       <label className="block text-[11px] text-slate-500 mb-1">حرارة المبخر (°C)</label>
-                      <input type="number" min={-35} max={18} value={evapTemp} onChange={(e) => setEvapTemp(Number(e.target.value))} className="w-full px-2 py-1.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono" />
+                      <SmartNumberInput min={-35} max={18} step={1} fallback={5} value={evapTemp} onChange={setEvapTemp} className="w-full h-8" inputClassName="text-xs px-1" />
                     </div>
                     <div>
                       <label className="block text-[11px] text-slate-500 mb-1">حرارة المكثف (°C)</label>
-                      <input type="number" min={25} max={68} value={condTemp} onChange={(e) => setCondTemp(Number(e.target.value))} className="w-full px-2 py-1.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono" />
+                      <SmartNumberInput min={25} max={68} step={1} fallback={48} value={condTemp} onChange={setCondTemp} className="w-full h-8" inputClassName="text-xs px-1" />
                     </div>
                     <div>
                       <label className="block text-[11px] text-slate-500 mb-1">حرارة خط السحب (°C)</label>
-                      <input type="number" min={-25} max={35} value={suctionLineTemp} onChange={(e) => setSuctionLineTemp(Number(e.target.value))} className="w-full px-2 py-1.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono" />
+                      <SmartNumberInput min={-25} max={35} step={1} fallback={12} value={suctionLineTemp} onChange={setSuctionLineTemp} className="w-full h-8" inputClassName="text-xs px-1" />
                     </div>
                     <div>
                       <label className="block text-[11px] text-slate-500 mb-1">حرارة خط السائل (°C)</label>
-                      <input type="number" min={15} max={60} value={liquidLineTemp} onChange={(e) => setLiquidLineTemp(Number(e.target.value))} className="w-full px-2 py-1.5 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono" />
+                      <SmartNumberInput min={15} max={60} step={1} fallback={42} value={liquidLineTemp} onChange={setLiquidLineTemp} className="w-full h-8" inputClassName="text-xs px-1" />
                     </div>
                   </div>
                 </div>
@@ -857,11 +864,11 @@ export const HvacCalculatorModal: React.FC<HvacCalculatorModalProps> = ({ open, 
                   <div className="grid grid-cols-2 gap-2">
                     <div>
                       <label className="block text-[11px] text-slate-500 mb-1">القدرة (طن تبريد TR)</label>
-                      <input type="number" min={0.5} max={25} step={0.5} value={pipeTon} onChange={(e) => setPipeTon(Math.max(0.5, Number(e.target.value)))} className="w-full px-2 py-1.5 rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-mono" />
+                      <SmartNumberInput min={0.5} max={25} step={0.5} fallback={2} value={pipeTon} onChange={setPipeTon} className="w-full h-8" inputClassName="text-xs px-1" />
                     </div>
                     <div>
                       <label className="block text-[11px] text-slate-500 mb-1">طول المسار (متر)</label>
-                      <input type="number" min={2} max={60} value={pipeLenM} onChange={(e) => setPipeLenM(Math.max(2, Number(e.target.value)))} className="w-full px-2 py-1.5 rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-mono" />
+                      <SmartNumberInput min={2} max={60} step={1} fallback={8} value={pipeLenM} onChange={setPipeLenM} className="w-full h-8" inputClassName="text-xs px-1" />
                     </div>
                   </div>
                   <div className="grid grid-cols-2 gap-2 pt-1">
@@ -886,7 +893,7 @@ export const HvacCalculatorModal: React.FC<HvacCalculatorModalProps> = ({ open, 
                   <div className="grid grid-cols-2 gap-2">
                     <div>
                       <label className="block text-[11px] text-slate-500 mb-1">قدرة الضاغط (kW)</label>
-                      <input type="number" min={0.2} max={45} step={0.2} value={elecPowerKw} onChange={(e) => setElecPowerKw(Math.max(0.2, Number(e.target.value)))} className="w-full px-2 py-1.5 rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-mono" />
+                      <SmartNumberInput min={0.2} max={45} step={0.2} fallback={2.2} value={elecPowerKw} onChange={setElecPowerKw} className="w-full h-8" inputClassName="text-xs px-1" />
                     </div>
                     <div>
                       <label className="block text-[11px] text-slate-500 mb-1">نظام التغذية</label>

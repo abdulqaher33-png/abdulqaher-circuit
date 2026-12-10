@@ -1,0 +1,82 @@
+name: Build Native Apps (Windows EXE, Android APK, iOS)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+jobs:
+  build-windows-exe:
+    name: Build Windows Executable (.exe)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install & Build Web Assets
+        run: |
+          npm install
+          npm run build
+      - name: Build Windows Setup & Portable EXE
+        working-directory: electron
+        run: |
+          npm install
+          npm run dist:win
+      - uses: actions/upload-artifact@v4
+        with:
+          name: abdulqaher-windows-exe
+          path: release-desktop/*.exe
+
+  build-android-apk:
+    name: Build Android App (.apk)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+      - name: Build Web Assets & Capacitor Android Project
+        run: |
+          npm install
+          npm run build
+          npm install --no-save @capacitor/core @capacitor/cli @capacitor/android
+          npx cap add android
+          npx cap sync android
+      - name: Compile Android Debug APK
+        working-directory: android
+        run: ./gradlew assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: abdulqaher-android-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+
+  build-ios-ipa:
+    name: Build iOS App Archive (iPhone / iPad)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build Web Assets & Capacitor iOS Project
+        run: |
+          npm install
+          npm run build
+          npm install --no-save @capacitor/core @capacitor/cli @capacitor/ios
+          npx cap add ios
+          npx cap sync ios
+      - name: Build Unsigned iOS IPA
+        run: |
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release -sdk iphoneos CODE_SIGNING_ALLOWED=NO CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO -archivePath build/App.xcarchive archive
+          mkdir -p Payload
+          cp -r build/App.xcarchive/Products/Applications/App.app Payload/
+          zip -r abdulqaher-ios-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: abdulqaher-ios-ipa
+          path: abdulqaher-ios-unsigned.ipa

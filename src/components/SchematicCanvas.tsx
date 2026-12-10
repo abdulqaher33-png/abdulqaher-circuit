@@ -17,6 +17,16 @@ import { SchematicSymbol } from './SchematicSymbol';
 export type EditorTool = 'select' | 'wire' | 'pan';
 export type ComponentVisualStyle = 'realistic' | 'iec';
 
+export interface TracingBackground {
+  dataUrl: string;
+  width: number;
+  height: number;
+  opacity: number;
+  scale: number;
+  offsetX: number;
+  offsetY: number;
+}
+
 interface WiringDraft {
   fromComponentId: string;
   fromTerminalId: string;
@@ -29,6 +39,7 @@ interface SchematicCanvasProps {
   components: CircuitComponent[];
   wires: CircuitWire[];
   simState: SimulationState;
+  tracingBg?: TracingBackground | null;
   tool: EditorTool;
   componentStyle: ComponentVisualStyle;
   activeWireType: WireType;
@@ -66,6 +77,8 @@ const WIRE_COLORS: Record<WireType, string> = {
   N: '#2563eb',
   PE: '#16a34a',
   control: '#475569',
+  pneumatic: '#06b6d4',
+  hydraulic: '#ea580c',
 };
 
 const POTENTIAL_COLORS: Record<Potential, string> = {
@@ -78,6 +91,10 @@ const POTENTIAL_COLORS: Record<Potential, string> = {
   N24: '#2563eb',
   P12: '#ea580c',
   N12: '#0284c7',
+  AIR_P: '#06b6d4',
+  AIR_E: '#67e8f9',
+  HYD_P: '#f97316',
+  HYD_T: '#b45309',
 };
 
 const INTERACTIVE_TYPES = new Set<ComponentType>([
@@ -97,12 +114,19 @@ const INTERACTIVE_TYPES = new Set<ComponentType>([
   'hp_lp_switch',
   'defrost_timer',
   'bimetal_thermostat',
+  'pressure_switch',
+  'valve_manual',
+  'valve_3_2_sol',
+  'valve_5_2_sol',
+  'valve_5_2_dbl',
+  'valve_4_3_hyd',
 ]);
 
 export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
   components,
   wires,
   simState,
+  tracingBg,
   tool,
   componentStyle,
   selectedComponentId,
@@ -659,6 +683,20 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
         <rect width="100%" height="100%" fill="url(#majorGrid)" />
 
         <g transform={`translate(${pan.x}, ${pan.y}) scale(${zoom})`}>
+          {/* Optional Photo Tracing Background Layer */}
+          {tracingBg && (
+            <image
+              href={tracingBg.dataUrl}
+              x={tracingBg.offsetX}
+              y={tracingBg.offsetY}
+              width={tracingBg.width * tracingBg.scale}
+              height={tracingBg.height * tracingBg.scale}
+              opacity={tracingBg.opacity}
+              preserveAspectRatio="xMidYMid meet"
+              pointerEvents="none"
+            />
+          )}
+
           {/* Smart Drag Alignment Guides */}
           {alignmentGuides.xs.map((gx) => (
             <line
@@ -696,8 +734,14 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
             const pathD = pointsToSvgPath(pts);
             const isSelected = selectedWireId === w.id;
             const livePot = simState.running ? simState.energizedWires[w.id] : undefined;
+            const isFluidHose = w.wireType === 'pneumatic' || w.wireType === 'hydraulic';
             const isLiveHot =
-              livePot === 'L1' || livePot === 'L2' || livePot === 'L3' || livePot === 'P24';
+              livePot === 'L1' ||
+              livePot === 'L2' ||
+              livePot === 'L3' ||
+              livePot === 'P24' ||
+              livePot === 'AIR_P' ||
+              livePot === 'HYD_P';
 
             const baseStroke = simState.running
               ? livePot && livePot !== 'energized'
@@ -731,7 +775,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
                   d={pathD}
                   fill="none"
                   stroke={baseStroke}
-                  strokeWidth={isSelected ? 2.8 : isLiveHot ? 2.4 : 1.9}
+                  strokeWidth={isSelected ? 3.2 : isLiveHot ? (isFluidHose ? 3.2 : 2.4) : isFluidHose ? 2.5 : 1.9}
                   strokeOpacity={simState.running && !livePot ? 0.38 : 1}
                   strokeDasharray={w.wireType === 'PE' ? '5 4' : undefined}
                   strokeLinecap="round"
@@ -931,67 +975,135 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
         </g>
       </svg>
 
-      {/* Quick Floating Toolbar Above Selected Component (Design Mode) */}
-      {!simState.running && selectedComp && !draggingCompId && !wiring && (() => {
+      {/* Clear Component Name Banner & Quick Toolbar Above Clicked Component (Design & Simulation) */}
+      {selectedComp && !draggingCompId && !wiring && (() => {
         const def = COMPONENT_CATALOG[selectedComp.type];
+        const rt = simState.components[selectedComp.id];
         const boxH = selectedComp.rotation === 90 || selectedComp.rotation === 270 ? def.width : def.height;
-        const sx = selectedComp.x * zoom + pan.x;
-        const sy = (selectedComp.y - boxH / 2) * zoom + pan.y - 38;
-        if (sy < 4 || sx < 20) return null;
+        const cw = containerRef.current?.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 800);
+        const rawSx = selectedComp.x * zoom + pan.x;
+        const clampedSx = Math.max(145, Math.min(Math.max(145, cw - 145), rawSx));
+        const offsetTop = simState.running ? 48 : 72;
+        const sy = Math.max(8, (selectedComp.y - boxH / 2) * zoom + pan.y - offsetTop);
+        const baseCatName = def.nameAr.split(' (')[0];
+        const customLabel =
+          selectedComp.label &&
+          selectedComp.label.trim() &&
+          selectedComp.label.trim() !== baseCatName &&
+          selectedComp.label.trim() !== def.nameAr
+            ? selectedComp.label.trim()
+            : null;
         return (
           <div
-            style={{ left: sx, top: sy, transform: 'translateX(-50%)' }}
-            className="no-print absolute z-20 flex items-center gap-1 px-1.5 py-1 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-md text-[11px]"
+            style={{ left: clampedSx, top: sy, transform: 'translateX(-50%)' }}
+            onClick={(e) => e.stopPropagation()}
+            onPointerDown={(e) => e.stopPropagation()}
+            className="no-print absolute z-20 flex flex-col items-stretch max-w-[min(92vw,22rem)] rounded-lg bg-white/95 dark:bg-slate-900/95 border border-sky-300 dark:border-sky-700 shadow-lg text-[11px] overflow-hidden"
           >
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                setEditingComp({
-                  id: selectedComp.id,
-                  tag: selectedComp.tag,
-                  label: selectedComp.label,
-                });
-              }}
-              title="تعديل الرمز الهندسي والاسم (نقر مزدوج أيضاً)"
-              className="flex items-center gap-1 px-2 py-0.5 rounded hover:bg-sky-50 dark:hover:bg-sky-950/50 text-sky-700 dark:text-sky-300 font-medium"
-            >
-              <Edit3 className="w-3 h-3" />
-              تعديل الرمز والاسم
-            </button>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onRotateComponent(selectedComp.id);
-              }}
-              title="تدوير 90° (R)"
-              className="px-2 py-0.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 font-medium"
-            >
-              تدوير
-            </button>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onDuplicateComponent(selectedComp.id);
-              }}
-              title="تكرار القطعة (Ctrl+D)"
-              className="px-2 py-0.5 rounded hover:bg-sky-50 dark:hover:bg-sky-950/50 text-sky-700 dark:text-sky-300 font-medium"
-            >
-              تكرار
-            </button>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onDeleteSelected();
-              }}
-              title="حذف (Delete)"
-              className="px-2 py-0.5 rounded hover:bg-red-50 dark:hover:bg-red-950/50 text-red-600 dark:text-red-400 font-medium"
-            >
-              حذف
-            </button>
+            {/* Component Name & Tag Header Strip */}
+            <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 bg-sky-50 dark:bg-sky-950/60 border-b border-sky-200/80 dark:border-sky-800/70">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="px-1.5 py-0.5 rounded bg-sky-600 text-white font-mono font-bold text-[10px] shrink-0">
+                  {selectedComp.tag}
+                </span>
+                <span className="font-bold text-slate-900 dark:text-slate-100 truncate">
+                  {def.nameAr}
+                </span>
+                {customLabel && (
+                  <span className="text-slate-500 dark:text-slate-400 truncate hidden sm:inline">
+                    ({customLabel})
+                  </span>
+                )}
+              </div>
+              {simState.running && rt && (
+                <span
+                  className={`font-mono text-[10px] font-semibold shrink-0 ${
+                    rt.fault
+                      ? 'text-red-600 dark:text-red-400'
+                      : rt.energized || rt.active
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : 'text-slate-500 dark:text-slate-400'
+                  }`}
+                >
+                  {rt.fault
+                    ? 'عطل'
+                    : rt.energized || rt.active
+                    ? 'نشط'
+                    : 'متوقف'}
+                  {(rt.pressureBar ?? 0) > 0
+                    ? ` · ${rt.pressureBar?.toFixed(1)} bar`
+                    : (rt.appliedVoltage ?? 0) > 0
+                    ? ` · ${rt.appliedVoltage}V`
+                    : ''}
+                </span>
+              )}
+              {simState.running && (
+                <button
+                  type="button"
+                  onClick={() => onSelectComponent(null)}
+                  title="إخفاء الاسم"
+                  className="p-0.5 rounded hover:bg-sky-200/60 dark:hover:bg-sky-800/60 text-slate-500 dark:text-slate-300 cursor-pointer shrink-0"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              )}
+            </div>
+
+            {/* Design Mode Quick Action Buttons */}
+            {!simState.running && (
+              <div className="flex flex-wrap items-center justify-center gap-0.5 sm:gap-1 px-1.5 py-1">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setEditingComp({
+                      id: selectedComp.id,
+                      tag: selectedComp.tag,
+                      label: selectedComp.label,
+                    });
+                  }}
+                  title="تعديل الرمز الهندسي والاسم (نقر مزدوج أيضاً)"
+                  className="flex items-center gap-1 px-2 py-0.5 rounded hover:bg-sky-50 dark:hover:bg-sky-950/50 text-sky-700 dark:text-sky-300 font-medium whitespace-nowrap cursor-pointer"
+                >
+                  <Edit3 className="w-3 h-3" />
+                  <span className="hidden sm:inline">تعديل الرمز والاسم</span>
+                  <span className="sm:hidden">تعديل</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onRotateComponent(selectedComp.id);
+                  }}
+                  title="تدوير 90° (R)"
+                  className="px-2 py-0.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 font-medium whitespace-nowrap cursor-pointer"
+                >
+                  تدوير
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onDuplicateComponent(selectedComp.id);
+                  }}
+                  title="تكرار القطعة (Ctrl+D)"
+                  className="px-2 py-0.5 rounded hover:bg-sky-50 dark:hover:bg-sky-950/50 text-sky-700 dark:text-sky-300 font-medium whitespace-nowrap cursor-pointer"
+                >
+                  تكرار
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onDeleteSelected();
+                  }}
+                  title="حذف (Delete)"
+                  className="px-2 py-0.5 rounded hover:bg-red-50 dark:hover:bg-red-950/50 text-red-600 dark:text-red-400 font-medium whitespace-nowrap cursor-pointer"
+                >
+                  حذف
+                </button>
+              </div>
+            )}
           </div>
         );
       })()}
@@ -1000,18 +1112,24 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       {!simState.running && editingComp && (() => {
         const comp = componentsMap.get(editingComp.id);
         if (!comp) return null;
+        const cw = containerRef.current?.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 800);
+        const ch = containerRef.current?.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 600);
+        const halfPopW = Math.min(cw * 0.46, 144);
         const sx = comp.x * zoom + pan.x;
         const sy = comp.y * zoom + pan.y - 75;
         return (
           <div
             style={{
-              left: Math.max(160, Math.min(window.innerWidth - 180, sx)),
-              top: Math.max(120, Math.min(window.innerHeight - 180, sy)),
+              left: Math.max(halfPopW + 8, Math.min(Math.max(halfPopW + 8, cw - halfPopW - 8), sx)),
+              top: Math.max(135, Math.min(Math.max(135, ch - 135), sy)),
               transform: 'translate(-50%, -50%)',
             }}
             onClick={(e) => e.stopPropagation()}
+            onMouseDown={(e) => e.stopPropagation()}
+            onTouchStart={(e) => e.stopPropagation()}
             onPointerDown={(e) => e.stopPropagation()}
-            className="no-print absolute z-50 w-72 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 shadow-2xl p-3.5 space-y-3 text-xs animate-in fade-in zoom-in-95 duration-150"
+            onDoubleClick={(e) => e.stopPropagation()}
+            className="no-print select-text touch-auto absolute z-50 w-[min(92vw,18rem)] rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 shadow-2xl p-3.5 space-y-3 text-xs animate-in fade-in zoom-in-95 duration-150"
           >
             <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-2">
               <div className="font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
@@ -1039,11 +1157,19 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
                 onChange={(e) =>
                   setEditingComp((prev) => (prev ? { ...prev, tag: e.target.value } : null))
                 }
+                onDoubleClick={(e) => {
+                  e.stopPropagation();
+                  const el = e.currentTarget;
+                  requestAnimationFrame(() => {
+                    el.focus();
+                    el.select();
+                  });
+                }}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') handleSaveEdit();
                   if (e.key === 'Escape') setEditingComp(null);
                 }}
-                className="w-full px-2.5 py-1.5 text-xs font-mono font-bold rounded border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-sky-500/40 focus:border-sky-500"
+                className="select-text touch-auto w-full px-2.5 py-1.5 text-xs font-mono font-bold rounded border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-sky-500/40 focus:border-sky-500"
                 placeholder="مثال: KM1, QF1, C1, G1"
               />
               <div className="flex flex-wrap gap-1 mt-1.5">
@@ -1076,11 +1202,19 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
                 onChange={(e) =>
                   setEditingComp((prev) => (prev ? { ...prev, label: e.target.value } : null))
                 }
+                onDoubleClick={(e) => {
+                  e.stopPropagation();
+                  const el = e.currentTarget;
+                  requestAnimationFrame(() => {
+                    el.focus();
+                    el.select();
+                  });
+                }}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') handleSaveEdit();
                   if (e.key === 'Escape') setEditingComp(null);
                 }}
-                className="w-full px-2.5 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-sky-500/40 focus:border-sky-500"
+                className="select-text touch-auto w-full px-2.5 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-sky-500/40 focus:border-sky-500"
                 placeholder="مثال: كنتاكتور الضاغط، قاطع رئيسي، مصدر 12V"
               />
             </div>
@@ -1106,21 +1240,38 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
         );
       })()}
 
-      {/* Bottom-left subtle CAD Coordinate & Interaction Hint Bar */}
-      <div className="no-print pointer-events-none absolute bottom-3 left-3 flex items-center gap-3 px-3 py-1.5 rounded-md bg-white/90 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 text-[11px] text-slate-600 dark:text-slate-300 shadow-sm">
-        <span className="font-mono tabular-nums" dir="ltr">
+      {/* Bottom-left CAD Coordinate, Selected Component Name & Interaction Hint Bar */}
+      <div className="no-print pointer-events-none absolute bottom-2.5 sm:bottom-3 left-2.5 sm:left-3 max-w-[calc(100%-20px)] flex items-center gap-2 sm:gap-3 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-md bg-white/95 dark:bg-slate-900/95 border border-slate-200 dark:border-slate-800 text-[10.5px] sm:text-[11px] text-slate-600 dark:text-slate-300 shadow-sm">
+        <span className="font-mono tabular-nums whitespace-nowrap" dir="ltr">
           X:{snapToGrid(cursorWorld.x, snapEnabled)} Y:{snapToGrid(cursorWorld.y, snapEnabled)} · {Math.round(zoom * 100)}%
         </span>
-        <span className="text-slate-300 dark:text-slate-700">|</span>
-        <span>
-          {wiring
-            ? snappedTargetTerminal
-              ? `جاهز للتوصيل بـ ${snappedTargetTerminal.label} — انقر أو أفلت لإتمام السلك`
-              : 'انقر أو اسحب للطرف المقابل · Esc أو زر الفأرة الأيمن للإلغاء'
-            : simState.running
-            ? 'انقر على الأزرار أو القواطع أو الحساسات للتفاعل المباشر'
-            : 'اسحب أي قطعة لتحريكها · اسحب أو انقر بين أي طرفين للتوصيل مباشرة · Space للتحريك'}
-        </span>
+        {selectedComp ? (
+          <>
+            <span className="text-slate-300 dark:text-slate-700">|</span>
+            <span className="font-mono font-bold text-sky-700 dark:text-sky-400 whitespace-nowrap">
+              {selectedComp.tag}
+            </span>
+            <span className="font-semibold text-slate-900 dark:text-slate-100 truncate">
+              {COMPONENT_CATALOG[selectedComp.type].nameAr}
+            </span>
+            <span className="hidden lg:inline text-slate-500 dark:text-slate-400 truncate max-w-xs">
+              — {COMPONENT_CATALOG[selectedComp.type].descriptionAr}
+            </span>
+          </>
+        ) : (
+          <>
+            <span className="hidden md:inline text-slate-300 dark:text-slate-700">|</span>
+            <span className="hidden md:inline truncate">
+              {wiring
+                ? snappedTargetTerminal
+                  ? `جاهز للتوصيل بـ ${snappedTargetTerminal.label} — انقر أو أفلت لإتمام السلك`
+                  : 'انقر أو اسحب للطرف المقابل · Esc أو زر الفأرة الأيمن للإلغاء'
+                : simState.running
+                ? 'انقر على الأزرار أو القواطع أو الحساسات للتفاعل المباشر'
+                : 'اسحب أي قطعة لتحريكها · اسحب أو انقر بين أي طرفين للتوصيل مباشرة · Space للتحريك'}
+            </span>
+          </>
+        )}
       </div>
     </div>
   );

@@ -1,0 +1,19 @@
+{
+  "name": "abdulqaher-circuit-desktop",
+  "version": "1.0.0",
+  "description": "دائرة عبدالقاهر — تطبيق ويندوز وسطح المكتب لتصميم ومحاكاة الدوائر الكهربائية والتكييف",
+  "main": "main.cjs",
+  "author": "عبدالقاهر",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "dist:win": "electron-builder --win --config builder.json",
+    "dist:win-portable": "electron-builder --win portable --config builder.json",
+    "dist:mac": "electron-builder --mac --config builder.json",
+    "dist:linux": "electron-builder --linux --config builder.json"
+  },
+  "devDependencies": {
+    "electron": "^35.1.5",
+    "electron-builder": "^25.1.8"
+  }
+}

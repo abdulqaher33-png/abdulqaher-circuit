@@ -25,17 +25,31 @@ import {
   ChevronRight,
   PanelLeft,
   PanelRight,
+  Menu,
+  X,
+  Camera,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import { COMPONENT_CATALOG, getNextTag } from './data/componentCatalog';
+import type { AnalyzedSchematicResult } from './data/schematicCatalogMeta';
 import { CIRCUIT_TEMPLATES } from './data/templates';
 import { soundEngine } from './engine/audioEngine';
 import { createInitialSimulationState, stepSimulation } from './engine/simulator';
 import { LibraryPanel } from './components/LibraryPanel';
 import { PropertiesPanel } from './components/PropertiesPanel';
-import { ComponentVisualStyle, EditorTool, SchematicCanvas } from './components/SchematicCanvas';
+import {
+  ComponentVisualStyle,
+  EditorTool,
+  SchematicCanvas,
+  TracingBackground,
+} from './components/SchematicCanvas';
 import { ThreePanelView } from './components/ThreePanelView';
 import { BomModal, ExportModal, GuideModal, TemplatesModal } from './components/Modals';
 import { HvacCalculatorModal } from './components/HvacCalculatorModal';
+import { ElectricianCalculatorModal } from './components/ElectricianCalculatorModal';
+import { PhotoScanModal, TracingBackgroundPayload } from './components/PhotoScanModal';
+import { PWAInstallButton, OfflineIndicator } from './components/PWAInstallButton';
 import { SchematicSymbol } from './components/SchematicSymbol';
 import {
   CircuitComponent,
@@ -95,8 +109,13 @@ export default function App() {
   const [zoom, setZoom] = useState<number>(0.92);
   const [pan, setPan] = useState<WirePoint>({ x: 40, y: 20 });
   const [darkMode, setDarkMode] = useState<boolean>(false);
-  const [libraryOpen, setLibraryOpen] = useState<boolean>(true);
-  const [propertiesOpen, setPropertiesOpen] = useState<boolean>(true);
+  const [libraryOpen, setLibraryOpen] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
+  );
+  const [propertiesOpen, setPropertiesOpen] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
+  );
+  const [mobileNavOpen, setMobileNavOpen] = useState<boolean>(false);
 
   // Modals
   const [templatesOpen, setTemplatesOpen] = useState(false);
@@ -104,6 +123,10 @@ export default function App() {
   const [bomOpen, setBomOpen] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
   const [hvacCalcOpen, setHvacCalcOpen] = useState(false);
+  const [elecCalcOpen, setElecCalcOpen] = useState(false);
+  const [photoScanOpen, setPhotoScanOpen] = useState(false);
+  const [tracingBg, setTracingBg] = useState<TracingBackground | null>(null);
+  const [tracingVisible, setTracingVisible] = useState<boolean>(true);
 
   // Saved Projects
   const [savedProjects, setSavedProjects] = useState<CircuitProject[]>(() => {
@@ -161,6 +184,29 @@ export default function App() {
       root.classList.remove('dark');
     }
   }, [darkMode]);
+
+  // Global double-click full-text highlight for all editable inputs and textareas
+  useEffect(() => {
+    const onDocDblClick = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      if (target instanceof HTMLInputElement) {
+        const excluded = ['range', 'checkbox', 'radio', 'file', 'button', 'submit', 'color'];
+        if (excluded.includes(target.type) || target.disabled || target.readOnly) return;
+        requestAnimationFrame(() => {
+          target.focus();
+          target.select();
+        });
+      } else if (target instanceof HTMLTextAreaElement && !target.disabled && !target.readOnly) {
+        requestAnimationFrame(() => {
+          target.focus();
+          target.select();
+        });
+      }
+    };
+    document.addEventListener('dblclick', onDocDblClick, true);
+    return () => document.removeEventListener('dblclick', onDocDblClick, true);
+  }, []);
 
   // Simulation Ticker (50ms)
   useEffect(() => {
@@ -225,7 +271,7 @@ export default function App() {
 
     setSimState((prev) => {
       let nextInteractive = { ...prev.interactive };
-      if (comp.type === 'selector_switch') {
+      if (comp.type === 'selector_switch' || comp.type === 'valve_4_3_hyd') {
         const curr = prev.interactive.selectorPositions[compId] ?? 0;
         const nextPos = ((curr + 1) % 3) as 0 | 1 | 2;
         nextInteractive = {
@@ -368,11 +414,26 @@ export default function App() {
     setSelectedWireId(null);
   };
 
+  const getCanvasViewportSize = useCallback(
+    (libOpen = libraryOpen, propOpen = propertiesOpen) => {
+      const w = typeof window !== 'undefined' ? window.innerWidth : 1280;
+      const h = typeof window !== 'undefined' ? window.innerHeight : 800;
+      const isDesktop = w >= 1024;
+      const reservedW = isDesktop ? (libOpen ? 288 : 0) + (propOpen ? 320 : 0) : 0;
+      return {
+        vw: Math.max(280, w - reservedW),
+        vh: Math.max(260, h - 108),
+      };
+    },
+    [libraryOpen, propertiesOpen]
+  );
+
   const handleAddFromLibrary = (type: ComponentType) => {
     if (simState.running) return;
+    const { vw, vh } = getCanvasViewportSize();
     // Place near center of current viewport avoiding direct overlap
-    const baseCx = snapToGrid((360 - pan.x) / zoom, snapEnabled);
-    const baseCy = snapToGrid((280 - pan.y) / zoom, snapEnabled);
+    const baseCx = snapToGrid((vw / 2 - pan.x) / zoom, snapEnabled);
+    const baseCy = snapToGrid((vh / 2 - pan.y) / zoom, snapEnabled);
     let cx = baseCx;
     let cy = baseCy;
     for (let step = 0; step < 12; step++) {
@@ -388,6 +449,9 @@ export default function App() {
       }
     }
     addComponentAt(type, cx, cy);
+    if (typeof window !== 'undefined' && window.innerWidth < 768) {
+      setLibraryOpen(false);
+    }
   };
 
   const moveSnapshotRef = useRef<HistorySnapshot | null>(null);
@@ -490,7 +554,43 @@ export default function App() {
 
     let chosenType = activeWireType;
     if (activeWireType === 'control') {
-      if (fromTerminalId === 'L1' || toTerminalId === 'L1') chosenType = 'L1';
+      const cFrom = components.find((c) => c.id === fromComponentId);
+      const cTo = components.find((c) => c.id === toComponentId);
+      const isFluidPort = (comp: CircuitComponent | undefined, termId: string): 'hydraulic' | 'pneumatic' | null => {
+        if (!comp) return null;
+        if (
+          comp.type === 'hydraulic_tank' ||
+          comp.type === 'hydraulic_accumulator' ||
+          comp.type === 'pressure_relief_valve' ||
+          comp.type === 'hydraulic_motor' ||
+          (comp.type === 'hydraulic_pump' && (termId === 'P' || termId === 'T')) ||
+          (comp.type === 'valve_4_3_hyd' && (termId === 'A' || termId === 'B' || termId === 'P' || termId === 'T'))
+        ) {
+          return 'hydraulic';
+        }
+        if (
+          comp.type === 'air_tank' ||
+          comp.type === 'frl_unit' ||
+          comp.type === 'flow_control_valve' ||
+          comp.type === 'check_valve' ||
+          comp.type === 'pressure_gauge' ||
+          comp.type === 'cylinder_single' ||
+          comp.type === 'cylinder_double' ||
+          comp.type === 'valve_manual' ||
+          (comp.type === 'air_compressor' && termId === 'P') ||
+          (comp.type === 'pressure_switch' && termId === 'P') ||
+          ((comp.type === 'valve_3_2_sol' || comp.type === 'valve_5_2_sol' || comp.type === 'valve_5_2_dbl') &&
+            (termId === 'A' || termId === 'B' || termId === 'P' || termId === 'R'))
+        ) {
+          return 'pneumatic';
+        }
+        return null;
+      };
+      const f1 = isFluidPort(cFrom, fromTerminalId);
+      const f2 = isFluidPort(cTo, toTerminalId);
+      if (f1 === 'hydraulic' || f2 === 'hydraulic') chosenType = 'hydraulic';
+      else if (f1 === 'pneumatic' || f2 === 'pneumatic') chosenType = 'pneumatic';
+      else if (fromTerminalId === 'L1' || toTerminalId === 'L1') chosenType = 'L1';
       else if (fromTerminalId === 'L2' || toTerminalId === 'L2') chosenType = 'L2';
       else if (fromTerminalId === 'L3' || toTerminalId === 'L3') chosenType = 'L3';
       else if (fromTerminalId === 'N' || toTerminalId === 'N') chosenType = 'N';
@@ -582,22 +682,36 @@ export default function App() {
   ]);
 
   // Fit Schematic to Viewport
-  const handleFitView = () => {
+  const handleFitView = useCallback(() => {
     if (components.length === 0) {
       setZoom(1);
-      setPan({ x: 80, y: 60 });
+      setPan({ x: 40, y: 40 });
       return;
     }
     const b = computeSchematicBounds(components, wires);
-    const vw = Math.max(400, window.innerWidth - 580);
-    const vh = Math.max(320, window.innerHeight - 130);
-    const nextZoom = Math.min(1.4, Math.max(0.45, Math.min(vw / b.width, vh / b.height) * 0.92));
+    const { vw, vh } = getCanvasViewportSize();
+    const nextZoom = Math.min(1.4, Math.max(0.35, Math.min(vw / b.width, vh / b.height) * 0.9));
     setZoom(Number(nextZoom.toFixed(2)));
     setPan({
       x: Math.round((vw - b.width * nextZoom) / 2 - b.minX * nextZoom),
       y: Math.round((vh - b.height * nextZoom) / 2 - b.minY * nextZoom),
     });
-  };
+  }, [components, wires, getCanvasViewportSize]);
+
+  // Fit initial template on first mount for any screen size (especially phones/tablets)
+  const didInitialFitRef = useRef(false);
+  useEffect(() => {
+    if (didInitialFitRef.current) return;
+    didInitialFitRef.current = true;
+    const b = computeSchematicBounds(componentsRef.current, wiresRef.current);
+    const { vw, vh } = getCanvasViewportSize();
+    const z = Math.min(1.15, Math.max(0.35, Math.min(vw / b.width, vh / b.height) * 0.9));
+    setZoom(Number(z.toFixed(2)));
+    setPan({
+      x: Math.round((vw - b.width * z) / 2 - b.minX * z),
+      y: Math.round((vh - b.height * z) / 2 - b.minY * z),
+    });
+  }, [getCanvasViewportSize]);
 
   // Load Template / Blank / Saved Project
   const loadCircuit = (name: string, author: string, comps: CircuitComponent[], ws: CircuitWire[]) => {
@@ -614,15 +728,62 @@ export default function App() {
     setSimState(createInitialSimulationState(clonedComps));
     setTimeout(() => {
       const b = computeSchematicBounds(clonedComps, clonedWires);
-      const vw = Math.max(400, window.innerWidth - 580);
-      const vh = Math.max(320, window.innerHeight - 130);
-      const z = Math.min(1.15, Math.max(0.5, Math.min(vw / b.width, vh / b.height) * 0.9));
+      const { vw, vh } = getCanvasViewportSize();
+      const z = Math.min(1.15, Math.max(0.35, Math.min(vw / b.width, vh / b.height) * 0.9));
       setZoom(Number(z.toFixed(2)));
       setPan({
         x: Math.round((vw - b.width * z) / 2 - b.minX * z),
         y: Math.round((vh - b.height * z) / 2 - b.minY * z),
       });
     }, 20);
+  };
+
+  const handleApplyAnalyzedPhoto = (
+    result: AnalyzedSchematicResult,
+    bg: TracingBackgroundPayload | null
+  ) => {
+    loadCircuit(result.titleAr, authorName, result.components, result.wires);
+    if (bg) {
+      const b = computeSchematicBounds(result.components, result.wires);
+      const scale = Math.min(b.width / Math.max(1, bg.width), b.height / Math.max(1, bg.height));
+      setTracingBg({
+        dataUrl: bg.dataUrl,
+        width: bg.width,
+        height: bg.height,
+        opacity: 0.24,
+        scale: Number(scale.toFixed(2)) || 0.75,
+        offsetX: b.minX,
+        offsetY: b.minY,
+      });
+      setTracingVisible(true);
+    } else {
+      setTracingBg(null);
+    }
+  };
+
+  const handleUseTracingOnly = (bg: TracingBackgroundPayload) => {
+    const targetWidth = 900;
+    const scale = Math.min(1.5, Math.max(0.35, targetWidth / Math.max(1, bg.width)));
+    setTracingBg({
+      dataUrl: bg.dataUrl,
+      width: bg.width,
+      height: bg.height,
+      opacity: 0.45,
+      scale: Number(scale.toFixed(2)),
+      offsetX: 80,
+      offsetY: 60,
+    });
+    setTracingVisible(true);
+    setViewMode('2d');
+    const { vw, vh } = getCanvasViewportSize();
+    const imgW = bg.width * scale;
+    const imgH = bg.height * scale;
+    const z = Math.min(1.1, Math.max(0.35, Math.min(vw / imgW, vh / imgH) * 0.85));
+    setZoom(Number(z.toFixed(2)));
+    setPan({
+      x: Math.round((vw - imgW * z) / 2 - 80 * z),
+      y: Math.round((vh - imgH * z) / 2 - 60 * z),
+    });
   };
 
   const handleSaveProjectLocal = () => {
@@ -668,70 +829,202 @@ export default function App() {
     return buildExportSvgString(projectName, authorName, components, wires, componentStyle);
   }, [projectName, authorName, components, wires, componentStyle]);
 
-  return (
-    <div className="h-screen w-screen flex flex-col overflow-hidden bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
-      {/* Top Bar Contract: Zone 1 (Wordmark) — Zone 2 (4 clean text links) — Zone 3 (1 primary CTA) */}
-      <header className="no-print h-14 shrink-0 px-5 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-between gap-8">
-        <a
-          href="#top"
-          onClick={(e) => e.preventDefault()}
-          className="text-lg font-bold tracking-tight text-slate-900 dark:text-slate-50 whitespace-nowrap shrink-0"
-        >
-          دائرة عبدالقاهر
-        </a>
+  const toggleLibraryDrawer = () => {
+    setLibraryOpen((prev) => {
+      const next = !prev;
+      if (next && typeof window !== 'undefined' && window.innerWidth < 1024) {
+        setPropertiesOpen(false);
+      }
+      return next;
+    });
+  };
 
-        <nav className="hidden md:flex items-center gap-5 text-sm font-medium text-slate-600 dark:text-slate-300">
+  const togglePropertiesDrawer = () => {
+    setPropertiesOpen((prev) => {
+      const next = !prev;
+      if (next && typeof window !== 'undefined' && window.innerWidth < 1024) {
+        setLibraryOpen(false);
+      }
+      return next;
+    });
+  };
+
+  return (
+    <div className="h-[100dvh] w-full flex flex-col overflow-hidden bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+      {/* Top Bar Contract: Zone 1 (Wordmark + Mobile Menu Toggle) — Zone 2 (Clean nav links on lg+) — Zone 3 (Install & Export CTAs) */}
+      <header className="no-print relative z-40 h-14 shrink-0 px-2.5 sm:px-5 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-between gap-2 lg:gap-6">
+        <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
+          <button
+            type="button"
+            onClick={() => setMobileNavOpen((v) => !v)}
+            aria-label={mobileNavOpen ? 'إغلاق القائمة' : 'فتح القائمة'}
+            className="lg:hidden flex items-center justify-center w-9 h-9 rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0 cursor-pointer"
+          >
+            {mobileNavOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+          </button>
+          <a
+            href="#top"
+            onClick={(e) => e.preventDefault()}
+            className="text-base sm:text-lg font-bold tracking-tight text-slate-900 dark:text-slate-50 whitespace-nowrap truncate"
+          >
+            دائرة عبدالقاهر
+          </a>
+        </div>
+
+        <nav className="hidden lg:flex items-center gap-3.5 xl:gap-5 text-xs xl:text-sm font-medium text-slate-600 dark:text-slate-300">
+          <button
+            type="button"
+            onClick={() => setPhotoScanOpen(true)}
+            className="flex items-center gap-1 text-emerald-700 dark:text-emerald-400 hover:text-emerald-900 dark:hover:text-emerald-300 hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 font-semibold cursor-pointer"
+          >
+            <Camera className="w-3.5 h-3.5" />
+            تصوير مخطط
+          </button>
           <button
             type="button"
             onClick={() => setTemplatesOpen(true)}
-            className="hover:text-slate-900 dark:hover:text-white hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
+            className="hover:text-slate-900 dark:hover:text-white hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             الدوائر الجاهزة
           </button>
           <button
             type="button"
+            onClick={() => setElecCalcOpen(true)}
+            className="text-amber-700 dark:text-amber-400 hover:text-amber-900 dark:hover:text-amber-300 hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 font-semibold cursor-pointer"
+          >
+            حاسبة الكهربائي
+          </button>
+          <button
+            type="button"
             onClick={() => setHvacCalcOpen(true)}
-            className="text-sky-700 dark:text-sky-400 hover:text-sky-900 dark:hover:text-sky-300 hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 font-semibold"
+            className="text-sky-700 dark:text-sky-400 hover:text-sky-900 dark:hover:text-sky-300 hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 font-semibold cursor-pointer"
           >
             حاسبة التكييف والتبريد
           </button>
           <button
             type="button"
             onClick={() => setBomOpen(true)}
-            className="hover:text-slate-900 dark:hover:text-white hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
+            className="hover:text-slate-900 dark:hover:text-white hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             جدول القطع
           </button>
           <button
             type="button"
             onClick={() => setGuideOpen(true)}
-            className="hover:text-slate-900 dark:hover:text-white hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
+            className="hover:text-slate-900 dark:hover:text-white hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             دليل الرموز
           </button>
           <button
             type="button"
             onClick={() => loadCircuit('مخطط كهربائي جديد', authorName, [], [])}
-            className="hover:text-slate-900 dark:hover:text-white hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
+            className="hover:text-slate-900 dark:hover:text-white hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             مخطط جديد
           </button>
         </nav>
 
-        <div className="flex items-center gap-3 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
+          <PWAInstallButton />
           <button
             type="button"
             onClick={() => setExportOpen(true)}
-            className="flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-sky-600 hover:bg-sky-700 rounded-md transition-colors whitespace-nowrap shrink-0"
+            className="flex items-center gap-1.5 px-2.5 sm:px-4 py-1.5 sm:py-2 text-[11px] sm:text-xs font-semibold text-white bg-sky-600 hover:bg-sky-700 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Download className="w-3.5 h-3.5" />
-            تصدير المخطط
+            <span className="hidden xs:inline sm:inline">تصدير المخطط</span>
+            <span className="xs:hidden sm:hidden">تصدير</span>
           </button>
         </div>
       </header>
 
+      {/* Responsive Mobile & Tablet Navigation Menu Drawer (< lg) */}
+      {mobileNavOpen && (
+        <div
+          className="no-print lg:hidden fixed inset-0 top-14 z-50 bg-slate-950/40"
+          onClick={() => setMobileNavOpen(false)}
+        >
+          <nav
+            className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 shadow-xl p-3 grid grid-cols-2 sm:grid-cols-3 gap-2"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setPhotoScanOpen(true);
+                setMobileNavOpen(false);
+              }}
+              className="min-h-[42px] px-3 py-2 rounded-md border border-emerald-300/70 dark:border-emerald-700/60 bg-emerald-50 dark:bg-emerald-950/40 text-xs font-semibold text-emerald-800 dark:text-emerald-300 text-right hover:border-emerald-500 transition-colors flex items-center gap-1.5 cursor-pointer"
+            >
+              <Camera className="w-4 h-4 shrink-0" />
+              تصوير / مسح مخطط
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setTemplatesOpen(true);
+                setMobileNavOpen(false);
+              }}
+              className="min-h-[42px] px-3 py-2 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-xs font-medium text-slate-800 dark:text-slate-100 text-right hover:border-sky-500 transition-colors cursor-pointer"
+            >
+              الدوائر الجاهزة
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setElecCalcOpen(true);
+                setMobileNavOpen(false);
+              }}
+              className="min-h-[42px] px-3 py-2 rounded-md border border-amber-300/70 dark:border-amber-700/60 bg-amber-50 dark:bg-amber-950/40 text-xs font-semibold text-amber-800 dark:text-amber-300 text-right hover:border-amber-500 transition-colors cursor-pointer"
+            >
+              حاسبة الكهربائي
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setHvacCalcOpen(true);
+                setMobileNavOpen(false);
+              }}
+              className="min-h-[42px] px-3 py-2 rounded-md border border-sky-300/70 dark:border-sky-700/60 bg-sky-50 dark:bg-sky-950/40 text-xs font-semibold text-sky-800 dark:text-sky-300 text-right hover:border-sky-500 transition-colors cursor-pointer"
+            >
+              حاسبة التكييف والتبريد
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setBomOpen(true);
+                setMobileNavOpen(false);
+              }}
+              className="min-h-[42px] px-3 py-2 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-xs font-medium text-slate-800 dark:text-slate-100 text-right hover:border-sky-500 transition-colors cursor-pointer"
+            >
+              جدول القطع
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setGuideOpen(true);
+                setMobileNavOpen(false);
+              }}
+              className="min-h-[42px] px-3 py-2 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-xs font-medium text-slate-800 dark:text-slate-100 text-right hover:border-sky-500 transition-colors cursor-pointer"
+            >
+              دليل الرموز
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                loadCircuit('مخطط كهربائي جديد', authorName, [], []);
+                setMobileNavOpen(false);
+              }}
+              className="min-h-[42px] px-3 py-2 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-xs font-medium text-slate-800 dark:text-slate-100 text-right hover:border-sky-500 transition-colors cursor-pointer"
+            >
+              مخطط جديد
+            </button>
+          </nav>
+        </div>
+      )}
+
       {/* Secondary Workspace CAD Toolbar */}
-      <div className="no-print h-11 shrink-0 px-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/70 flex items-center justify-between gap-4 overflow-x-auto">
+      <div className="no-print no-scrollbar min-h-11 shrink-0 px-2.5 sm:px-3 py-1 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/70 flex items-center justify-between gap-3 sm:gap-4 overflow-x-auto">
         {/* Simulation Controls */}
         <div className="flex items-center gap-2 shrink-0">
           {!simState.running ? (
@@ -776,6 +1069,17 @@ export default function App() {
           >
             {soundEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
             {soundEnabled ? 'الصوت' : 'صامت'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setPhotoScanOpen(true)}
+            disabled={simState.running}
+            title="تصوير أو رفع صورة رسمة لتحويلها لمخطط قابل للمحاكاة"
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded text-xs font-semibold border border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 transition-colors whitespace-nowrap shrink-0 disabled:opacity-40 cursor-pointer"
+          >
+            <Camera className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">تصوير رسمة</span>
           </button>
 
           <span
@@ -845,6 +1149,8 @@ export default function App() {
                 { id: 'N', label: 'N', dot: 'bg-blue-600' },
                 { id: 'PE', label: 'PE', dot: 'bg-green-600' },
                 { id: 'control', label: 'تحكم', dot: 'bg-slate-600' },
+                { id: 'pneumatic', label: 'هواء', dot: 'bg-cyan-500' },
+                { id: 'hydraulic', label: 'هيدروليك', dot: 'bg-orange-600' },
               ] as const
             ).map((wt) => (
               <button
@@ -1015,7 +1321,7 @@ export default function App() {
               <span className="h-4 w-px bg-slate-300 dark:bg-slate-700 mx-1" />
               <button
                 type="button"
-                onClick={() => setLibraryOpen((o) => !o)}
+                onClick={toggleLibraryDrawer}
                 title={libraryOpen ? 'طيّ مكتبة القطع (إخفاء)' : 'توسيع مكتبة القطع (إظهار)'}
                 className={`p-1.5 rounded transition-colors text-xs flex items-center gap-1 cursor-pointer ${
                   libraryOpen
@@ -1027,7 +1333,7 @@ export default function App() {
               </button>
               <button
                 type="button"
-                onClick={() => setPropertiesOpen((o) => !o)}
+                onClick={togglePropertiesDrawer}
                 title={propertiesOpen ? 'طيّ لوحة الخصائص (إخفاء)' : 'توسيع لوحة الخصائص (إظهار)'}
                 className={`p-1.5 rounded transition-colors text-xs flex items-center gap-1 cursor-pointer ${
                   propertiesOpen
@@ -1057,14 +1363,27 @@ export default function App() {
           />
         ) : (
           <>
-            {/* Library Panel (Right sidebar in RTL) */}
+            {/* Mobile/Tablet Backdrop when a drawer is open (< lg) */}
+            {(libraryOpen || propertiesOpen) && (
+              <div
+                onClick={() => {
+                  setLibraryOpen(false);
+                  setPropertiesOpen(false);
+                }}
+                className="lg:hidden absolute inset-0 z-30 bg-slate-950/35"
+              />
+            )}
+
+            {/* Library Panel (Right sidebar in RTL; overlay drawer on < lg, inline on lg+) */}
             <div
-              className={`relative shrink-0 flex transition-all duration-300 ease-in-out ${
-                libraryOpen ? 'w-72' : 'w-0'
+              className={`shrink-0 flex transition-all duration-300 ease-in-out ${
+                libraryOpen
+                  ? 'absolute inset-y-0 right-0 z-40 w-[min(86vw,18rem)] shadow-2xl lg:shadow-none lg:static lg:z-auto lg:w-72'
+                  : 'relative w-0'
               }`}
             >
               <div
-                className={`w-72 h-full flex flex-col overflow-hidden transition-opacity duration-200 ${
+                className={`w-[min(86vw,18rem)] lg:w-72 h-full flex flex-col overflow-hidden transition-opacity duration-200 ${
                   libraryOpen ? 'opacity-100' : 'opacity-0 pointer-events-none'
                 }`}
               >
@@ -1082,7 +1401,7 @@ export default function App() {
                   type="button"
                   onClick={() => setLibraryOpen(false)}
                   title="طيّ مكتبة القطع (سهم بطرف القائمة)"
-                  className="absolute top-1/2 -translate-y-1/2 left-0 -translate-x-1/2 z-30 w-5 h-12 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-l-md shadow-md flex items-center justify-center hover:bg-sky-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition-all hover:w-6 hover:text-sky-600 dark:hover:text-sky-400 group cursor-pointer"
+                  className="absolute top-1/2 -translate-y-1/2 left-0 -translate-x-1/2 z-40 w-6 h-12 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-l-md shadow-md flex items-center justify-center hover:bg-sky-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition-all hover:w-7 hover:text-sky-600 dark:hover:text-sky-400 group cursor-pointer"
                 >
                   <ChevronRight className="w-4 h-4 group-hover:scale-125 transition-transform" />
                 </button>
@@ -1093,9 +1412,9 @@ export default function App() {
             {!libraryOpen && (
               <button
                 type="button"
-                onClick={() => setLibraryOpen(true)}
+                onClick={toggleLibraryDrawer}
                 title="توسيع مكتبة القطع (سهم بطرف القائمة)"
-                className="absolute top-1/2 -translate-y-1/2 right-0 z-30 h-24 w-7 bg-white dark:bg-slate-900 border-l border-y border-slate-300 dark:border-slate-700 rounded-l-md shadow-md flex flex-col items-center justify-center gap-1.5 hover:bg-sky-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 transition-all hover:w-8 group cursor-pointer"
+                className="absolute top-1/2 -translate-y-1/2 right-0 z-20 h-24 w-7 bg-white dark:bg-slate-900 border-l border-y border-slate-300 dark:border-slate-700 rounded-l-md shadow-md flex flex-col items-center justify-center gap-1.5 hover:bg-sky-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 transition-all hover:w-8 group cursor-pointer"
               >
                 <ChevronLeft className="w-4 h-4 text-sky-600 dark:text-sky-400 group-hover:scale-125 transition-transform" />
                 <span className="[writing-mode:vertical-rl] text-[10px] font-medium tracking-wider text-slate-600 dark:text-slate-300 group-hover:text-sky-600">
@@ -1104,48 +1423,117 @@ export default function App() {
               </button>
             )}
 
-            <SchematicCanvas
-              components={components}
-              wires={wires}
-              simState={simState}
-              tool={tool}
-              componentStyle={componentStyle}
-              activeWireType={activeWireType}
-              selectedComponentId={selectedComponentId}
-              selectedWireId={selectedWireId}
-              snapEnabled={snapEnabled}
-              zoom={zoom}
-              pan={pan}
-              onZoomChange={setZoom}
-              onPanChange={setPan}
-              onSelectComponent={(id) => {
-                setSelectedComponentId(id);
-                if (id) setSelectedWireId(null);
-              }}
-              onSelectWire={(id) => {
-                setSelectedWireId(id);
-                if (id) setSelectedComponentId(null);
-              }}
-              onMoveComponent={handleMoveComponent}
-              onCommitComponentMove={handleCommitMove}
-              onRotateComponent={handleRotateComponent}
-              onDuplicateComponent={handleDuplicateComponent}
-              onDeleteSelected={handleDeleteSelected}
-              onDropNewComponent={addComponentAt}
-              onAddWire={handleAddWire}
-              onInteractivePress={handleInteractivePress}
-              onInteractiveToggle={handleInteractiveToggle}
-              onUpdateComponent={handleUpdateComponent}
-            />
+            <div className="relative flex-1 h-full flex overflow-hidden">
+              <SchematicCanvas
+                components={components}
+                wires={wires}
+                simState={simState}
+                tracingBg={tracingVisible ? tracingBg : null}
+                tool={tool}
+                componentStyle={componentStyle}
+                activeWireType={activeWireType}
+                selectedComponentId={selectedComponentId}
+                selectedWireId={selectedWireId}
+                snapEnabled={snapEnabled}
+                zoom={zoom}
+                pan={pan}
+                onZoomChange={setZoom}
+                onPanChange={setPan}
+                onSelectComponent={(id) => {
+                  setSelectedComponentId(id);
+                  if (id) setSelectedWireId(null);
+                }}
+                onSelectWire={(id) => {
+                  setSelectedWireId(id);
+                  if (id) setSelectedComponentId(null);
+                }}
+                onMoveComponent={handleMoveComponent}
+                onCommitComponentMove={handleCommitMove}
+                onRotateComponent={handleRotateComponent}
+                onDuplicateComponent={handleDuplicateComponent}
+                onDeleteSelected={handleDeleteSelected}
+                onDropNewComponent={addComponentAt}
+                onAddWire={handleAddWire}
+                onInteractivePress={handleInteractivePress}
+                onInteractiveToggle={handleInteractiveToggle}
+                onUpdateComponent={handleUpdateComponent}
+              />
 
-            {/* Properties Panel (Left sidebar in RTL) */}
+              {/* Tracing Photo Underlay Floating Control Bar */}
+              {tracingBg && (
+                <div className="no-print absolute top-2.5 right-3 z-20 flex flex-wrap items-center gap-2 px-2.5 py-1.5 rounded-lg bg-white/95 dark:bg-slate-900/95 border border-slate-300 dark:border-slate-700 shadow-md text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => setTracingVisible((v) => !v)}
+                    className="flex items-center gap-1 px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 font-medium cursor-pointer"
+                  >
+                    {tracingVisible ? <Eye className="w-3.5 h-3.5 text-sky-600" /> : <EyeOff className="w-3.5 h-3.5 text-slate-400" />}
+                    {tracingVisible ? 'الصورة المرجعية' : 'مخفية'}
+                  </button>
+                  <label className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300">
+                    <span>شفافية</span>
+                    <input
+                      type="range"
+                      min={0.1}
+                      max={0.85}
+                      step={0.05}
+                      value={tracingBg.opacity}
+                      onChange={(e) =>
+                        setTracingBg((prev) =>
+                          prev ? { ...prev, opacity: Number(e.target.value) } : null
+                        )
+                      }
+                      className="w-16 accent-sky-600"
+                    />
+                  </label>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setTracingBg((prev) =>
+                          prev ? { ...prev, scale: Math.max(0.2, Number((prev.scale - 0.1).toFixed(2))) } : null
+                        )
+                      }
+                      title="تصغير الصورة المرجعية"
+                      className="px-1.5 py-0.5 rounded border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 font-mono cursor-pointer"
+                    >
+                      -
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setTracingBg((prev) =>
+                          prev ? { ...prev, scale: Math.min(3, Number((prev.scale + 0.1).toFixed(2))) } : null
+                        )
+                      }
+                      title="تكبير الصورة المرجعية"
+                      className="px-1.5 py-0.5 rounded border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 font-mono cursor-pointer"
+                    >
+                      +
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setTracingBg(null)}
+                    title="إزالة الصورة المرجعية"
+                    className="p-0.5 rounded text-red-500 hover:bg-red-50 dark:hover:bg-red-950/40 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Properties Panel (Left sidebar in RTL; overlay drawer on < lg, inline on lg+) */}
             <div
-              className={`relative shrink-0 flex transition-all duration-300 ease-in-out ${
-                propertiesOpen ? 'w-80' : 'w-0'
+              className={`shrink-0 flex transition-all duration-300 ease-in-out ${
+                propertiesOpen
+                  ? 'absolute inset-y-0 left-0 z-40 w-[min(88vw,20rem)] shadow-2xl lg:shadow-none lg:static lg:z-auto lg:w-80'
+                  : 'relative w-0'
               }`}
             >
               <div
-                className={`w-80 h-full flex flex-col overflow-hidden transition-opacity duration-200 ${
+                className={`w-[min(88vw,20rem)] lg:w-80 h-full flex flex-col overflow-hidden transition-opacity duration-200 ${
                   propertiesOpen ? 'opacity-100' : 'opacity-0 pointer-events-none'
                 }`}
               >
@@ -1182,7 +1570,7 @@ export default function App() {
                   type="button"
                   onClick={() => setPropertiesOpen(false)}
                   title="طيّ لوحة الخصائص (سهم بطرف القائمة)"
-                  className="absolute top-1/2 -translate-y-1/2 right-0 translate-x-1/2 z-30 w-5 h-12 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-r-md shadow-md flex items-center justify-center hover:bg-sky-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition-all hover:w-6 hover:text-sky-600 dark:hover:text-sky-400 group cursor-pointer"
+                  className="absolute top-1/2 -translate-y-1/2 right-0 translate-x-1/2 z-40 w-6 h-12 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-r-md shadow-md flex items-center justify-center hover:bg-sky-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition-all hover:w-7 hover:text-sky-600 dark:hover:text-sky-400 group cursor-pointer"
                 >
                   <ChevronLeft className="w-4 h-4 group-hover:scale-125 transition-transform" />
                 </button>
@@ -1193,9 +1581,9 @@ export default function App() {
             {!propertiesOpen && (
               <button
                 type="button"
-                onClick={() => setPropertiesOpen(true)}
+                onClick={togglePropertiesDrawer}
                 title="توسيع لوحة الخصائص (سهم بطرف القائمة)"
-                className="absolute top-1/2 -translate-y-1/2 left-0 z-30 h-24 w-7 bg-white dark:bg-slate-900 border-r border-y border-slate-300 dark:border-slate-700 rounded-r-md shadow-md flex flex-col items-center justify-center gap-1.5 hover:bg-sky-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 transition-all hover:w-8 group cursor-pointer"
+                className="absolute top-1/2 -translate-y-1/2 left-0 z-20 h-24 w-7 bg-white dark:bg-slate-900 border-r border-y border-slate-300 dark:border-slate-700 rounded-r-md shadow-md flex flex-col items-center justify-center gap-1.5 hover:bg-sky-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 transition-all hover:w-8 group cursor-pointer"
               >
                 <ChevronRight className="w-4 h-4 text-sky-600 dark:text-sky-400 group-hover:scale-125 transition-transform" />
                 <span className="[writing-mode:vertical-rl] text-[10px] font-medium tracking-wider text-slate-600 dark:text-slate-300 group-hover:text-sky-600">
@@ -1239,6 +1627,14 @@ export default function App() {
 
       <GuideModal open={guideOpen} onClose={() => setGuideOpen(false)} />
       <HvacCalculatorModal open={hvacCalcOpen} onClose={() => setHvacCalcOpen(false)} />
+      <ElectricianCalculatorModal open={elecCalcOpen} onClose={() => setElecCalcOpen(false)} />
+      <PhotoScanModal
+        open={photoScanOpen}
+        onClose={() => setPhotoScanOpen(false)}
+        onApplyAnalyzed={handleApplyAnalyzedPhoto}
+        onUseTracingOnly={handleUseTracingOnly}
+      />
+      <OfflineIndicator />
 
       {/* Hidden Printable Engineering Sheet (used by window.print() for PDF/Paper export) */}
       <section className="hidden print:block p-6 bg-white text-slate-900">

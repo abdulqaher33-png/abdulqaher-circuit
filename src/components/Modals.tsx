@@ -31,32 +31,32 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-3xl rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xl overflow-hidden"
+        className="w-full max-w-3xl max-h-[92dvh] flex flex-col rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-200 dark:border-slate-800">
+        <div className="flex items-center justify-between px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 shrink-0">
           <div>
-            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+            <h2 className="text-sm sm:text-base font-semibold text-slate-900 dark:text-slate-100">
               مكتبة الدوائر الجاهزة للتجربة والمحاكاة
             </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               اختر مخططاً صناعياً جاهزاً لتشغيل المحاكاة فوراً أو التعديل عليه، أو ابدأ لوحة فارغة.
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500"
+            className="p-1.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="p-5 grid grid-cols-1 md:grid-cols-2 gap-3.5 max-h-[70vh] overflow-y-auto">
+        <div className="p-3.5 sm:p-5 grid grid-cols-1 md:grid-cols-2 gap-3.5 flex-1 overflow-y-auto">
           {CIRCUIT_TEMPLATES.map((tpl) => (
             <button
               key={tpl.id}
@@ -195,32 +195,32 @@ export const ExportModal: React.FC<ExportModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xl overflow-hidden"
+        className="w-full max-w-lg max-h-[92dvh] flex flex-col rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-200 dark:border-slate-800">
+        <div className="flex items-center justify-between px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 shrink-0">
           <div>
-            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+            <h2 className="text-sm sm:text-base font-semibold text-slate-900 dark:text-slate-100">
               تصدير واستيراد المخطط الكهربائي
             </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               {projectName} · {components.length} قطعة · {wires.length} سلك
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500"
+            className="p-1.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="p-5 space-y-3">
+        <div className="p-3.5 sm:p-5 space-y-3 overflow-y-auto">
           {statusMsg && (
             <div className="flex items-center gap-2 p-2.5 rounded border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-xs text-emerald-700 dark:text-emerald-300">
               <Check className="w-4 h-4 shrink-0" />
@@ -348,11 +348,16 @@ export const BomModal: React.FC<BomModalProps> = ({
     const parts: string[] = [];
     if (c.props.ratedPowerKw) parts.push(`${c.props.ratedPowerKw} kW`);
     if (c.props.capacitanceUf) parts.push(`${c.props.capacitanceUf} µF`);
+    if (c.props.ratedAmps) parts.push(`AC-3 ${c.props.ratedAmps} A`);
     if (c.props.tripCurrent) parts.push(`فصل ${c.props.tripCurrent} A`);
     if (c.props.delaySeconds) parts.push(`زمن ${c.props.delaySeconds} s`);
     if (c.props.coolSeconds) parts.push(`تبريد ${c.props.coolSeconds}s / صقيع ${c.props.defrostSeconds ?? 5}s`);
     if (c.props.presetCount) parts.push(`عد ${c.props.presetCount}`);
     if (c.props.setpointTemp) parts.push(`حرارة ${c.props.setpointTemp}°C`);
+    if (c.props.maxPressureBar) parts.push(`أقصى ضغط ${c.props.maxPressureBar} bar`);
+    if (c.props.setPressureBar) parts.push(`ضبط ${c.props.setPressureBar} bar`);
+    if (c.props.boreMm) parts.push(`Ø${c.props.boreMm}×${c.props.strokeMm ?? 200}mm`);
+    if (c.props.flowPct) parts.push(`تدفق ${c.props.flowPct}%`);
     if (c.props.coilVoltage) parts.push(c.props.coilVoltage);
     return parts.join(' · ') || 'قياسي';
   };
@@ -376,33 +381,33 @@ export const BomModal: React.FC<BomModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-3xl rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xl overflow-hidden"
+        className="w-full max-w-3xl max-h-[92dvh] flex flex-col rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-200 dark:border-slate-800">
+        <div className="flex items-center justify-between px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 shrink-0">
           <div>
-            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+            <h2 className="text-sm sm:text-base font-semibold text-slate-900 dark:text-slate-100">
               جدول القطع والمكونات الكهربائية (BOM)
             </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               {projectName} · إجمالي العناصر: {components.length}
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500"
+            className="p-1.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="max-h-[60vh] overflow-y-auto">
-          <table className="w-full text-right text-xs">
+        <div className="flex-1 overflow-auto">
+          <table className="w-full min-w-[540px] text-right text-xs">
             <thead className="bg-slate-50 dark:bg-slate-950/60 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400">
               <tr>
                 <th className="py-2.5 px-4 font-semibold">#</th>
@@ -478,27 +483,27 @@ export const GuideModal: React.FC<GuideModalProps> = ({ open, onClose }) => {
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-2xl rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xl overflow-hidden"
+        className="w-full max-w-2xl max-h-[92dvh] flex flex-col rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-200 dark:border-slate-800">
-          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+        <div className="flex items-center justify-between px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 shrink-0">
+          <h2 className="text-sm sm:text-base font-semibold text-slate-900 dark:text-slate-100">
             دليل التصميم والربط الهندسي في دائرة عبدالقاهر
           </h2>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500"
+            className="p-1.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="p-5 space-y-4 text-xs text-slate-600 dark:text-slate-300 max-h-[70vh] overflow-y-auto leading-relaxed">
+        <div className="p-4 sm:p-5 space-y-4 text-xs text-slate-600 dark:text-slate-300 flex-1 overflow-y-auto leading-relaxed">
           <div className="space-y-1.5">
             <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
               1. ربط الملفات بالنقاط التلامسية عبر الرمز الهندسي (Tag)
@@ -536,7 +541,16 @@ export const GuideModal: React.FC<GuideModalProps> = ({ open, onClose }) => {
 
           <div className="space-y-1.5">
             <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-              3. اختصارات لوحة المفاتيح والتحكم
+              3. أنظمة النيوماتيك والهيدروليك (ISO 1219)
+            </h3>
+            <p>
+              اربط خطوط الهواء (<span className="font-mono text-cyan-600 font-semibold">هواء</span>) أو الزيت (<span className="font-mono text-orange-600 font-semibold">هيدروليك</span>) بين الضواغط/المضخات والصمامات التوجيهية والأسطوانات. في دوائر الهيدروليك يوصى دائماً بإضافة صمام تنفيس الأمان (<span className="font-mono">PRV</span>) بين خط الضغط <span className="font-mono">P</span> والخزان <span className="font-mono">T</span>. كما يمكنك ربط حساسات نهاية الشوط بأي أسطوانة من لوحة الخصائص لتنفيذ الحركة الترددية التلقائية.
+            </p>
+          </div>
+
+          <div className="space-y-1.5">
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              4. اختصارات لوحة المفاتيح والتحكم
             </h3>
             <div className="grid grid-cols-2 gap-2 pt-1 font-mono text-[11px]">
               <div className="p-2 rounded bg-slate-50 dark:bg-slate-800">R : تدوير العنصر 90°</div>

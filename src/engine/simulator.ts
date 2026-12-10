@@ -29,7 +29,37 @@ const PHASE_UNIT_PHASOR: Record<Potential, Phasor> = {
   N24: { re: 0, im: 0 },
   P12: { re: 1, im: 0 },
   N12: { re: 0, im: 0 },
+  AIR_P: { re: 0, im: 0 },
+  AIR_E: { re: 0, im: 0 },
+  HYD_P: { re: 0, im: 0 },
+  HYD_T: { re: 0, im: 0 },
 };
+
+const FLUID_PORT_MAP: Partial<Record<ComponentType, Set<string>>> = {
+  air_compressor: new Set(['P']),
+  air_tank: new Set(['IN', 'OUT']),
+  frl_unit: new Set(['IN', 'OUT']),
+  hydraulic_pump: new Set(['T', 'P']),
+  hydraulic_tank: new Set(['OUT', 'RET']),
+  hydraulic_accumulator: new Set(['P']),
+  valve_3_2_sol: new Set(['P', 'A', 'R']),
+  valve_5_2_sol: new Set(['P', 'A', 'B', 'R']),
+  valve_5_2_dbl: new Set(['P', 'A', 'B', 'R']),
+  valve_4_3_hyd: new Set(['P', 'A', 'B', 'T']),
+  valve_manual: new Set(['P', 'A', 'B', 'R']),
+  flow_control_valve: new Set(['IN', 'OUT']),
+  check_valve: new Set(['IN', 'OUT']),
+  pressure_relief_valve: new Set(['P', 'T']),
+  pressure_switch: new Set(['P']),
+  pressure_gauge: new Set(['P']),
+  cylinder_single: new Set(['A']),
+  cylinder_double: new Set(['A', 'B']),
+  hydraulic_motor: new Set(['A', 'B']),
+};
+
+function isFluidTerminal(type: ComponentType, termId: string): boolean {
+  return Boolean(FLUID_PORT_MAP[type]?.has(termId));
+}
 
 function termKey(compId: string, termId: string): string {
   return `${compId}:${termId}`;
@@ -173,7 +203,9 @@ function isCyclicForward(p1: Potential, p2: Potential, p3: Potential): boolean {
 }
 
 function detectShortInSet(pots: Set<Potential>): string | null {
-  const arr = Array.from(pots).filter((p) => p !== 'PE');
+  const arr = Array.from(pots).filter(
+    (p) => p !== 'PE' && p !== 'AIR_P' && p !== 'AIR_E' && p !== 'HYD_P' && p !== 'HYD_T'
+  );
   if (arr.length <= 1) return null;
   const lives = arr.filter((p) => LIVE_AC.includes(p));
   if (lives.length >= 2) {
@@ -271,11 +303,16 @@ export function createInitialSimulationState(components: CircuitComponent[]): Si
       c.type === 'thermostat' ||
       c.type === 'hp_lp_switch' ||
       c.type === 'bimetal_thermostat' ||
-      c.type === 'defrost_timer'
+      c.type === 'defrost_timer' ||
+      c.type === 'pressure_switch' ||
+      c.type === 'valve_manual' ||
+      c.type === 'valve_3_2_sol' ||
+      c.type === 'valve_5_2_sol' ||
+      c.type === 'valve_5_2_dbl'
     ) {
       switches[c.id] = false;
     }
-    if (c.type === 'selector_switch') {
+    if (c.type === 'selector_switch' || c.type === 'valve_4_3_hyd') {
       selectorPositions[c.id] = 0;
     }
     const rt = makeDefaultRuntime();
@@ -287,6 +324,16 @@ export function createInitialSimulationState(components: CircuitComponent[]): Si
       rt.temperature = 8;
     } else if (c.type === 'defrost_timer') {
       rt.defrostMode = 'cool';
+    } else if (c.type === 'hydraulic_tank') {
+      rt.temperature = 38;
+      rt.fluidMedium = 'oil';
+    } else if (c.type === 'air_tank') {
+      rt.pressureBar = 0;
+      rt.fluidMedium = 'air';
+    } else if (c.type === 'valve_5_2_dbl' || c.type === 'valve_5_2_sol' || c.type === 'valve_3_2_sol' || c.type === 'valve_manual') {
+      rt.valveSpoolPos = 'b';
+    } else if (c.type === 'valve_4_3_hyd') {
+      rt.valveSpoolPos = 'center';
     }
     compRuntime[c.id] = rt;
   }
@@ -354,9 +401,33 @@ export function stepSimulation(
     }
   }
 
-  // Update thermostat & bimetal hysteresis latches before solving
+  // Update thermostat, bimetal, pressure switch & cylinder-coupled limit switches before solving
   const thermostatClosed: Record<string, boolean> = {};
   const bimetalClosed: Record<string, boolean> = {};
+  const pressureSwitchClosed: Record<string, boolean> = {};
+  const cylinderStrokeByTag: Record<string, number> = {};
+  for (const c of components) {
+    if (c.type === 'cylinder_single' || c.type === 'cylinder_double') {
+      cylinderStrokeByTag[c.tag.trim().toUpperCase()] = prevCompRuntime[c.id]?.strokePct ?? 0;
+    }
+  }
+  const effectiveSwitchState: Record<string, boolean> = {};
+  for (const c of components) {
+    const manual = Boolean(interactive.switches[c.id]);
+    const linked = c.props.linkedCylinderTag?.trim().toUpperCase();
+    if (
+      linked &&
+      linked in cylinderStrokeByTag &&
+      (c.type === 'limit_switch_no' || c.type === 'limit_switch_nc' || c.type === 'proximity_sensor')
+    ) {
+      const stroke = cylinderStrokeByTag[linked];
+      const autoTrig = c.props.triggerAt === 'retracted' ? stroke <= 5 : stroke >= 95;
+      effectiveSwitchState[c.id] = autoTrig || manual;
+    } else {
+      effectiveSwitchState[c.id] = manual;
+    }
+  }
+
   for (const c of components) {
     if (c.type === 'thermostat') {
       const setpoint = c.props.setpointTemp ?? 75;
@@ -374,6 +445,16 @@ export function stepSimulation(
       nextCompRuntime[c.id].hysteresisLatched = nowLatched;
       const manualOpen = Boolean(interactive.switches[c.id]);
       bimetalClosed[c.id] = !manualOpen && !nowLatched;
+    } else if (c.type === 'pressure_switch') {
+      const pSense = prevCompRuntime[c.id]?.pressureBar ?? 0;
+      const setP = Math.max(0.5, c.props.setPressureBar ?? 7);
+      const hyst = setP > 30 ? Math.max(6, setP * 0.14) : Math.max(1.0, setP * 0.2);
+      const wasLatched = Boolean(prevCompRuntime[c.id]?.hysteresisLatched);
+      const highLatched = pSense >= setP ? true : pSense <= setP - hyst ? false : wasLatched;
+      nextCompRuntime[c.id].hysteresisLatched = highLatched;
+      const manualOverride = Boolean(interactive.switches[c.id]);
+      const baseClosed = c.props.switchMode === 'no_high' ? highLatched : !highLatched;
+      pressureSwitchClosed[c.id] = baseClosed !== manualOverride;
     } else if (c.type === 'defrost_timer') {
       const curToggle = Boolean(interactive.switches[c.id]);
       const prevToggle = Boolean(prevCompRuntime[c.id]?.hysteresisLatched);
@@ -417,6 +498,9 @@ export function stepSimulation(
   let finalRootPotentials: Map<string, Set<Potential>> = new Map();
   let finalConductiveEdges: [string, string][] = [];
 
+  const compTypeById = new Map<string, ComponentType>();
+  for (const c of components) compTypeById.set(c.id, c.type);
+
   const solveGraph = () => {
     const uf = new UnionFind();
     const conductiveEdges: [string, string][] = [];
@@ -427,6 +511,14 @@ export function stepSimulation(
     };
 
     for (const w of wires) {
+      const tFrom = compTypeById.get(w.fromComponentId);
+      const tTo = compTypeById.get(w.toComponentId);
+      if (
+        (tFrom && isFluidTerminal(tFrom, w.fromTerminalId)) ||
+        (tTo && isFluidTerminal(tTo, w.toTerminalId))
+      ) {
+        continue;
+      }
       connectNodes(
         termKey(w.fromComponentId, w.fromTerminalId),
         termKey(w.toComponentId, w.toTerminalId)
@@ -531,14 +623,20 @@ export function stepSimulation(
           break;
         }
         case 'limit_switch_no': {
-          if (interactive.switches[c.id]) {
+          if (effectiveSwitchState[c.id]) {
             connectNodes(termKey(c.id, '13'), termKey(c.id, '14'));
           }
           break;
         }
         case 'limit_switch_nc': {
-          if (!interactive.switches[c.id]) {
+          if (!effectiveSwitchState[c.id]) {
             connectNodes(termKey(c.id, '21'), termKey(c.id, '22'));
+          }
+          break;
+        }
+        case 'pressure_switch': {
+          if (pressureSwitchClosed[c.id]) {
+            connectNodes(termKey(c.id, '1'), termKey(c.id, '2'));
           }
           break;
         }
@@ -616,7 +714,7 @@ export function stepSimulation(
 
     let proxChanged = false;
     for (const c of components) {
-      if (c.type === 'proximity_sensor' && interactive.switches[c.id]) {
+      if (c.type === 'proximity_sensor' && effectiveSwitchState[c.id]) {
         const pL = Array.from(rootPots.get(uf.find(termKey(c.id, 'L'))) ?? []);
         const pN = Array.from(rootPots.get(uf.find(termKey(c.id, 'N'))) ?? []);
         const measured = measureVoltage(pL, pN);
@@ -1708,7 +1806,7 @@ export function stepSimulation(
         rt.appliedVoltage = measured.volts;
         const powered = measured.volts > 0;
         rt.energized = powered;
-        rt.active = powered && Boolean(interactive.switches[c.id]);
+        rt.active = powered && Boolean(effectiveSwitchState[c.id]);
         if (powered) {
           const sAmps = 0.02;
           addInjection(c.id, 'L', getHotPotential(getTermPots(c.id, 'L')), sAmps);
@@ -1757,19 +1855,211 @@ export function stepSimulation(
         rt.energized = hasAnyLive(getTermPots(c.id, '1'));
         break;
       }
-      case 'limit_switch_no':
+      case 'limit_switch_no': {
+        rt.active = Boolean(effectiveSwitchState[c.id]);
+        break;
+      }
       case 'float_switch': {
         rt.active = Boolean(interactive.switches[c.id]);
         break;
       }
       case 'limit_switch_nc': {
-        rt.active = !interactive.switches[c.id];
+        rt.active = !effectiveSwitchState[c.id];
         break;
       }
       case 'selector_switch': {
         const pos = interactive.selectorPositions[c.id] ?? 0;
         rt.active = pos !== 0;
         rt.energized = hasAnyLive(getTermPots(c.id, 'COM'));
+        break;
+      }
+
+      // === PNEUMATIC & HYDRAULIC ELECTRICAL COILS / DRIVES ===
+      case 'air_compressor': {
+        const measured = measureVoltage(getTermPots(c.id, 'L'), getTermPots(c.id, 'N'));
+        const check = checkVoltageRating(measured, '220V AC', true);
+        const kw = c.props.ratedPowerKw ?? 2.2;
+        const specs = computeMotorNominalSpecs('motor_1ph', kw);
+        const running = check.ok || Boolean(c.props.standaloneSource);
+        rt.appliedVoltage = measured.volts;
+        if (check.fault) rt.fault = check.fault;
+        rt.energized = check.ok;
+        rt.active = running;
+        rt.fluidMedium = 'air';
+        const prevRpm = prevRt?.rpm ?? 0;
+        if (running) {
+          rt.direction = 'cw';
+          const nextRpm = prevRpm + (2850 - prevRpm) * (1 - Math.exp(-dt / 0.35));
+          rt.rpm = Math.round(nextRpm);
+          if (check.ok) {
+            rt.currentAmps = Number(specs.nominalAmps.toFixed(1));
+            rt.powerFactor = 0.85;
+            rt.activePowerKw = Number(((220 * rt.currentAmps * 0.85) / 1000).toFixed(2));
+            const hotTerm = getHotPotential(getTermPots(c.id, 'L')) ? 'L' : 'N';
+            addInjection(c.id, hotTerm, getHotPotential(getTermPots(c.id, hotTerm)), rt.currentAmps);
+          } else {
+            rt.currentAmps = 0;
+            rt.activePowerKw = 0;
+          }
+        } else {
+          rt.direction = 'none';
+          rt.rpm = prevRpm * Math.exp(-dt / 0.6) < 5 ? 0 : Math.round(prevRpm * Math.exp(-dt / 0.6));
+          rt.currentAmps = 0;
+          rt.powerFactor = 0;
+          rt.activePowerKw = 0;
+        }
+        break;
+      }
+
+      case 'hydraulic_pump': {
+        const measured = measureVoltage(getTermPots(c.id, 'L'), getTermPots(c.id, 'N'));
+        const check = checkVoltageRating(measured, '220V AC', true);
+        const kw = c.props.ratedPowerKw ?? 5.5;
+        const specs = computeMotorNominalSpecs('motor_1ph', kw);
+        const running = check.ok || Boolean(c.props.standaloneSource);
+        rt.appliedVoltage = measured.volts;
+        if (check.fault) rt.fault = check.fault;
+        rt.energized = check.ok;
+        rt.active = running;
+        rt.fluidMedium = 'oil';
+        const prevRpm = prevRt?.rpm ?? 0;
+        if (running) {
+          rt.direction = 'cw';
+          const nextRpm = prevRpm + (1450 - prevRpm) * (1 - Math.exp(-dt / 0.3));
+          rt.rpm = Math.round(nextRpm);
+          if (check.ok) {
+            rt.currentAmps = Number(specs.nominalAmps.toFixed(1));
+            rt.powerFactor = 0.86;
+            rt.activePowerKw = Number(((220 * rt.currentAmps * 0.86) / 1000).toFixed(2));
+            const hotTerm = getHotPotential(getTermPots(c.id, 'L')) ? 'L' : 'N';
+            addInjection(c.id, hotTerm, getHotPotential(getTermPots(c.id, hotTerm)), rt.currentAmps);
+          } else {
+            rt.currentAmps = 0;
+            rt.activePowerKw = 0;
+          }
+        } else {
+          rt.direction = 'none';
+          rt.rpm = prevRpm * Math.exp(-dt / 0.5) < 5 ? 0 : Math.round(prevRpm * Math.exp(-dt / 0.5));
+          rt.currentAmps = 0;
+          rt.powerFactor = 0;
+          rt.activePowerKw = 0;
+        }
+        break;
+      }
+
+      case 'valve_3_2_sol':
+      case 'valve_5_2_sol': {
+        const measured = measureVoltage(getTermPots(c.id, 'A1'), getTermPots(c.id, 'A2'));
+        const check = checkVoltageRating(measured, c.props.coilVoltage ?? '24V DC', true);
+        const manualOn = Boolean(interactive.switches[c.id]);
+        rt.appliedVoltage = measured.volts;
+        if (check.fault) rt.fault = check.fault;
+        rt.energized = check.ok;
+        const shifted = check.ok || manualOn;
+        rt.active = shifted;
+        rt.valveSpoolPos = shifted ? 'a' : 'b';
+        if (check.ok) {
+          const amps = measured.kind === 'DC' ? 0.32 : 0.09;
+          rt.currentAmps = amps;
+          rt.powerFactor = measured.kind === 'DC' ? 1 : 0.45;
+          rt.activePowerKw = Number(((measured.volts * amps * rt.powerFactor) / 1000).toFixed(3));
+          const hotTerm = getHotPotential(getTermPots(c.id, 'A1')) ? 'A1' : 'A2';
+          addInjection(c.id, hotTerm, getHotPotential(getTermPots(c.id, hotTerm)), amps);
+        } else {
+          rt.currentAmps = 0;
+          rt.activePowerKw = 0;
+        }
+        break;
+      }
+
+      case 'valve_5_2_dbl': {
+        const m1 = measureVoltage(getTermPots(c.id, 'Y1A'), getTermPots(c.id, 'Y1B'));
+        const m2 = measureVoltage(getTermPots(c.id, 'Y2A'), getTermPots(c.id, 'Y2B'));
+        const c1 = checkVoltageRating(m1, c.props.coilVoltage ?? '24V DC', true);
+        const c2 = checkVoltageRating(m2, c.props.coilVoltage ?? '24V DC', true);
+        rt.appliedVoltage = Math.max(m1.volts, m2.volts);
+        if (c1.fault) rt.fault = c1.fault;
+        else if (c2.fault) rt.fault = c2.fault;
+        rt.energized = c1.ok || c2.ok;
+
+        const prevManual = Boolean(prevRt?.hysteresisLatched);
+        const curManual = Boolean(interactive.switches[c.id]);
+        let spool: 'a' | 'b' = prevRt?.valveSpoolPos === 'a' ? 'a' : 'b';
+        if (curManual !== prevManual) {
+          spool = spool === 'a' ? 'b' : 'a';
+        }
+        rt.hysteresisLatched = curManual;
+
+        if (c1.ok && !c2.ok) spool = 'a';
+        else if (c2.ok && !c1.ok) spool = 'b';
+        else if (c1.ok && c2.ok) rt.fault = 'إشارة متعارضة على Y1 و Y2 معاً';
+
+        rt.valveSpoolPos = spool;
+        rt.active = spool === 'a';
+
+        let totalAmps = 0;
+        if (c1.ok) {
+          const a = m1.kind === 'DC' ? 0.32 : 0.09;
+          totalAmps += a;
+          const ht = getHotPotential(getTermPots(c.id, 'Y1A')) ? 'Y1A' : 'Y1B';
+          addInjection(c.id, ht, getHotPotential(getTermPots(c.id, ht)), a);
+        }
+        if (c2.ok) {
+          const a = m2.kind === 'DC' ? 0.32 : 0.09;
+          totalAmps += a;
+          const ht = getHotPotential(getTermPots(c.id, 'Y2A')) ? 'Y2A' : 'Y2B';
+          addInjection(c.id, ht, getHotPotential(getTermPots(c.id, ht)), a);
+        }
+        rt.currentAmps = Number(totalAmps.toFixed(2));
+        rt.activePowerKw = Number(((rt.appliedVoltage * totalAmps) / 1000).toFixed(3));
+        break;
+      }
+
+      case 'valve_4_3_hyd': {
+        const m1 = measureVoltage(getTermPots(c.id, 'Y1A'), getTermPots(c.id, 'Y1B'));
+        const m2 = measureVoltage(getTermPots(c.id, 'Y2A'), getTermPots(c.id, 'Y2B'));
+        const c1 = checkVoltageRating(m1, c.props.coilVoltage ?? '24V DC', true);
+        const c2 = checkVoltageRating(m2, c.props.coilVoltage ?? '24V DC', true);
+        rt.appliedVoltage = Math.max(m1.volts, m2.volts);
+        if (c1.fault) rt.fault = c1.fault;
+        else if (c2.fault) rt.fault = c2.fault;
+        rt.energized = c1.ok || c2.ok;
+
+        const manualPos = interactive.selectorPositions[c.id] ?? 0;
+        let spool: 'center' | 'a' | 'b' = 'center';
+        if (c1.ok && !c2.ok) spool = 'a';
+        else if (c2.ok && !c1.ok) spool = 'b';
+        else if (c1.ok && c2.ok) {
+          spool = 'center';
+          rt.fault = 'إشارة متعارضة على Y1 و Y2 (ثبات بالمركز)';
+        } else if (manualPos === 1) spool = 'a';
+        else if (manualPos === 2) spool = 'b';
+
+        rt.valveSpoolPos = spool;
+        rt.active = spool !== 'center';
+
+        let totalAmps = 0;
+        if (c1.ok) {
+          const a = m1.kind === 'DC' ? 0.45 : 0.12;
+          totalAmps += a;
+          const ht = getHotPotential(getTermPots(c.id, 'Y1A')) ? 'Y1A' : 'Y1B';
+          addInjection(c.id, ht, getHotPotential(getTermPots(c.id, ht)), a);
+        }
+        if (c2.ok) {
+          const a = m2.kind === 'DC' ? 0.45 : 0.12;
+          totalAmps += a;
+          const ht = getHotPotential(getTermPots(c.id, 'Y2A')) ? 'Y2A' : 'Y2B';
+          addInjection(c.id, ht, getHotPotential(getTermPots(c.id, ht)), a);
+        }
+        rt.currentAmps = Number(totalAmps.toFixed(2));
+        rt.activePowerKw = Number(((rt.appliedVoltage * totalAmps) / 1000).toFixed(3));
+        break;
+      }
+
+      case 'valve_manual': {
+        const shifted = Boolean(interactive.switches[c.id]);
+        rt.valveSpoolPos = shifted ? 'a' : 'b';
+        rt.active = shifted;
         break;
       }
     }
@@ -1924,6 +2214,498 @@ export function stepSimulation(
           rt.thermalLoadPct = Math.round(thermal);
         }
       }
+    } else if (c.type === 'contactor_poles') {
+      const maxPoleAmps = Math.max(
+        getTermAmps(c.id, '2'),
+        getTermAmps(c.id, '4'),
+        getTermAmps(c.id, '6')
+      );
+      rt.currentAmps = Number(maxPoleAmps.toFixed(1));
+      const ratedAc3 = Math.max(6, c.props.ratedAmps ?? 25);
+      let thermal = rt.thermalLoadPct ?? 0;
+      if (maxPoleAmps > ratedAc3 * 1.25) {
+        const ratio = maxPoleAmps / ratedAc3;
+        thermal = Math.min(100, thermal + (ratio * ratio - 1) * 10 * dt);
+        rt.thermalLoadPct = Math.round(thermal);
+        if (thermal >= 100) {
+          rt.fault = `تيار زائد (${rt.currentAmps}A) على كونتاكتور مقنن ${ratedAc3}A!`;
+        }
+      } else {
+        thermal = Math.max(0, thermal - 12 * dt);
+        rt.thermalLoadPct = Math.round(thermal);
+      }
+    }
+  }
+
+  // === FLUID NETWORK SOLVER (PNEUMATICS & HYDRAULICS) ===
+  interface FluidNodeState {
+    p: number;
+    medium: 'air' | 'oil' | 'none';
+    flow: number;
+    isDrain: boolean;
+  }
+  const fluidNodes = new Map<string, FluidNodeState>();
+  const getFluidNode = (k: string): FluidNodeState => {
+    let n = fluidNodes.get(k);
+    if (!n) {
+      n = { p: 0, medium: 'none', flow: 1, isDrain: false };
+      fluidNodes.set(k, n);
+    }
+    return n;
+  };
+
+  const wiredFluidTerms = new Set<string>();
+  const fluidWires: CircuitWire[] = [];
+  for (const w of wires) {
+    const tf = compTypeById.get(w.fromComponentId);
+    const tt = compTypeById.get(w.toComponentId);
+    if (tf && tt && isFluidTerminal(tf, w.fromTerminalId) && isFluidTerminal(tt, w.toTerminalId)) {
+      fluidWires.push(w);
+      wiredFluidTerms.add(termKey(w.fromComponentId, w.fromTerminalId));
+      wiredFluidTerms.add(termKey(w.toComponentId, w.toTerminalId));
+    }
+  }
+
+  // Update compressor & pump pressure build-up before graph relaxation
+  const airCompPressures = new Map<string, number>();
+  const airTankPressures = new Map<string, number>();
+  const hydPumpPressures = new Map<string, number>();
+  const accPressures = new Map<string, number>();
+
+  for (const c of components) {
+    const rt = nextCompRuntime[c.id];
+    const prevRt = prevCompRuntime[c.id];
+    if (c.type === 'air_compressor') {
+      const maxP = Math.max(2, c.props.maxPressureBar ?? 8);
+      const prevP = prevRt?.pressureBar ?? 0;
+      const nextP = rt.active ? Math.min(maxP, prevP + 3.2 * dt) : Math.max(0, prevP - 0.6 * dt);
+      airCompPressures.set(c.id, nextP);
+    } else if (c.type === 'air_tank') {
+      const inWired = wiredFluidTerms.has(termKey(c.id, 'IN'));
+      const stand = !inWired || Boolean(c.props.standaloneSource);
+      const setP = Math.max(1, c.props.setPressureBar ?? 6);
+      const prevP = prevRt?.pressureBar ?? (stand ? setP : 1.5);
+      airTankPressures.set(c.id, stand ? setP : prevP);
+    } else if (c.type === 'hydraulic_pump') {
+      const maxP = Math.max(20, c.props.maxPressureBar ?? 160);
+      const prevP = prevRt?.pressureBar ?? 0;
+      const nextP = rt.active ? Math.min(maxP, prevP + 90 * dt) : Math.max(0, prevP - 45 * dt);
+      hydPumpPressures.set(c.id, nextP);
+    } else if (c.type === 'hydraulic_accumulator') {
+      accPressures.set(c.id, prevRt?.pressureBar ?? 0);
+    }
+  }
+
+  const seedFluidSources = (reliefCaps?: Map<string, number>) => {
+    fluidNodes.clear();
+
+    for (const c of components) {
+      const rt = nextCompRuntime[c.id];
+      if (c.type === 'air_compressor') {
+        const cap = reliefCaps?.get(termKey(c.id, 'P'));
+        const pRaw = airCompPressures.get(c.id) ?? 0;
+        const p = cap !== undefined ? Math.min(pRaw, cap) : pRaw;
+        fluidNodes.set(termKey(c.id, 'P'), { p, medium: 'air', flow: rt.active ? 1 : 0.3, isDrain: false });
+      } else if (c.type === 'air_tank') {
+        const cap = reliefCaps?.get(termKey(c.id, 'OUT'));
+        const pRaw = airTankPressures.get(c.id) ?? 0;
+        const p = cap !== undefined ? Math.min(pRaw, cap) : pRaw;
+        fluidNodes.set(termKey(c.id, 'OUT'), { p, medium: 'air', flow: 1, isDrain: false });
+      } else if (c.type === 'frl_unit') {
+        const inWired = wiredFluidTerms.has(termKey(c.id, 'IN'));
+        if (!inWired || c.props.standaloneSource) {
+          const setP = Math.max(0.5, c.props.setPressureBar ?? 6);
+          const cap = reliefCaps?.get(termKey(c.id, 'OUT'));
+          fluidNodes.set(termKey(c.id, 'OUT'), {
+            p: cap !== undefined ? Math.min(setP, cap) : setP,
+            medium: 'air',
+            flow: 1,
+            isDrain: false,
+          });
+        }
+      } else if (c.type === 'hydraulic_tank') {
+        fluidNodes.set(termKey(c.id, 'OUT'), { p: 0.2, medium: 'oil', flow: 1, isDrain: false });
+        fluidNodes.set(termKey(c.id, 'RET'), { p: 0, medium: 'oil', flow: 1, isDrain: true });
+      } else if (c.type === 'hydraulic_pump') {
+        const tWired = wiredFluidTerms.has(termKey(c.id, 'T'));
+        const cap = reliefCaps?.get(termKey(c.id, 'P'));
+        const pRaw = hydPumpPressures.get(c.id) ?? 0;
+        const p = cap !== undefined ? Math.min(pRaw, cap) : pRaw;
+        if (!tWired) {
+          fluidNodes.set(termKey(c.id, 'P'), {
+            p,
+            medium: 'oil',
+            flow: Math.max(0.2, (c.props.flowLpm ?? 25) / 25),
+            isDrain: false,
+          });
+        }
+      } else if (c.type === 'hydraulic_accumulator') {
+        const accP = accPressures.get(c.id) ?? 0;
+        if (accP > 0.5) {
+          fluidNodes.set(termKey(c.id, 'P'), { p: accP, medium: 'oil', flow: 1, isDrain: false });
+        }
+      } else if (
+        c.type === 'valve_3_2_sol' ||
+        c.type === 'valve_5_2_sol' ||
+        c.type === 'valve_5_2_dbl' ||
+        c.type === 'valve_manual'
+      ) {
+        fluidNodes.set(termKey(c.id, 'R'), { p: 0, medium: 'air', flow: 1, isDrain: true });
+      } else if (c.type === 'valve_4_3_hyd') {
+        fluidNodes.set(termKey(c.id, 'T'), { p: 0, medium: 'oil', flow: 1, isDrain: true });
+      }
+    }
+
+    const connectFluidPair = (k1: string, k2: string, flowScale = 1) => {
+      const a = getFluidNode(k1);
+      const b = getFluidNode(k2);
+      if (a.isDrain || b.isDrain) {
+        const med = a.medium !== 'none' ? a.medium : b.medium;
+        a.p = 0;
+        b.p = 0;
+        a.isDrain = true;
+        b.isDrain = true;
+        if (med !== 'none') {
+          a.medium = med;
+          b.medium = med;
+        }
+        return;
+      }
+      const pMax = Math.max(a.p, b.p);
+      const med = a.p >= b.p ? (a.medium !== 'none' ? a.medium : b.medium) : b.medium !== 'none' ? b.medium : a.medium;
+      const flw = Math.min(a.flow, b.flow) * flowScale;
+      a.p = pMax;
+      b.p = pMax;
+      a.medium = med;
+      b.medium = med;
+      a.flow = flw;
+      b.flow = flw;
+    };
+
+    for (let iter = 0; iter < 8; iter++) {
+      for (const w of fluidWires) {
+        connectFluidPair(termKey(w.fromComponentId, w.fromTerminalId), termKey(w.toComponentId, w.toTerminalId));
+      }
+
+      for (const c of components) {
+        const rt = nextCompRuntime[c.id];
+        if (c.type === 'hydraulic_pump') {
+          const tWired = wiredFluidTerms.has(termKey(c.id, 'T'));
+          if (tWired) {
+            const suct = getFluidNode(termKey(c.id, 'T'));
+            if (suct.medium === 'oil') {
+              const cap = reliefCaps?.get(termKey(c.id, 'P'));
+              const pRaw = hydPumpPressures.get(c.id) ?? 0;
+              const p = cap !== undefined ? Math.min(pRaw, cap) : pRaw;
+              const nP = getFluidNode(termKey(c.id, 'P'));
+              nP.p = Math.max(nP.p, p);
+              nP.medium = 'oil';
+              nP.flow = Math.max(0.2, (c.props.flowLpm ?? 25) / 25);
+            }
+          }
+        } else if (c.type === 'frl_unit') {
+          const inWired = wiredFluidTerms.has(termKey(c.id, 'IN'));
+          if (inWired && !c.props.standaloneSource) {
+            const nIn = getFluidNode(termKey(c.id, 'IN'));
+            const nOut = getFluidNode(termKey(c.id, 'OUT'));
+            const setP = Math.max(0.5, c.props.setPressureBar ?? 6);
+            const cap = reliefCaps?.get(termKey(c.id, 'OUT'));
+            let pReg = Math.min(nIn.p, setP);
+            if (cap !== undefined) pReg = Math.min(pReg, cap);
+            nOut.p = pReg;
+            nOut.medium = nIn.medium !== 'none' ? nIn.medium : 'air';
+            nOut.flow = nIn.flow;
+          }
+        } else if (c.type === 'check_valve') {
+          const nIn = getFluidNode(termKey(c.id, 'IN'));
+          const nOut = getFluidNode(termKey(c.id, 'OUT'));
+          const crack = Math.max(0, c.props.crackingBar ?? 0.5);
+          if (!nIn.isDrain && nIn.p >= nOut.p + crack) {
+            nOut.p = nIn.p - crack;
+            nOut.medium = nIn.medium;
+            nOut.flow = nIn.flow;
+            nOut.isDrain = false;
+          }
+        } else if (c.type === 'flow_control_valve') {
+          const factor = Math.max(0.1, Math.min(1, (c.props.flowPct ?? 50) / 100));
+          connectFluidPair(termKey(c.id, 'IN'), termKey(c.id, 'OUT'), factor);
+        } else if (c.type === 'valve_3_2_sol') {
+          if (rt.valveSpoolPos === 'a') {
+            connectFluidPair(termKey(c.id, 'P'), termKey(c.id, 'A'));
+          } else {
+            connectFluidPair(termKey(c.id, 'A'), termKey(c.id, 'R'));
+          }
+        } else if (c.type === 'valve_5_2_sol' || c.type === 'valve_5_2_dbl' || c.type === 'valve_manual') {
+          if (rt.valveSpoolPos === 'a') {
+            connectFluidPair(termKey(c.id, 'P'), termKey(c.id, 'A'));
+            connectFluidPair(termKey(c.id, 'B'), termKey(c.id, 'R'));
+          } else {
+            connectFluidPair(termKey(c.id, 'P'), termKey(c.id, 'B'));
+            connectFluidPair(termKey(c.id, 'A'), termKey(c.id, 'R'));
+          }
+        } else if (c.type === 'valve_4_3_hyd') {
+          if (rt.valveSpoolPos === 'a') {
+            connectFluidPair(termKey(c.id, 'P'), termKey(c.id, 'A'));
+            connectFluidPair(termKey(c.id, 'B'), termKey(c.id, 'T'));
+          } else if (rt.valveSpoolPos === 'b') {
+            connectFluidPair(termKey(c.id, 'P'), termKey(c.id, 'B'));
+            connectFluidPair(termKey(c.id, 'A'), termKey(c.id, 'T'));
+          }
+        }
+      }
+    }
+  };
+
+  // First fluid pass: check if any pressure relief valves cap a pressure net
+  seedFluidSources();
+  const reliefCaps = new Map<string, number>();
+  let anyReliefActive = false;
+  for (const c of components) {
+    if (c.type === 'pressure_relief_valve') {
+      const setP = Math.max(1, c.props.setPressureBar ?? 140);
+      const nP = getFluidNode(termKey(c.id, 'P'));
+      if (nP.p >= setP) {
+        anyReliefActive = true;
+        // Propagate relief pressure cap across upstream fluid wires to sources
+        const visited = new Set<string>([termKey(c.id, 'P')]);
+        const q = [termKey(c.id, 'P')];
+        while (q.length > 0) {
+          const cur = q.shift()!;
+          const existingCap = reliefCaps.get(cur);
+          reliefCaps.set(cur, existingCap !== undefined ? Math.min(existingCap, setP) : setP);
+          for (const w of fluidWires) {
+            const ka = termKey(w.fromComponentId, w.fromTerminalId);
+            const kb = termKey(w.toComponentId, w.toTerminalId);
+            if (ka === cur && !visited.has(kb)) {
+              visited.add(kb);
+              q.push(kb);
+            } else if (kb === cur && !visited.has(ka)) {
+              visited.add(ka);
+              q.push(ka);
+            }
+          }
+        }
+      }
+    }
+  }
+  if (anyReliefActive) {
+    seedFluidSources(reliefCaps);
+  }
+
+  // Update live telemetry & kinematics for all pneumatic & hydraulic components
+  let anyCylinderMoving = false;
+  for (const c of components) {
+    const rt = nextCompRuntime[c.id];
+    const prevRt = prevCompRuntime[c.id];
+
+    switch (c.type) {
+      case 'air_compressor': {
+        const nP = getFluidNode(termKey(c.id, 'P'));
+        const p = airCompPressures.get(c.id) ?? 0;
+        const cap = reliefCaps.get(termKey(c.id, 'P'));
+        rt.pressureBar = Number((cap !== undefined ? Math.min(p, cap) : p).toFixed(1));
+        rt.fluidMedium = nP.medium !== 'none' ? nP.medium : 'air';
+        break;
+      }
+      case 'air_tank': {
+        const inWired = wiredFluidTerms.has(termKey(c.id, 'IN'));
+        const stand = !inWired || Boolean(c.props.standaloneSource);
+        const setP = Math.max(1, c.props.setPressureBar ?? 6);
+        let tankP = airTankPressures.get(c.id) ?? 0;
+        if (!stand) {
+          const nIn = getFluidNode(termKey(c.id, 'IN'));
+          if (nIn.p > tankP) {
+            tankP = Math.min(c.props.maxPressureBar ?? 10, Math.min(nIn.p, tankP + 2.8 * dt));
+          }
+        } else {
+          tankP = setP;
+        }
+        rt.pressureBar = Number(tankP.toFixed(1));
+        rt.active = tankP > 0.5;
+        rt.fluidMedium = 'air';
+        break;
+      }
+      case 'frl_unit': {
+        const nOut = getFluidNode(termKey(c.id, 'OUT'));
+        rt.pressureBar = Number(nOut.p.toFixed(1));
+        rt.active = nOut.p > 0.4;
+        rt.fluidMedium = nOut.medium !== 'none' ? nOut.medium : 'air';
+        break;
+      }
+      case 'hydraulic_tank': {
+        rt.pressureBar = 0;
+        rt.fluidMedium = 'oil';
+        const pumpActive = components.some(
+          (x) => x.type === 'hydraulic_pump' && nextCompRuntime[x.id]?.active
+        );
+        rt.active = pumpActive;
+        rt.temperature = pumpActive
+          ? Math.min(58, (prevRt?.temperature ?? 38) + 0.45 * dt)
+          : Math.max(30, (prevRt?.temperature ?? 38) - 0.25 * dt);
+        break;
+      }
+      case 'hydraulic_pump': {
+        const tWired = wiredFluidTerms.has(termKey(c.id, 'T'));
+        const suct = getFluidNode(termKey(c.id, 'T'));
+        if (tWired && suct.medium !== 'oil') {
+          rt.fault = 'خط السحب T غير موصول بخزان الزيت';
+          rt.pressureBar = 0;
+        } else {
+          const nP = getFluidNode(termKey(c.id, 'P'));
+          rt.pressureBar = Number(nP.p.toFixed(1));
+        }
+        rt.flowLpm = rt.active ? c.props.flowLpm ?? 25 : 0;
+        rt.fluidMedium = 'oil';
+        break;
+      }
+      case 'hydraulic_accumulator': {
+        const nP = getFluidNode(termKey(c.id, 'P'));
+        const maxP = c.props.maxPressureBar ?? 200;
+        let accP = prevRt?.pressureBar ?? 0;
+        if (nP.p >= accP) {
+          accP = Math.min(maxP, accP + (nP.p - accP) * Math.min(1, 3.2 * dt));
+        } else {
+          accP = Math.max(0, accP - 6 * dt);
+        }
+        rt.pressureBar = Number(accP.toFixed(1));
+        rt.active = accP > 5;
+        rt.fluidMedium = 'oil';
+        break;
+      }
+      case 'valve_3_2_sol':
+      case 'valve_5_2_sol':
+      case 'valve_5_2_dbl':
+      case 'valve_manual':
+      case 'valve_4_3_hyd': {
+        const nP = getFluidNode(termKey(c.id, 'P'));
+        rt.pressureBar = Number(nP.p.toFixed(1));
+        rt.fluidMedium = nP.medium !== 'none' ? nP.medium : c.type === 'valve_4_3_hyd' ? 'oil' : 'air';
+        break;
+      }
+      case 'flow_control_valve': {
+        const nOut = getFluidNode(termKey(c.id, 'OUT'));
+        rt.pressureBar = Number(nOut.p.toFixed(1));
+        rt.flowLpm = Math.round((c.props.flowPct ?? 50));
+        rt.active = nOut.p > 0.3;
+        rt.fluidMedium = nOut.medium;
+        break;
+      }
+      case 'check_valve': {
+        const nOut = getFluidNode(termKey(c.id, 'OUT'));
+        const nIn = getFluidNode(termKey(c.id, 'IN'));
+        rt.pressureBar = Number(Math.max(nIn.p, nOut.p).toFixed(1));
+        rt.active = nIn.p >= nOut.p + (c.props.crackingBar ?? 0.5) && nIn.p > 0.5;
+        rt.fluidMedium = nIn.medium !== 'none' ? nIn.medium : nOut.medium;
+        break;
+      }
+      case 'pressure_relief_valve': {
+        const nP = getFluidNode(termKey(c.id, 'P'));
+        const setP = Math.max(1, c.props.setPressureBar ?? 140);
+        rt.pressureBar = Number(nP.p.toFixed(1));
+        rt.active = nP.p >= setP - 0.2;
+        rt.fluidMedium = nP.medium;
+        break;
+      }
+      case 'pressure_gauge': {
+        const nP = getFluidNode(termKey(c.id, 'P'));
+        rt.pressureBar = Number(nP.p.toFixed(1));
+        rt.active = nP.p > 0.2;
+        rt.fluidMedium = nP.medium;
+        break;
+      }
+      case 'pressure_switch': {
+        const nP = getFluidNode(termKey(c.id, 'P'));
+        rt.pressureBar = Number(nP.p.toFixed(1));
+        rt.active = Boolean(pressureSwitchClosed[c.id]);
+        rt.energized = hasAnyLive(getTermPots(c.id, '1'));
+        rt.fluidMedium = nP.medium;
+        break;
+      }
+      case 'cylinder_single': {
+        const nA = getFluidNode(termKey(c.id, 'A'));
+        const pA = nA.p;
+        const bore = Math.max(10, c.props.boreMm ?? 40);
+        const load = Math.max(0.4, c.props.loadFactor ?? 1);
+        const prevStroke = prevRt?.strokePct ?? 0;
+        const speed = ((nA.medium === 'oil' ? 45 : 95) * Math.max(0.15, nA.flow)) / load;
+        const stroke =
+          pA > 1.2 && !nA.isDrain
+            ? Math.min(100, prevStroke + speed * dt)
+            : Math.max(0, prevStroke - 70 * dt);
+        if (Math.abs(stroke - prevStroke) > 0.2) anyCylinderMoving = true;
+        const areaM2 = Math.PI * Math.pow(bore / 2000, 2);
+        const forceKn = (pA * 1e5 * areaM2) / 1000;
+        rt.pressureBar = Number(pA.toFixed(1));
+        rt.strokePct = Number(stroke.toFixed(1));
+        rt.forceKn = Number(forceKn.toFixed(2));
+        rt.active = pA > 1.2 && !nA.isDrain;
+        rt.fluidMedium = nA.medium;
+        break;
+      }
+      case 'cylinder_double': {
+        const nA = getFluidNode(termKey(c.id, 'A'));
+        const nB = getFluidNode(termKey(c.id, 'B'));
+        const pA = nA.p;
+        const pB = nB.p;
+        const bore = Math.max(10, c.props.boreMm ?? 50);
+        const rod = Math.min(bore - 4, Math.max(6, c.props.rodMm ?? 20));
+        const load = Math.max(0.4, c.props.loadFactor ?? 1);
+        const prevStroke = prevRt?.strokePct ?? 0;
+        const med = nA.medium !== 'none' ? nA.medium : nB.medium;
+        const flowScale = Math.max(0.15, pA > pB ? nA.flow : nB.flow);
+        const speed = ((med === 'oil' ? 45 : 95) * flowScale) / load;
+        let stroke = prevStroke;
+        if (pA > pB + 0.5 && !nA.isDrain) {
+          stroke = Math.min(100, prevStroke + speed * dt);
+        } else if (pB > pA + 0.5 && !nB.isDrain) {
+          stroke = Math.max(0, prevStroke - speed * dt);
+        }
+        if (Math.abs(stroke - prevStroke) > 0.2) anyCylinderMoving = true;
+        const areaExt = Math.PI * Math.pow(bore / 2000, 2);
+        const areaRet = Math.max(0.0001, areaExt - Math.PI * Math.pow(rod / 2000, 2));
+        const forceKn =
+          pA >= pB ? (pA * 1e5 * areaExt) / 1000 : (pB * 1e5 * areaRet) / 1000;
+        rt.pressureBar = Number(pA.toFixed(1));
+        rt.pressureBarB = Number(pB.toFixed(1));
+        rt.strokePct = Number(stroke.toFixed(1));
+        rt.forceKn = Number(forceKn.toFixed(2));
+        rt.active = (pA > 0.5 && !nA.isDrain) || (pB > 0.5 && !nB.isDrain);
+        rt.fluidMedium = med;
+        break;
+      }
+      case 'hydraulic_motor': {
+        const nA = getFluidNode(termKey(c.id, 'A'));
+        const nB = getFluidNode(termKey(c.id, 'B'));
+        const dp = nA.p - nB.p;
+        const prevRpm = prevRt?.rpm ?? 0;
+        const load = Math.max(0.4, c.props.loadFactor ?? 1);
+        const maxRpm = 1600 / load;
+        if (Math.abs(dp) > 3) {
+          rt.direction = dp > 0 ? 'cw' : 'ccw';
+          const flowScale = Math.max(0.2, dp > 0 ? nA.flow : nB.flow);
+          const targetRpm = maxRpm * Math.min(1, Math.abs(dp) / 110) * flowScale;
+          rt.rpm = Math.round(prevRpm + (targetRpm - prevRpm) * (1 - Math.exp(-dt / 0.25)));
+          rt.active = true;
+        } else {
+          rt.direction = 'none';
+          const nextRpm = prevRpm * Math.exp(-dt / 0.35);
+          rt.rpm = nextRpm < 5 ? 0 : Math.round(nextRpm);
+          rt.active = false;
+        }
+        rt.pressureBar = Number(Math.max(nA.p, nB.p).toFixed(1));
+        rt.fluidMedium = 'oil';
+        break;
+      }
+    }
+  }
+
+  // Slight air tank consumption when actuators move and tank is compressor-fed
+  if (anyCylinderMoving) {
+    for (const c of components) {
+      if (c.type === 'air_tank' && wiredFluidTerms.has(termKey(c.id, 'IN')) && !c.props.standaloneSource) {
+        const rt = nextCompRuntime[c.id];
+        rt.pressureBar = Number(Math.max(0, (rt.pressureBar ?? 0) - 0.35 * dt).toFixed(1));
+      }
     }
   }
 
@@ -1933,6 +2715,35 @@ export function stepSimulation(
   for (const w of wires) {
     const k1 = termKey(w.fromComponentId, w.fromTerminalId);
     const k2 = termKey(w.toComponentId, w.toTerminalId);
+    const tf = compTypeById.get(w.fromComponentId);
+    const tt = compTypeById.get(w.toComponentId);
+
+    if (tf && tt && isFluidTerminal(tf, w.fromTerminalId) && isFluidTerminal(tt, w.toTerminalId)) {
+      const n1 = getFluidNode(k1);
+      const n2 = getFluidNode(k2);
+      const pWire = Math.max(n1.p, n2.p);
+      const med = n1.medium !== 'none' ? n1.medium : n2.medium;
+      const pot: Potential | undefined =
+        pWire > 0.3
+          ? med === 'oil'
+            ? 'HYD_P'
+            : 'AIR_P'
+          : n1.isDrain || n2.isDrain
+          ? med === 'oil'
+            ? 'HYD_T'
+            : 'AIR_E'
+          : undefined;
+      if (pot) {
+        terminalPotentials[k1] = [pot];
+        terminalPotentials[k2] = [pot];
+        energizedWires[w.id] = pot;
+      } else {
+        terminalPotentials[k1] = [];
+        terminalPotentials[k2] = [];
+      }
+      continue;
+    }
+
     const p1 = Array.from(finalRootPotentials.get(finalUf.find(k1)) ?? []);
     const p2 = Array.from(finalRootPotentials.get(finalUf.find(k2)) ?? []);
     terminalPotentials[k1] = p1;

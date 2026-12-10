@@ -36,6 +36,8 @@ const WIRE_HEX: Record<WireType, number> = {
   N: 0x2563eb,
   PE: 0x16a34a,
   control: 0x475569,
+  pneumatic: 0x06b6d4,
+  hydraulic: 0xea580c,
 };
 
 const POT_HEX: Record<Potential, number> = {
@@ -48,6 +50,10 @@ const POT_HEX: Record<Potential, number> = {
   N24: 0x3b82f6,
   P12: 0xf97316,
   N12: 0x0284c7,
+  AIR_P: 0x06b6d4,
+  AIR_E: 0x67e8f9,
+  HYD_P: 0xf97316,
+  HYD_T: 0xb45309,
 };
 
 type CameraPreset = 'iso' | 'front' | 'top' | 'side';
@@ -608,16 +614,29 @@ export const ThreePanelView: React.FC<ThreePanelViewProps> = ({
 
         // Motor rotor continuous spin driven by real RPM & inertial coast-down
         if (built.motorRotor) {
+          const rawRpm = sim.running ? rt?.rpm ?? 0 : 0;
+          if (rawRpm < -2) {
+            built.lastMotorDir = 1;
+          } else if (rawRpm > 2) {
+            built.lastMotorDir = -1;
+          }
           if (rt?.direction === 'ccw') {
             built.lastMotorDir = 1;
           } else if (rt?.direction === 'cw') {
             built.lastMotorDir = -1;
           }
-          const rpm = sim.running ? rt?.rpm ?? 0 : 0;
-          if (rpm > 2) {
-            const spinSpeed = Math.min(26, (rpm / 1440) * 18);
+          const rpmMag = Math.abs(rawRpm);
+          if (rpmMag > 2) {
+            const spinSpeed = Math.min(26, (rpmMag / 1440) * 18);
             built.motorRotor.rotation.z += (built.lastMotorDir ?? -1) * delta * spinSpeed;
           }
+        }
+
+        // Pneumatic / hydraulic cylinder rod stroke
+        if (built.pistonRod && built.pistonBaseX !== undefined) {
+          const pct = sim.running ? rt?.strokePct ?? 0 : 0;
+          const targetX = built.pistonBaseX + (pct / 100) * 0.65;
+          built.pistonRod.position.x = THREE.MathUtils.damp(built.pistonRod.position.x, targetX, 16, delta);
         }
 
         // Heater glowing thermal elements
@@ -691,6 +710,43 @@ export const ThreePanelView: React.FC<ThreePanelViewProps> = ({
           } else if (c.type === 'ammeter') {
             mainStr = sim.running ? `${rt?.currentAmps ?? 0}A` : '0A';
             col = (rt?.currentAmps ?? 0) > 0 ? '#fbbf24' : '#94a3b8';
+          } else if (
+            c.type === 'air_compressor' ||
+            c.type === 'air_tank' ||
+            c.type === 'frl_unit' ||
+            c.type === 'pressure_gauge' ||
+            c.type === 'pressure_switch' ||
+            c.type === 'hydraulic_pump' ||
+            c.type === 'hydraulic_accumulator'
+          ) {
+            const p = rt?.pressureBar ?? 0;
+            const isHyd =
+              c.type === 'hydraulic_pump' ||
+              c.type === 'hydraulic_accumulator' ||
+              rt?.fluidMedium === 'oil';
+            mainStr = sim.running ? `${p >= 20 ? Math.round(p) : p.toFixed(1)}b` : isHyd ? 'HYD' : 'AIR';
+            col = p > 0.2 ? (isHyd ? '#fb923c' : '#22d3ee') : '#94a3b8';
+          } else if (c.type === 'hydraulic_tank') {
+            mainStr = sim.running ? `${Math.round(rt?.temperature ?? 42)}°C` : 'OIL';
+            col = '#fb923c';
+          } else if (
+            c.type === 'valve_3_2_sol' ||
+            c.type === 'valve_5_2_sol' ||
+            c.type === 'valve_5_2_dbl' ||
+            c.type === 'valve_manual' ||
+            c.type === 'valve_4_3_hyd'
+          ) {
+            const sp = rt?.valveSpoolPos ?? (c.type === 'valve_4_3_hyd' ? 'center' : 'b');
+            mainStr = c.type === 'valve_4_3_hyd'
+              ? sp === 'a' ? 'POS A' : sp === 'b' ? 'POS B' : 'MID'
+              : sp === 'a' ? 'POS A' : 'POS B';
+            col = c.type === 'valve_4_3_hyd' ? '#fb923c' : '#22d3ee';
+          } else if (c.type === 'pressure_relief_valve') {
+            mainStr = `${c.props.setPressureBar ?? 140}b`;
+            col = active ? '#ef4444' : '#fb923c';
+          } else if (c.type === 'flow_control_valve') {
+            mainStr = `${c.props.flowPct ?? 60}%`;
+            col = '#22d3ee';
           }
           const cacheKey = `${c.tag}|${mainStr}|${col}`;
           if (built.screenKey !== cacheKey) {
@@ -706,7 +762,13 @@ export const ThreePanelView: React.FC<ThreePanelViewProps> = ({
         const pot = sim.running ? sim.energizedWires[wm.wireId] : undefined;
         if (sim.running && pot && pot !== 'energized') {
           wm.mat.color.setHex(POT_HEX[pot]);
-          const isHot = pot === 'L1' || pot === 'L2' || pot === 'L3' || pot === 'P24';
+          const isHot =
+            pot === 'L1' ||
+            pot === 'L2' ||
+            pot === 'L3' ||
+            pot === 'P24' ||
+            pot === 'AIR_P' ||
+            pot === 'HYD_P';
           wm.mat.emissive.setHex(isHot ? POT_HEX[pot] : 0x000000);
           wm.mat.emissiveIntensity = isHot ? 0.35 : 0;
         } else {
@@ -774,33 +836,57 @@ export const ThreePanelView: React.FC<ThreePanelViewProps> = ({
       )}
 
       {/* Minimal Top Spec Readout (unobstructed center, solid surface without backdrop-filter) */}
-      <div className="pointer-events-none absolute top-3 right-3 px-3.5 py-2 rounded-md border border-slate-300 dark:border-slate-700 bg-white/95 dark:bg-slate-900/95 text-xs shadow-sm">
-        <div className="font-semibold text-slate-900 dark:text-slate-100">
-          معاينة اللوحة الكهربائية 3D
-        </div>
-        <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-          {simState.running
-            ? 'انقر مباشرة على الأزرار أو القواطع أو الحساسات داخل اللوحة للتشغيل'
-            : 'اسحب للتدوير · عجلة الفأرة للتقريب · انقر على أي قطعة لمعاينتها'}
-        </div>
+      <div className="pointer-events-none absolute top-2.5 sm:top-3 right-2.5 sm:right-3 max-w-[calc(100%-20px)] px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-md border border-slate-300 dark:border-slate-700 bg-white/95 dark:bg-slate-900/95 text-xs shadow-sm">
+        {selectedComp && selectedDef ? (
+          <div className="space-y-0.5">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="px-1.5 py-0.5 rounded bg-sky-600 text-white font-mono font-bold text-[10px]">
+                {selectedComp.tag}
+              </span>
+              <span className="font-bold text-slate-900 dark:text-slate-100 text-[11px] sm:text-xs">
+                {selectedDef.nameAr}
+              </span>
+              {selectedComp.label &&
+                selectedComp.label.trim() !== selectedDef.nameAr.split(' (')[0] && (
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                    ({selectedComp.label})
+                  </span>
+                )}
+            </div>
+            <div className="hidden sm:block text-[10.5px] text-slate-500 dark:text-slate-400 max-w-md truncate">
+              {selectedDef.descriptionAr}
+            </div>
+          </div>
+        ) : (
+          <>
+            <div className="font-semibold text-slate-900 dark:text-slate-100 text-[11px] sm:text-xs">
+              معاينة اللوحة الكهربائية 3D
+            </div>
+            <div className="hidden sm:block text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+              {simState.running
+                ? 'انقر مباشرة على الأزرار أو القواطع أو الحساسات داخل اللوحة للتشغيل'
+                : 'اسحب للتدوير · عجلة الفأرة للتقريب · انقر على أي قطعة لمعاينتها'}
+            </div>
+          </>
+        )}
       </div>
 
       {/* Collapsible Bottom Control Dock */}
-      <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-10 flex flex-col items-center max-w-[92vw]">
+      <div className="absolute bottom-2.5 sm:bottom-4 left-1/2 -translate-x-1/2 z-10 flex flex-col items-center max-w-[calc(100%-16px)]">
         <button
           type="button"
           onClick={() => setDockCollapsed((v) => !v)}
-          className="flex items-center gap-1.5 px-3 py-1 rounded-t-md border border-b-0 border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+          className="flex items-center gap-1.5 px-3 py-1 rounded-t-md border border-b-0 border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
         >
           {dockCollapsed ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
           <span>{dockCollapsed ? 'إظهار أدوات الكاميرا' : 'إخفاء الشريط'}</span>
         </button>
 
         {!dockCollapsed && (
-          <div className="flex flex-wrap items-center justify-center gap-3 px-4 py-2.5 rounded-lg rounded-t-none border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-lg text-xs">
-            <div className="flex items-center gap-1.5">
-              <Camera className="w-3.5 h-3.5 text-slate-400" />
-              <span className="text-slate-500 dark:text-slate-400">زاوية العرض:</span>
+          <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-3 px-2.5 sm:px-4 py-2 sm:py-2.5 rounded-lg rounded-t-none border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-lg text-xs">
+            <div className="flex flex-wrap items-center justify-center gap-1 sm:gap-1.5">
+              <Camera className="w-3.5 h-3.5 text-slate-400 hidden sm:inline" />
+              <span className="text-slate-500 dark:text-slate-400 hidden sm:inline">زاوية العرض:</span>
               {(
                 [
                   { id: 'iso', label: 'منظور 3D' },
@@ -813,7 +899,7 @@ export const ThreePanelView: React.FC<ThreePanelViewProps> = ({
                   key={preset.id}
                   type="button"
                   onClick={() => applyCameraPreset(preset.id)}
-                  className={`px-2.5 py-1 rounded text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  className={`px-2 sm:px-2.5 py-1 rounded text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     activePreset === preset.id
                       ? 'bg-sky-600 text-white'
                       : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
@@ -826,8 +912,8 @@ export const ThreePanelView: React.FC<ThreePanelViewProps> = ({
 
             {selectedComp && selectedDef && (
               <>
-                <span className="h-4 w-px bg-slate-300 dark:bg-slate-700" />
-                <div className="flex items-center gap-2 text-[11px]">
+                <span className="hidden sm:inline h-4 w-px bg-slate-300 dark:bg-slate-700" />
+                <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 text-[11px]">
                   <span className="font-mono font-bold text-sky-600 dark:text-sky-400">
                     {selectedComp.tag}
                   </span>

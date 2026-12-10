@@ -285,7 +285,7 @@ export const RealisticComponent2D: React.FC<RealisticComponent2DProps> = ({
             {pulledIn && <circle cx={19} cy={-12} r={3} fill="#22c55e" />}
             {simRunning && runtime?.fault && <circle cx={19} cy={-12} r={3.5} fill="#ef4444" />}
             <text x={0} y={16} textAnchor="middle" fontSize={6.5} fontFamily="IBM Plex Mono, monospace" fill="#a1a1aa">
-              {is3P ? 'POWER 3P' : `${component.props.coilVoltage ?? '220V AC'}`}
+              {is3P ? `AC3 ${component.props.ratedAmps ?? 25}A` : `${component.props.coilVoltage ?? '220V AC'}`}
             </text>
           </g>
         );
@@ -1117,6 +1117,366 @@ export const RealisticComponent2D: React.FC<RealisticComponent2DProps> = ({
             </text>
             <text x={6} y={15} textAnchor="middle" fontSize={7} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={isDef ? '#ea580c' : active ? '#0284c7' : '#475569'}>
               {isDef ? 'DEFROST' : active ? 'COOLING' : 'STANDBY'}
+            </text>
+          </g>
+        );
+      }
+
+      case 'air_compressor': {
+        const bar = runtime?.pressureBar ?? 0;
+        const rpm = Math.round(runtime?.rpm ?? 0);
+        const angle = active ? ((Date.now() / 16) % 360) : 0;
+        return (
+          <g>
+            <line x1={-40} y1={-40} x2={-40} y2={-24} stroke="#dc2626" strokeWidth={2.5} />
+            <line x1={0} y1={-40} x2={0} y2={-24} stroke="#2563eb" strokeWidth={2.5} />
+            <line x1={40} y1={0} x2={60} y2={0} stroke="#06b6d4" strokeWidth={3.5} />
+            <rect x={-52} y={-24} width={96} height={54} rx={6} fill="#1e293b" stroke={active ? '#06b6d4' : '#475569'} strokeWidth={1.6} />
+            {/* Blue motor body */}
+            <rect x={-46} y={-14} width={44} height={36} rx={4} fill="#0284c7" stroke="#0369a1" strokeWidth={1.2} />
+            {/* Finned compressor head */}
+            <rect x={4} y={-18} width={34} height={38} rx={3} fill="#475569" stroke="#334155" strokeWidth={1.2} />
+            {[-12, -5, 2, 9].map((fy) => (
+              <line key={fy} x1={6} y1={fy} x2={36} y2={fy} stroke="#94a3b8" strokeWidth={1.6} />
+            ))}
+            {/* Belt pulley */}
+            <g transform={`translate(-4, 4) rotate(${angle})`}>
+              <circle cx={0} cy={0} r={9} fill="#cbd5e1" stroke="#0f172a" strokeWidth={1.5} />
+              <line x1={-7} y1={0} x2={7} y2={0} stroke="#0f172a" strokeWidth={1.8} />
+              <line x1={0} y1={-7} x2={0} y2={7} stroke="#0f172a" strokeWidth={1.8} />
+            </g>
+            <rect x={-44} y={10} width={40} height={11} rx={2} fill="#020617" />
+            <text x={-24} y={18} textAnchor="middle" fontSize={7} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={active ? '#22d3ee' : '#64748b'}>
+              {simRunning ? `${bar.toFixed(1)}b` : `${rpm}`}
+            </text>
+          </g>
+        );
+      }
+
+      case 'air_tank': {
+        const bar = runtime?.pressureBar ?? 0;
+        const maxBar = component.props.maxPressureBar ?? 10;
+        const fillPct = Math.min(1, Math.max(0, bar / maxBar));
+        return (
+          <g>
+            <line x1={-60} y1={0} x2={-46} y2={0} stroke="#06b6d4" strokeWidth={3.5} />
+            <line x1={46} y1={0} x2={60} y2={0} stroke="#06b6d4" strokeWidth={3.5} />
+            {/* Tank legs */}
+            <rect x={-30} y={18} width={8} height={12} fill="#334155" />
+            <rect x={22} y={18} width={8} height={12} fill="#334155" />
+            {/* Blue ASME Pressure Vessel */}
+            <rect x={-46} y={-22} width={92} height={44} rx={22} fill="#0369a1" stroke="#0c4a6e" strokeWidth={1.8} />
+            <rect x={-38} y={-14} width={76} height={10} rx={5} fill="#38bdf8" opacity={0.28} />
+            {/* Pressure bar indicator */}
+            <rect x={-32} y={-2} width={64} height={14} rx={3} fill="#020617" />
+            <rect x={-30} y={0} width={60 * fillPct} height={10} rx={2} fill="#06b6d4" />
+            <text x={0} y={8} textAnchor="middle" fontSize={7.5} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill="#ffffff">
+              {simRunning ? `${bar.toFixed(1)} bar` : 'AIR TANK'}
+            </text>
+          </g>
+        );
+      }
+
+      case 'frl_unit': {
+        const bar = runtime?.pressureBar ?? 0;
+        return (
+          <g>
+            <line x1={-60} y1={0} x2={-48} y2={0} stroke="#06b6d4" strokeWidth={3.5} />
+            <line x1={48} y1={0} x2={60} y2={0} stroke="#06b6d4" strokeWidth={3.5} />
+            <rect x={-48} y={-14} width={96} height={22} rx={3} fill="#334155" stroke="#1e293b" strokeWidth={1.4} />
+            {/* Filter Bowl */}
+            <path d="M -40 8 L -22 8 L -25 28 L -37 28 Z" fill="#0ea5e9" opacity={0.45} stroke="#0369a1" strokeWidth={1.2} />
+            {/* Regulator Top Knob */}
+            <rect x={-10} y={-28} width={20} height={14} rx={2} fill="#0f172a" stroke="#64748b" strokeWidth={1} />
+            <circle cx={0} cy={-2} r={8} fill="#f8fafc" stroke="#0f172a" strokeWidth={1.2} />
+            <text x={0} y={1} textAnchor="middle" fontSize={6.5} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill="#0891b2">
+              {bar.toFixed(0)}b
+            </text>
+            {/* Lubricator Bowl */}
+            <path d="M 22 8 L 40 8 L 37 28 L 25 28 Z" fill="#f59e0b" opacity={0.45} stroke="#b45309" strokeWidth={1.2} />
+          </g>
+        );
+      }
+
+      case 'valve_3_2_sol':
+      case 'valve_5_2_sol': {
+        const sp = runtime?.valveSpoolPos ?? 'b';
+        const is52 = component.type === 'valve_5_2_sol';
+        return (
+          <g>
+            <line x1={-40} y1={-40} x2={-40} y2={-18} stroke="#dc2626" strokeWidth={2} />
+            <line x1={-40} y1={18} x2={-40} y2={40} stroke="#2563eb" strokeWidth={2} />
+            <line x1={0} y1={-40} x2={0} y2={-18} stroke="#06b6d4" strokeWidth={3} />
+            {is52 && <line x1={40} y1={-40} x2={40} y2={-18} stroke="#06b6d4" strokeWidth={3} />}
+            <line x1={0} y1={18} x2={0} y2={40} stroke="#06b6d4" strokeWidth={3} />
+            <line x1={40} y1={18} x2={40} y2={40} stroke="#64748b" strokeWidth={2.5} />
+            {/* DIN Solenoid Coil */}
+            <rect x={-54} y={-18} width={28} height={36} rx={3} fill="#18181b" stroke={energized ? '#22d3ee' : '#52525b'} strokeWidth={1.4} />
+            <circle cx={-40} cy={-8} r={3.5} fill={energized ? '#22d3ee' : '#475569'} />
+            {/* Anodized Aluminum Manifold */}
+            <rect x={-24} y={-18} width={74} height={36} rx={4} fill="#94a3b8" stroke="#475569" strokeWidth={1.5} />
+            <rect x={-18} y={-10} width={62} height={20} rx={2} fill="#0f172a" />
+            <text x={13} y={3} textAnchor="middle" fontSize={8} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={sp === 'a' ? '#22d3ee' : '#cbd5e1'}>
+              {is52 ? (sp === 'a' ? '5/2 -> A' : '5/2 -> B') : sp === 'a' ? '3/2 OPEN' : '3/2 EXH'}
+            </text>
+          </g>
+        );
+      }
+
+      case 'valve_5_2_dbl': {
+        const sp = runtime?.valveSpoolPos ?? 'b';
+        return (
+          <g>
+            <line x1={-60} y1={-40} x2={-60} y2={-18} stroke="#dc2626" strokeWidth={2} />
+            <line x1={-60} y1={18} x2={-60} y2={40} stroke="#2563eb" strokeWidth={2} />
+            <line x1={60} y1={-40} x2={60} y2={-18} stroke="#dc2626" strokeWidth={2} />
+            <line x1={60} y1={18} x2={60} y2={40} stroke="#2563eb" strokeWidth={2} />
+            <line x1={-20} y1={-40} x2={-20} y2={-18} stroke="#06b6d4" strokeWidth={3} />
+            <line x1={20} y1={-40} x2={20} y2={-18} stroke="#06b6d4" strokeWidth={3} />
+            <line x1={-20} y1={18} x2={-20} y2={40} stroke="#06b6d4" strokeWidth={3} />
+            <line x1={20} y1={18} x2={20} y2={40} stroke="#64748b" strokeWidth={2.5} />
+            {/* Left & Right Coils */}
+            <rect x={-74} y={-18} width={28} height={36} rx={3} fill="#18181b" stroke={sp === 'a' ? '#22d3ee' : '#52525b'} strokeWidth={1.4} />
+            <circle cx={-60} cy={-8} r={3.5} fill={sp === 'a' ? '#22d3ee' : '#475569'} />
+            <rect x={46} y={-18} width={28} height={36} rx={3} fill="#18181b" stroke={sp === 'b' ? '#38bdf8' : '#52525b'} strokeWidth={1.4} />
+            <circle cx={60} cy={-8} r={3.5} fill={sp === 'b' ? '#38bdf8' : '#475569'} />
+            {/* Manifold Body */}
+            <rect x={-44} y={-18} width={88} height={36} rx={4} fill="#94a3b8" stroke="#475569" strokeWidth={1.5} />
+            <rect x={-36} y={-10} width={72} height={20} rx={2} fill="#0f172a" />
+            <text x={0} y={3} textAnchor="middle" fontSize={8} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill="#22d3ee">
+              {sp === 'a' ? 'PORT A' : 'PORT B'}
+            </text>
+          </g>
+        );
+      }
+
+      case 'valve_manual': {
+        const sp = runtime?.valveSpoolPos ?? 'b';
+        return (
+          <g>
+            <line x1={-20} y1={-40} x2={-20} y2={-18} stroke="#06b6d4" strokeWidth={3} />
+            <line x1={20} y1={-40} x2={20} y2={-18} stroke="#06b6d4" strokeWidth={3} />
+            <line x1={-20} y1={18} x2={-20} y2={40} stroke="#06b6d4" strokeWidth={3} />
+            <line x1={20} y1={18} x2={20} y2={40} stroke="#64748b" strokeWidth={2.5} />
+            <rect x={-36} y={-18} width={76} height={36} rx={4} fill="#475569" stroke="#1e293b" strokeWidth={1.5} />
+            {/* Pivoting Lever Handle */}
+            <line x1={-36} y1={0} x2={-54} y2={sp === 'a' ? -18 : 16} stroke="#cbd5e1" strokeWidth={4} strokeLinecap="round" />
+            <circle cx={-54} cy={sp === 'a' ? -18 : 16} r={6} fill={sp === 'a' ? '#06b6d4' : '#dc2626'} stroke="#0f172a" strokeWidth={1.2} />
+            <rect x={-26} y={-10} width={56} height={20} rx={2} fill="#0f172a" />
+            <text x={2} y={3} textAnchor="middle" fontSize={8} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={sp === 'a' ? '#22d3ee' : '#f8fafc'}>
+              {sp === 'a' ? 'POS A' : 'POS B'}
+            </text>
+          </g>
+        );
+      }
+
+      case 'flow_control_valve':
+      case 'check_valve':
+      case 'pressure_relief_valve': {
+        const isPrv = component.type === 'pressure_relief_valve';
+        const isFc = component.type === 'flow_control_valve';
+        return (
+          <g>
+            <line x1={0} y1={-40} x2={0} y2={-16} stroke={isPrv ? '#ea580c' : '#06b6d4'} strokeWidth={3} />
+            <line x1={0} y1={16} x2={0} y2={40} stroke={isPrv ? '#b45309' : '#06b6d4'} strokeWidth={3} />
+            <rect
+              x={-22}
+              y={-18}
+              width={44}
+              height={36}
+              rx={5}
+              fill={isPrv ? '#9a3412' : '#d97706'}
+              stroke="#451a03"
+              strokeWidth={1.4}
+            />
+            {isFc && <circle cx={14} cy={0} r={8} fill="#18181b" stroke="#94a3b8" strokeWidth={1.2} />}
+            <rect x={-18} y={-9} width={36} height={18} rx={2} fill="#0f172a" />
+            <text x={0} y={3} textAnchor="middle" fontSize={7.5} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={isPrv && active ? '#fb923c' : '#f8fafc'}>
+              {isFc ? `${component.props.flowPct ?? 60}%` : isPrv ? `${component.props.setPressureBar ?? 140}b` : 'CHECK'}
+            </text>
+          </g>
+        );
+      }
+
+      case 'pressure_gauge': {
+        const bar = runtime?.pressureBar ?? 0;
+        const maxBar = component.props.maxPressureBar ?? 16;
+        const ratio = Math.min(1, Math.max(0, bar / maxBar));
+        const ang = (-135 + ratio * 270) * (Math.PI / 180);
+        const nx = Math.sin(ang) * 15;
+        const ny = -Math.cos(ang) * 15 - 6;
+        return (
+          <g>
+            <line x1={0} y1={18} x2={0} y2={40} stroke="#06b6d4" strokeWidth={3} />
+            <rect x={-5} y={14} width={10} height={10} fill="#d97706" />
+            <circle cx={0} cy={-6} r={24} fill="#cbd5e1" stroke="#334155" strokeWidth={2} />
+            <circle cx={0} cy={-6} r={19} fill="#f8fafc" stroke="#94a3b8" strokeWidth={1} />
+            <line x1={0} y1={-6} x2={nx} y2={ny} stroke="#dc2626" strokeWidth={2.2} strokeLinecap="round" />
+            <circle cx={0} cy={-6} r={3} fill="#0f172a" />
+            <text x={0} y={8} textAnchor="middle" fontSize={7.5} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill="#0284c7">
+              {bar.toFixed(1)}b
+            </text>
+          </g>
+        );
+      }
+
+      case 'pressure_switch': {
+        return (
+          <g>
+            <line x1={-20} y1={-40} x2={-20} y2={-18} stroke="#dc2626" strokeWidth={2} />
+            <line x1={20} y1={-40} x2={20} y2={-18} stroke="#2563eb" strokeWidth={2} />
+            <line x1={0} y1={18} x2={0} y2={40} stroke="#06b6d4" strokeWidth={3} />
+            <rect x={-26} y={-20} width={52} height={38} rx={4} fill="#334155" stroke={active ? '#22c55e' : '#0f172a'} strokeWidth={1.6} />
+            <rect x={-20} y={-12} width={40} height={18} rx={2} fill="#020617" />
+            <circle cx={14} cy={10} r={3} fill={active ? '#22c55e' : '#ef4444'} />
+            <text x={0} y={0} textAnchor="middle" fontSize={7.5} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill="#38bdf8">
+              {component.props.setPressureBar ?? 7.5}b
+            </text>
+          </g>
+        );
+      }
+
+      case 'cylinder_single':
+      case 'cylinder_double': {
+        const isSingle = component.type === 'cylinder_single';
+        const pct = runtime?.strokePct ?? 0;
+        const rodShift = (pct / 100) * (isSingle ? 52 : 66);
+        const isHyd = runtime?.fluidMedium === 'oil';
+        const pCol = isHyd ? '#ea580c' : '#06b6d4';
+        return (
+          <g>
+            {isSingle ? (
+              <line x1={-40} y1={18} x2={-40} y2={40} stroke={pCol} strokeWidth={3} />
+            ) : (
+              <>
+                <line x1={-60} y1={18} x2={-60} y2={40} stroke={pCol} strokeWidth={3} />
+                <line x1={40} y1={18} x2={40} y2={40} stroke={pCol} strokeWidth={3} />
+              </>
+            )}
+            {/* Chrome Extending Rod */}
+            <rect x={isSingle ? -20 + rodShift : -22 + rodShift} y={-5} width={54} height={10} rx={2} fill="#e2e8f0" stroke="#64748b" strokeWidth={1.2} />
+            <rect x={isSingle ? 30 + rodShift : 28 + rodShift} y={-8} width={8} height={16} rx={1} fill="#334155" />
+            {/* Aluminum/Steel Barrel */}
+            <rect
+              x={isSingle ? -58 : -72}
+              y={-22}
+              width={isSingle ? 88 : 116}
+              height={40}
+              rx={4}
+              fill={isHyd ? '#c2410c' : '#94a3b8'}
+              stroke="#334155"
+              strokeWidth={1.6}
+            />
+            {/* Front & Rear End Caps */}
+            <rect x={isSingle ? -58 : -72} y={-24} width={12} height={44} rx={2} fill="#334155" />
+            <rect x={isSingle ? 18 : 32} y={-24} width={12} height={44} rx={2} fill="#334155" />
+            {/* Stroke readout */}
+            <rect x={isSingle ? -38 : -44} y={-10} width={50} height={20} rx={3} fill="#020617" />
+            <text x={isSingle ? -13 : -19} y={3} textAnchor="middle" fontSize={7.5} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill="#38bdf8">
+              {simRunning ? `${Math.round(pct)}%` : `Ø${component.props.boreMm ?? 50}`}
+            </text>
+          </g>
+        );
+      }
+
+      case 'hydraulic_pump': {
+        const bar = runtime?.pressureBar ?? 0;
+        const angle = active ? ((Date.now() / 12) % 360) : 0;
+        return (
+          <g>
+            <line x1={-40} y1={-40} x2={-40} y2={-24} stroke="#dc2626" strokeWidth={2.5} />
+            <line x1={0} y1={-40} x2={0} y2={-24} stroke="#2563eb" strokeWidth={2.5} />
+            <line x1={-40} y1={24} x2={-40} y2={40} stroke="#b45309" strokeWidth={3.5} />
+            <line x1={40} y1={24} x2={40} y2={40} stroke="#ea580c" strokeWidth={3.5} />
+            <rect x={-52} y={-24} width={104} height={48} rx={6} fill="#1e293b" stroke={active ? '#f97316' : '#475569'} strokeWidth={1.6} />
+            <rect x={-46} y={-16} width={44} height={32} rx={4} fill="#c2410c" stroke="#7c2d12" strokeWidth={1.2} />
+            <circle cx={24} cy={0} r={18} fill="#334155" stroke="#94a3b8" strokeWidth={1.4} />
+            <g transform={`translate(24, 0) rotate(${angle})`}>
+              <line x1={-12} y1={0} x2={12} y2={0} stroke="#f97316" strokeWidth={2.5} />
+              <line x1={0} y1={-12} x2={0} y2={12} stroke="#f97316" strokeWidth={2.5} />
+            </g>
+            <rect x={-44} y={6} width={40} height={12} rx={2} fill="#020617" />
+            <text x={-24} y={15} textAnchor="middle" fontSize={7.5} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill="#fb923c">
+              {Math.round(bar)}b
+            </text>
+          </g>
+        );
+      }
+
+      case 'hydraulic_tank': {
+        const temp = Math.round(runtime?.temperature ?? 42);
+        return (
+          <g>
+            <line x1={-40} y1={-40} x2={-40} y2={-18} stroke="#b45309" strokeWidth={3.5} />
+            <line x1={40} y1={-40} x2={40} y2={-18} stroke="#b45309" strokeWidth={3.5} />
+            <rect x={-54} y={-18} width={108} height={44} rx={4} fill="#334155" stroke="#1e293b" strokeWidth={1.6} />
+            <rect x={-48} y={-12} width={96} height={8} rx={2} fill="#c2410c" />
+            {/* Oil sight glass */}
+            <rect x={-36} y={0} width={12} height={20} rx={2} fill="#0f172a" stroke="#94a3b8" strokeWidth={1} />
+            <rect x={-34} y={6} width={8} height={12} fill="#f59e0b" />
+            <rect x={-16} y={2} width={60} height={18} rx={2} fill="#020617" />
+            <text x={14} y={14} textAnchor="middle" fontSize={7.5} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill="#fb923c">
+              OIL {temp}°C
+            </text>
+          </g>
+        );
+      }
+
+      case 'hydraulic_accumulator': {
+        const bar = runtime?.pressureBar ?? 0;
+        return (
+          <g>
+            <line x1={0} y1={20} x2={0} y2={40} stroke="#ea580c" strokeWidth={3.5} />
+            <rect x={-18} y={-26} width={36} height={48} rx={16} fill="#991b1b" stroke="#450a0a" strokeWidth={1.6} />
+            <rect x={-14} y={-6} width={28} height={14} rx={2} fill="#020617" />
+            <text x={0} y={4} textAnchor="middle" fontSize={7.5} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill="#fb923c">
+              {Math.round(bar)}b
+            </text>
+          </g>
+        );
+      }
+
+      case 'valve_4_3_hyd': {
+        const sp = runtime?.valveSpoolPos ?? 'center';
+        return (
+          <g>
+            <line x1={-60} y1={-40} x2={-60} y2={-18} stroke="#dc2626" strokeWidth={2} />
+            <line x1={-60} y1={18} x2={-60} y2={40} stroke="#2563eb" strokeWidth={2} />
+            <line x1={60} y1={-40} x2={60} y2={-18} stroke="#dc2626" strokeWidth={2} />
+            <line x1={60} y1={18} x2={60} y2={40} stroke="#2563eb" strokeWidth={2} />
+            <line x1={-20} y1={-40} x2={-20} y2={-18} stroke="#ea580c" strokeWidth={3} />
+            <line x1={20} y1={-40} x2={20} y2={-18} stroke="#ea580c" strokeWidth={3} />
+            <line x1={-20} y1={18} x2={-20} y2={40} stroke="#ea580c" strokeWidth={3} />
+            <line x1={20} y1={18} x2={20} y2={40} stroke="#b45309" strokeWidth={3} />
+            <rect x={-74} y={-18} width={28} height={36} rx={3} fill="#18181b" stroke={sp === 'a' ? '#f97316' : '#52525b'} strokeWidth={1.4} />
+            <circle cx={-60} cy={-8} r={3.5} fill={sp === 'a' ? '#f97316' : '#475569'} />
+            <rect x={46} y={-18} width={28} height={36} rx={3} fill="#18181b" stroke={sp === 'b' ? '#f97316' : '#52525b'} strokeWidth={1.4} />
+            <circle cx={60} cy={-8} r={3.5} fill={sp === 'b' ? '#f97316' : '#475569'} />
+            <rect x={-44} y={-18} width={88} height={36} rx={4} fill="#7c2d12" stroke="#431407" strokeWidth={1.6} />
+            <rect x={-36} y={-10} width={72} height={20} rx={2} fill="#020617" />
+            <text x={0} y={3} textAnchor="middle" fontSize={7.5} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill="#fb923c">
+              {sp === 'a' ? '4/3 -> A' : sp === 'b' ? '4/3 -> B' : '4/3 CENTER'}
+            </text>
+          </g>
+        );
+      }
+
+      case 'hydraulic_motor': {
+        const rpm = Math.round(runtime?.rpm ?? 0);
+        const angle = Math.abs(rpm) > 5 ? ((Date.now() / 12) * (rpm >= 0 ? 1 : -1)) % 360 : 0;
+        return (
+          <g>
+            <line x1={-40} y1={20} x2={-40} y2={40} stroke="#ea580c" strokeWidth={3.5} />
+            <line x1={40} y1={20} x2={40} y2={40} stroke="#ea580c" strokeWidth={3.5} />
+            <rect x={-46} y={-24} width={92} height={46} rx={8} fill="#9a3412" stroke="#431407" strokeWidth={1.6} />
+            <circle cx={0} cy={-1} r={18} fill="#1e293b" stroke="#94a3b8" strokeWidth={1.4} />
+            <g transform={`translate(0, -1) rotate(${angle})`}>
+              <line x1={-13} y1={0} x2={13} y2={0} stroke="#fb923c" strokeWidth={3} />
+              <line x1={0} y1={-13} x2={0} y2={13} stroke="#fb923c" strokeWidth={3} />
+            </g>
+            <rect x={-38} y={-22} width={76} height={11} rx={2} fill="#020617" />
+            <text x={0} y={-14} textAnchor="middle" fontSize={7} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill="#fb923c">
+              {rpm} RPM
             </text>
           </g>
         );

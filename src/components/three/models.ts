@@ -24,6 +24,8 @@ export interface BuiltComponent3D {
   ledMat?: THREE.MeshStandardMaterial;
   lampDomeMat?: THREE.MeshStandardMaterial;
   heaterCoilMats?: THREE.MeshStandardMaterial[];
+  pistonRod?: THREE.Group;
+  pistonBaseX?: number;
   screenCanvas?: HTMLCanvasElement;
   screenTex?: THREE.CanvasTexture;
   screenKey?: string;
@@ -279,7 +281,7 @@ export function buildComponent3D(
       group.add(led);
       result.ledMat = ledMat;
 
-      addTagPlate(-0.16, 0.78, is3P ? 'AC-3 3P' : comp.props.coilVoltage ?? '220V AC');
+      addTagPlate(-0.16, 0.78, is3P ? `AC-3 ${comp.props.ratedAmps ?? 25}A` : comp.props.coilVoltage ?? '220V AC');
       addTerminals(0.45);
       break;
     }
@@ -1271,6 +1273,334 @@ export function buildComponent3D(
       group.add(led);
       result.ledMat = ledMat;
 
+      addTerminals(0.24);
+      break;
+    }
+
+    case 'air_compressor':
+    case 'hydraulic_pump': {
+      const isAir = comp.type === 'air_compressor';
+      const base = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(1.3, 0.85, 0.24)),
+        mats.darkPolymer
+      );
+      base.position.set(0, 0, 0.14);
+      base.castShadow = true;
+      base.userData.componentId = comp.id;
+      group.add(base);
+
+      // Electric drive motor cylinder
+      const motor = new THREE.Mesh(
+        trackGeo(new THREE.CylinderGeometry(0.28, 0.28, 0.48, 16)),
+        isAir ? mats.pneumaticCyan : mats.hydraulicOrange
+      );
+      motor.rotation.z = Math.PI / 2;
+      motor.position.set(-0.26, 0, 0.45);
+      motor.userData.componentId = comp.id;
+      group.add(motor);
+
+      // Pump/compressor head
+      const head = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(0.42, 0.5, 0.42)),
+        mats.slateAccent
+      );
+      head.position.set(0.32, 0, 0.44);
+      head.userData.componentId = comp.id;
+      group.add(head);
+
+      // Spinning flywheel/pulley
+      const rotorGroup = new THREE.Group();
+      rotorGroup.position.set(0.05, 0, 0.68);
+      const wheel = new THREE.Mesh(
+        trackGeo(new THREE.CylinderGeometry(0.16, 0.16, 0.05, 16)),
+        mats.chromeMetal
+      );
+      wheel.rotation.x = Math.PI / 2;
+      rotorGroup.add(wheel);
+      for (let i = 0; i < 3; i++) {
+        const spoke = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.28, 0.03, 0.06)), mats.darkPolymer);
+        spoke.rotation.z = (i * Math.PI) / 3;
+        rotorGroup.add(spoke);
+      }
+      group.add(rotorGroup);
+      result.motorRotor = rotorGroup;
+      result.lastMotorDir = -1;
+
+      const canvas = document.createElement('canvas');
+      canvas.width = 256;
+      canvas.height = 128;
+      updateDigitalScreenCanvas(canvas, comp.tag || (isAir ? 'COMP' : 'HPU'), '0 bar', isAir ? '#22d3ee' : '#fb923c');
+      const tex = trackTex(new THREE.CanvasTexture(canvas));
+      tex.colorSpace = THREE.SRGBColorSpace;
+      const screenMat = trackMat(
+        new THREE.MeshStandardMaterial({ map: tex, emissive: 0x0f172a, emissiveMap: tex, emissiveIntensity: 0.8 })
+      );
+      const screen = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.44, 0.22)), screenMat);
+      screen.position.set(0.32, 0, 0.66);
+      group.add(screen);
+      result.screenCanvas = canvas;
+      result.screenTex = tex;
+
+      addTerminals(0.26);
+      break;
+    }
+
+    case 'air_tank':
+    case 'hydraulic_accumulator': {
+      const isTank = comp.type === 'air_tank';
+      const vessel = new THREE.Mesh(
+        trackGeo(new THREE.CylinderGeometry(isTank ? 0.34 : 0.26, isTank ? 0.34 : 0.26, isTank ? 0.92 : 0.68, 20)),
+        isTank ? mats.pneumaticCyan : mats.redCap
+      );
+      if (isTank) vessel.rotation.z = Math.PI / 2;
+      vessel.position.set(0, 0, 0.36);
+      vessel.castShadow = true;
+      vessel.userData.componentId = comp.id;
+      group.add(vessel);
+
+      const canvas = document.createElement('canvas');
+      canvas.width = 256;
+      canvas.height = 128;
+      updateDigitalScreenCanvas(canvas, comp.tag || (isTank ? 'TANK' : 'ACC'), '0 bar', isTank ? '#22d3ee' : '#fb923c');
+      const tex = trackTex(new THREE.CanvasTexture(canvas));
+      tex.colorSpace = THREE.SRGBColorSpace;
+      const screenMat = trackMat(
+        new THREE.MeshStandardMaterial({ map: tex, emissive: 0x0f172a, emissiveMap: tex, emissiveIntensity: 0.8 })
+      );
+      const screen = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.46, 0.22)), screenMat);
+      screen.position.set(0, 0, isTank ? 0.72 : 0.64);
+      group.add(screen);
+      result.screenCanvas = canvas;
+      result.screenTex = tex;
+
+      addTerminals(0.26);
+      break;
+    }
+
+    case 'hydraulic_tank': {
+      const tank = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(1.22, 0.78, 0.56)),
+        mats.cabinetSteel
+      );
+      tank.position.set(0, 0, 0.3);
+      tank.castShadow = true;
+      tank.userData.componentId = comp.id;
+      group.add(tank);
+
+      const lid = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(1.26, 0.82, 0.06)),
+        mats.hydraulicOrange
+      );
+      lid.position.set(0, 0, 0.59);
+      lid.userData.componentId = comp.id;
+      group.add(lid);
+
+      const canvas = document.createElement('canvas');
+      canvas.width = 256;
+      canvas.height = 128;
+      updateDigitalScreenCanvas(canvas, comp.tag || 'OIL', '42°C', '#fb923c');
+      const tex = trackTex(new THREE.CanvasTexture(canvas));
+      tex.colorSpace = THREE.SRGBColorSpace;
+      const screenMat = trackMat(
+        new THREE.MeshStandardMaterial({ map: tex, emissive: 0x0f172a, emissiveMap: tex, emissiveIntensity: 0.8 })
+      );
+      const screen = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.62, 0.28)), screenMat);
+      screen.position.set(0, 0, 0.63);
+      group.add(screen);
+      result.screenCanvas = canvas;
+      result.screenTex = tex;
+
+      addTerminals(0.26);
+      break;
+    }
+
+    case 'frl_unit':
+    case 'flow_control_valve':
+    case 'check_valve':
+    case 'pressure_relief_valve':
+    case 'pressure_gauge':
+    case 'pressure_switch': {
+      const isGauge = comp.type === 'pressure_gauge';
+      const isHyd = comp.type === 'pressure_relief_valve';
+      addDinBase(isGauge ? 0.68 : 0.9, 0.72, 0.36);
+
+      if (isGauge) {
+        const dial = new THREE.Mesh(
+          trackGeo(new THREE.CylinderGeometry(0.26, 0.26, 0.14, 24)),
+          mats.chromeMetal
+        );
+        dial.rotation.x = Math.PI / 2;
+        dial.position.set(0, 0.04, 0.45);
+        dial.userData.componentId = comp.id;
+        group.add(dial);
+      } else {
+        const block = new THREE.Mesh(
+          trackGeo(new THREE.BoxGeometry(0.84, 0.48, 0.26)),
+          isHyd ? mats.hydraulicOrange : mats.brassTerminal
+        );
+        block.position.set(0, 0, 0.46);
+        block.userData.componentId = comp.id;
+        group.add(block);
+      }
+
+      const canvas = document.createElement('canvas');
+      canvas.width = 256;
+      canvas.height = 128;
+      updateDigitalScreenCanvas(canvas, comp.tag || 'BAR', '0 bar', isHyd ? '#fb923c' : '#22d3ee');
+      const tex = trackTex(new THREE.CanvasTexture(canvas));
+      tex.colorSpace = THREE.SRGBColorSpace;
+      const screenMat = trackMat(
+        new THREE.MeshStandardMaterial({ map: tex, emissive: 0x0f172a, emissiveMap: tex, emissiveIntensity: 0.85 })
+      );
+      const screen = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.46, 0.22)), screenMat);
+      screen.position.set(0, 0.04, isGauge ? 0.54 : 0.6);
+      group.add(screen);
+      result.screenCanvas = canvas;
+      result.screenTex = tex;
+
+      addTerminals(0.32);
+      break;
+    }
+
+    case 'valve_3_2_sol':
+    case 'valve_5_2_sol':
+    case 'valve_5_2_dbl':
+    case 'valve_manual':
+    case 'valve_4_3_hyd': {
+      const isHyd = comp.type === 'valve_4_3_hyd';
+      const wManifold = comp.type === 'valve_5_2_dbl' || isHyd ? 1.55 : 1.15;
+      addDinBase(wManifold, 0.72, 0.34);
+
+      const manifold = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(wManifold * 0.72, 0.46, 0.28)),
+        isHyd ? mats.hydraulicOrange : mats.chromeMetal
+      );
+      manifold.position.set(0, 0, 0.46);
+      manifold.castShadow = true;
+      manifold.userData.componentId = comp.id;
+      group.add(manifold);
+
+      if (comp.type !== 'valve_manual') {
+        const coilL = new THREE.Mesh(
+          trackGeo(new THREE.BoxGeometry(0.28, 0.38, 0.3)),
+          mats.darkPolymer
+        );
+        coilL.position.set(-wManifold * 0.36, 0, 0.46);
+        coilL.userData.componentId = comp.id;
+        group.add(coilL);
+      } else {
+        const lever = new THREE.Mesh(
+          trackGeo(new THREE.CylinderGeometry(0.03, 0.03, 0.38, 10)),
+          mats.redCap
+        );
+        lever.rotation.z = 0.5;
+        lever.position.set(-0.46, 0.14, 0.55);
+        lever.userData.componentId = comp.id;
+        group.add(lever);
+      }
+
+      const canvas = document.createElement('canvas');
+      canvas.width = 256;
+      canvas.height = 128;
+      updateDigitalScreenCanvas(canvas, comp.tag || 'VLV', 'POS B', isHyd ? '#fb923c' : '#22d3ee');
+      const tex = trackTex(new THREE.CanvasTexture(canvas));
+      tex.colorSpace = THREE.SRGBColorSpace;
+      const screenMat = trackMat(
+        new THREE.MeshStandardMaterial({ map: tex, emissive: 0x0f172a, emissiveMap: tex, emissiveIntensity: 0.85 })
+      );
+      const screen = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.56, 0.24)), screenMat);
+      screen.position.set(0, 0, 0.61);
+      group.add(screen);
+      result.screenCanvas = canvas;
+      result.screenTex = tex;
+
+      const ledMat = trackMat(
+        new THREE.MeshStandardMaterial({ color: 0x334155, emissive: 0x000000, roughness: 0.3 })
+      );
+      const led = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.045, 10, 10)), ledMat);
+      led.position.set(-wManifold * 0.36, 0.16, 0.62);
+      group.add(led);
+      result.ledMat = ledMat;
+
+      addTerminals(0.32);
+      break;
+    }
+
+    case 'cylinder_single':
+    case 'cylinder_double': {
+      const isSingle = comp.type === 'cylinder_single';
+      const barrelLen = isSingle ? 1.15 : 1.45;
+      const barrel = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(barrelLen, 0.46, 0.44)),
+        mats.chromeMetal
+      );
+      barrel.position.set(-0.18, 0, 0.34);
+      barrel.castShadow = true;
+      barrel.userData.componentId = comp.id;
+      group.add(barrel);
+
+      const capL = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.14, 0.52, 0.5)), mats.cabinetSteel);
+      capL.position.set(-0.18 - barrelLen / 2, 0, 0.34);
+      capL.userData.componentId = comp.id;
+      group.add(capL);
+
+      const capR = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.14, 0.52, 0.5)), mats.cabinetSteel);
+      capR.position.set(-0.18 + barrelLen / 2, 0, 0.34);
+      capR.userData.componentId = comp.id;
+      group.add(capR);
+
+      // Moving Chrome Piston Rod
+      const rodGroup = new THREE.Group();
+      const baseX = -0.18 + barrelLen / 2 - 0.1;
+      rodGroup.position.set(baseX, 0, 0.34);
+      const rodShaft = new THREE.Mesh(
+        trackGeo(new THREE.CylinderGeometry(0.065, 0.065, 0.68, 16)),
+        mats.chromeMetal
+      );
+      rodShaft.rotation.z = Math.PI / 2;
+      rodShaft.position.set(0.34, 0, 0);
+      rodGroup.add(rodShaft);
+      const rodTip = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.1, 0.18, 0.18)), mats.darkPolymer);
+      rodTip.position.set(0.68, 0, 0);
+      rodGroup.add(rodTip);
+      group.add(rodGroup);
+      result.pistonRod = rodGroup;
+      result.pistonBaseX = baseX;
+
+      addTagPlate(-0.32, 0.58);
+      addTerminals(0.24);
+      break;
+    }
+
+    case 'hydraulic_motor': {
+      const body = new THREE.Mesh(
+        trackGeo(new THREE.CylinderGeometry(0.34, 0.34, 0.52, 20)),
+        mats.hydraulicOrange
+      );
+      body.rotation.x = Math.PI / 2;
+      body.position.set(0, 0, 0.34);
+      body.castShadow = true;
+      body.userData.componentId = comp.id;
+      group.add(body);
+
+      const rotorGroup = new THREE.Group();
+      rotorGroup.position.set(0, 0, 0.62);
+      const shaft = new THREE.Mesh(
+        trackGeo(new THREE.CylinderGeometry(0.09, 0.09, 0.14, 14)),
+        mats.chromeMetal
+      );
+      shaft.rotation.x = Math.PI / 2;
+      rotorGroup.add(shaft);
+      for (let i = 0; i < 4; i++) {
+        const blade = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.38, 0.04, 0.04)), mats.amberCap);
+        blade.rotation.z = (i * Math.PI) / 4;
+        rotorGroup.add(blade);
+      }
+      group.add(rotorGroup);
+      result.motorRotor = rotorGroup;
+      result.lastMotorDir = -1;
+
+      addTagPlate(-0.36, 0.62);
       addTerminals(0.24);
       break;
     }

@@ -18,6 +18,8 @@ export interface MaterialLibrary {
   redCap: THREE.MeshStandardMaterial;
   amberCap: THREE.MeshStandardMaterial;
   blueCap: THREE.MeshStandardMaterial;
+  pneumaticCyan: THREE.MeshPhysicalMaterial;
+  hydraulicOrange: THREE.MeshPhysicalMaterial;
   dispose: () => void;
 }
 
@@ -153,6 +155,24 @@ export function createMaterialLibrary(isSoftwareGl: boolean): MaterialLibrary {
     new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.35, metalness: 0.05 })
   );
 
+  const pneumaticCyan = reg(
+    new THREE.MeshPhysicalMaterial({
+      color: 0x0891b2,
+      metalness: 0.35,
+      roughness: 0.32,
+      clearcoat: 0.5,
+    })
+  );
+
+  const hydraulicOrange = reg(
+    new THREE.MeshPhysicalMaterial({
+      color: 0xc2410c,
+      metalness: 0.45,
+      roughness: 0.35,
+      clearcoat: 0.55,
+    })
+  );
+
   return {
     cabinetSteel,
     backplateMetal,
@@ -171,6 +191,8 @@ export function createMaterialLibrary(isSoftwareGl: boolean): MaterialLibrary {
     redCap,
     amberCap,
     blueCap,
+    pneumaticCyan,
+    hydraulicOrange,
     dispose: () => {
       created.forEach((m) => m.dispose());
     },

@@ -13,6 +13,8 @@ const EXPORT_WIRE_COLORS: Record<WireType, string> = {
   N: '#2563eb',
   PE: '#16a34a',
   control: '#1e293b',
+  pneumatic: '#0891b2',
+  hydraulic: '#c2410c',
 };
 
 export function computeSchematicBounds(

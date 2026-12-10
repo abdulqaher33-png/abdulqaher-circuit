@@ -45,7 +45,7 @@ export const LibraryPanel: React.FC<LibraryPanelProps> = ({
   };
 
   return (
-    <aside className="no-print w-72 shrink-0 border-l border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col h-full overflow-hidden">
+    <aside className="no-print w-full shrink-0 border-l border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col h-full overflow-hidden">
       <div className="p-3.5 border-b border-slate-200 dark:border-slate-800 space-y-3">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-1.5">

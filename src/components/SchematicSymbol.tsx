@@ -1265,6 +1265,541 @@ export const SchematicSymbol: React.FC<SchematicSymbolProps> = ({
           </g>
         );
       }
+
+      case 'air_compressor': {
+        const bar = runtime?.pressureBar ?? 0;
+        const pColor = '#0891b2';
+        return (
+          <g>
+            {/* L and N top power leads */}
+            <line x1={-40} y1={-40} x2={-40} y2={-18} stroke="#dc2626" strokeWidth={1.8} />
+            <line x1={0} y1={-40} x2={0} y2={-18} stroke="#2563eb" strokeWidth={1.8} />
+            {/* Motor drive box M~ */}
+            <rect
+              x={-50}
+              y={-18}
+              width={44}
+              height={36}
+              rx={4}
+              fill={active ? 'rgba(8,145,178,0.14)' : isExport ? '#ffffff' : 'transparent'}
+              stroke={active ? pColor : ink}
+              strokeWidth={1.7}
+            />
+            <text x={-28} y={-2} textAnchor="middle" fontSize={10} fontWeight={700} fill={active ? pColor : ink}>
+              M~
+            </text>
+            <text x={-28} y={12} textAnchor="middle" fontSize={7.5} fontFamily="IBM Plex Mono, monospace" fill={mutedInk}>
+              {simRunning ? `${Math.round(runtime?.rpm ?? 0)}` : 'AC'}
+            </text>
+            {/* Shaft link */}
+            <line x1={-6} y1={-3} x2={4} y2={-3} stroke={ink} strokeWidth={1.6} />
+            <line x1={-6} y1={3} x2={4} y2={3} stroke={ink} strokeWidth={1.6} />
+            {/* ISO 1219 Compressor circle with hollow outward triangle */}
+            <circle
+              cx={26}
+              cy={0}
+              r={22}
+              fill={active ? 'rgba(6,182,212,0.14)' : isExport ? '#ffffff' : 'transparent'}
+              stroke={active ? pColor : ink}
+              strokeWidth={2}
+            />
+            <polygon points="32,-8 44,0 32,8" fill="none" stroke={active ? pColor : ink} strokeWidth={1.6} />
+            <line x1={48} y1={0} x2={60} y2={0} stroke={pColor} strokeWidth={2.2} />
+            <text x={24} y={33} textAnchor="middle" fontSize={8} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={pColor}>
+              {simRunning ? `${bar.toFixed(1)} bar` : `MAX ${component.props.maxPressureBar ?? 8}b`}
+            </text>
+          </g>
+        );
+      }
+
+      case 'air_tank': {
+        const bar = runtime?.pressureBar ?? 0;
+        const pColor = bar > 0.3 ? '#06b6d4' : mutedInk;
+        return (
+          <g>
+            <line x1={-60} y1={0} x2={-42} y2={0} stroke={pColor} strokeWidth={2.2} />
+            <line x1={42} y1={0} x2={60} y2={0} stroke={pColor} strokeWidth={2.2} />
+            <rect
+              x={-42}
+              y={-22}
+              width={84}
+              height={44}
+              rx={20}
+              fill={bar > 0.3 ? 'rgba(6,182,212,0.14)' : isExport ? '#ffffff' : 'transparent'}
+              stroke={bar > 0.3 ? pColor : ink}
+              strokeWidth={2}
+            />
+            <text x={0} y={-2} textAnchor="middle" fontSize={9.5} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={bar > 0.3 ? pColor : ink}>
+              {simRunning ? `${bar.toFixed(1)} bar` : 'AIR TANK'}
+            </text>
+            <text x={0} y={11} textAnchor="middle" fontSize={7.5} fontFamily="IBM Plex Mono, monospace" fill={mutedInk}>
+              {component.props.standaloneSource ? 'SRC AUTO' : 'RECEIVER'}
+            </text>
+          </g>
+        );
+      }
+
+      case 'frl_unit': {
+        const bar = runtime?.pressureBar ?? 0;
+        const pColor = bar > 0.3 ? '#06b6d4' : mutedInk;
+        return (
+          <g>
+            <line x1={-60} y1={0} x2={-48} y2={0} stroke={pColor} strokeWidth={2.2} />
+            <line x1={48} y1={0} x2={60} y2={0} stroke={pColor} strokeWidth={2.2} />
+            {/* FRL Dashed Envelope */}
+            <rect
+              x={-48}
+              y={-22}
+              width={96}
+              height={44}
+              rx={3}
+              fill={bar > 0.3 ? 'rgba(6,182,212,0.08)' : isExport ? '#ffffff' : 'transparent'}
+              stroke={bar > 0.3 ? pColor : ink}
+              strokeWidth={1.6}
+              strokeDasharray="4 2"
+            />
+            {/* Filter diamond */}
+            <polygon points="-32,-12 -20,0 -32,12 -44,0" fill="none" stroke={ink} strokeWidth={1.4} />
+            <line x1={-41} y1={0} x2={-23} y2={0} stroke={ink} strokeWidth={1.2} strokeDasharray="2 2" />
+            {/* Regulator */}
+            <rect x={-12} y={-12} width={24} height={24} fill="none" stroke={ink} strokeWidth={1.4} />
+            <line x1={-7} y1={-4} x2={7} y2={-4} stroke={pColor} strokeWidth={1.6} />
+            <path d="M -5 -18 L 0 -12 L 5 -18" fill="none" stroke={ink} strokeWidth={1.3} />
+            {/* Lubricator */}
+            <rect x={20} y={-12} width={22} height={24} fill="none" stroke={ink} strokeWidth={1.4} />
+            <line x1={31} y1={-12} x2={31} y2={2} stroke={ink} strokeWidth={1.4} />
+            <text x={0} y={32} textAnchor="middle" fontSize={8} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={pColor}>
+              FRL · {simRunning ? `${bar.toFixed(1)}b` : `${component.props.setPressureBar ?? 6}b`}
+            </text>
+          </g>
+        );
+      }
+
+      case 'valve_3_2_sol': {
+        const sp = runtime?.valveSpoolPos ?? 'b';
+        const pColor = '#0891b2';
+        return (
+          <g>
+            {/* Coil A1/A2 */}
+            <line x1={-40} y1={-40} x2={-40} y2={-16} stroke={ink} strokeWidth={1.6} />
+            <line x1={-40} y1={16} x2={-40} y2={40} stroke={ink} strokeWidth={1.6} />
+            <rect
+              x={-54}
+              y={-16}
+              width={24}
+              height={32}
+              rx={2}
+              fill={energized ? 'rgba(2,132,199,0.22)' : isExport ? '#ffffff' : 'transparent'}
+              stroke={energized ? activeStroke : ink}
+              strokeWidth={1.6}
+            />
+            <line x1={-54} y1={-8} x2={-30} y2={8} stroke={energized ? activeStroke : ink} strokeWidth={1.3} />
+            {/* Pneumatic ports A(0,-40), P(0,40), R(40,40) */}
+            <line x1={0} y1={-40} x2={0} y2={-16} stroke={pColor} strokeWidth={2} />
+            <line x1={0} y1={16} x2={0} y2={40} stroke={pColor} strokeWidth={2} />
+            <line x1={40} y1={16} x2={40} y2={40} stroke={mutedInk} strokeWidth={1.8} />
+            {/* Two ISO boxes (Active vs Normal) */}
+            <rect
+              x={-28}
+              y={-16}
+              width={36}
+              height={32}
+              fill={sp === 'a' ? 'rgba(6,182,212,0.18)' : 'transparent'}
+              stroke={sp === 'a' ? pColor : ink}
+              strokeWidth={sp === 'a' ? 2 : 1.4}
+            />
+            <rect
+              x={8}
+              y={-16}
+              width={36}
+              height={32}
+              fill={sp === 'b' ? 'rgba(6,182,212,0.12)' : 'transparent'}
+              stroke={sp === 'b' ? pColor : ink}
+              strokeWidth={sp === 'b' ? 2 : 1.4}
+            />
+            {/* Left box: P -> A */}
+            <line x1={-10} y1={12} x2={-10} y2={-12} stroke={sp === 'a' ? pColor : ink} strokeWidth={1.6} />
+            <polygon points="-10,-14 -13,-8 -7,-8" fill={sp === 'a' ? pColor : ink} />
+            {/* Right box: A -> R, P blocked */}
+            <line x1={20} y1={-12} x2={34} y2={12} stroke={ink} strokeWidth={1.3} />
+            <line x1={16} y1={12} x2={24} y2={12} stroke={ink} strokeWidth={1.6} />
+            {/* Return spring on right */}
+            <polyline points="44,-6 50,-10 53,0 50,10 44,6" fill="none" stroke={ink} strokeWidth={1.2} />
+          </g>
+        );
+      }
+
+      case 'valve_5_2_sol': {
+        const sp = runtime?.valveSpoolPos ?? 'b';
+        const pColor = '#0891b2';
+        return (
+          <g>
+            <line x1={-40} y1={-40} x2={-40} y2={-16} stroke={ink} strokeWidth={1.6} />
+            <line x1={-40} y1={16} x2={-40} y2={40} stroke={ink} strokeWidth={1.6} />
+            <rect
+              x={-54}
+              y={-16}
+              width={22}
+              height={32}
+              rx={2}
+              fill={energized ? 'rgba(2,132,199,0.22)' : 'transparent'}
+              stroke={energized ? activeStroke : ink}
+              strokeWidth={1.6}
+            />
+            <line x1={-54} y1={-8} x2={-32} y2={8} stroke={energized ? activeStroke : ink} strokeWidth={1.3} />
+            {/* A(0,-40), B(40,-40), P(0,40), R(40,40) */}
+            <line x1={0} y1={-40} x2={0} y2={-16} stroke={pColor} strokeWidth={2} />
+            <line x1={40} y1={-40} x2={40} y2={-16} stroke={pColor} strokeWidth={2} />
+            <line x1={0} y1={16} x2={0} y2={40} stroke={pColor} strokeWidth={2} />
+            <line x1={40} y1={16} x2={40} y2={40} stroke={mutedInk} strokeWidth={1.8} />
+            <rect x={-30} y={-16} width={38} height={32} fill={sp === 'a' ? 'rgba(6,182,212,0.18)' : 'transparent'} stroke={sp === 'a' ? pColor : ink} strokeWidth={sp === 'a' ? 2 : 1.3} />
+            <rect x={8} y={-16} width={38} height={32} fill={sp === 'b' ? 'rgba(6,182,212,0.12)' : 'transparent'} stroke={sp === 'b' ? pColor : ink} strokeWidth={sp === 'b' ? 2 : 1.3} />
+            {/* Left box arrows (P->A, B->R) */}
+            <line x1={-19} y1={12} x2={-19} y2={-12} stroke={sp === 'a' ? pColor : ink} strokeWidth={1.5} />
+            <line x1={-2} y1={-12} x2={-2} y2={12} stroke={ink} strokeWidth={1.3} />
+            {/* Right box crossed (P->B, A->R) */}
+            <line x1={18} y1={12} x2={36} y2={-12} stroke={sp === 'b' ? pColor : ink} strokeWidth={1.5} />
+            <line x1={18} y1={-12} x2={36} y2={12} stroke={ink} strokeWidth={1.3} />
+            <polyline points="46,-6 52,-10 55,0 52,10 46,6" fill="none" stroke={ink} strokeWidth={1.2} />
+          </g>
+        );
+      }
+
+      case 'valve_5_2_dbl': {
+        const sp = runtime?.valveSpoolPos ?? 'b';
+        const pColor = '#0891b2';
+        return (
+          <g>
+            {/* Left coil Y1 */}
+            <line x1={-60} y1={-40} x2={-60} y2={-16} stroke={ink} strokeWidth={1.5} />
+            <line x1={-60} y1={16} x2={-60} y2={40} stroke={ink} strokeWidth={1.5} />
+            <rect x={-72} y={-16} width={24} height={32} rx={2} fill={sp === 'a' ? 'rgba(6,182,212,0.22)' : 'transparent'} stroke={sp === 'a' ? pColor : ink} strokeWidth={1.5} />
+            <line x1={-72} y1={-7} x2={-48} y2={7} stroke={ink} strokeWidth={1.2} />
+            {/* Right coil Y2 */}
+            <line x1={60} y1={-40} x2={60} y2={-16} stroke={ink} strokeWidth={1.5} />
+            <line x1={60} y1={16} x2={60} y2={40} stroke={ink} strokeWidth={1.5} />
+            <rect x={48} y={-16} width={24} height={32} rx={2} fill={sp === 'b' ? 'rgba(6,182,212,0.16)' : 'transparent'} stroke={sp === 'b' ? pColor : ink} strokeWidth={1.5} />
+            <line x1={48} y1={-7} x2={72} y2={7} stroke={ink} strokeWidth={1.2} />
+            {/* Pneumatic ports A(-20,-40), B(20,-40), P(-20,40), R(20,40) */}
+            <line x1={-20} y1={-40} x2={-20} y2={-16} stroke={pColor} strokeWidth={2} />
+            <line x1={20} y1={-40} x2={20} y2={-16} stroke={pColor} strokeWidth={2} />
+            <line x1={-20} y1={16} x2={-20} y2={40} stroke={pColor} strokeWidth={2} />
+            <line x1={20} y1={16} x2={20} y2={40} stroke={mutedInk} strokeWidth={1.8} />
+            <rect x={-46} y={-16} width={46} height={32} fill={sp === 'a' ? 'rgba(6,182,212,0.18)' : 'transparent'} stroke={sp === 'a' ? pColor : ink} strokeWidth={sp === 'a' ? 2 : 1.3} />
+            <rect x={0} y={-16} width={46} height={32} fill={sp === 'b' ? 'rgba(6,182,212,0.12)' : 'transparent'} stroke={sp === 'b' ? pColor : ink} strokeWidth={sp === 'b' ? 2 : 1.3} />
+            <line x1={-32} y1={12} x2={-32} y2={-12} stroke={sp === 'a' ? pColor : ink} strokeWidth={1.5} />
+            <line x1={-12} y1={-12} x2={-12} y2={12} stroke={ink} strokeWidth={1.3} />
+            <line x1={12} y1={12} x2={34} y2={-12} stroke={sp === 'b' ? pColor : ink} strokeWidth={1.5} />
+            <line x1={12} y1={-12} x2={34} y2={12} stroke={ink} strokeWidth={1.3} />
+          </g>
+        );
+      }
+
+      case 'valve_manual': {
+        const sp = runtime?.valveSpoolPos ?? 'b';
+        const pColor = '#0891b2';
+        return (
+          <g>
+            {/* A(-20,-40), B(20,-40), P(-20,40), R(20,40) */}
+            <line x1={-20} y1={-40} x2={-20} y2={-16} stroke={pColor} strokeWidth={2} />
+            <line x1={20} y1={-40} x2={20} y2={-16} stroke={pColor} strokeWidth={2} />
+            <line x1={-20} y1={16} x2={-20} y2={40} stroke={pColor} strokeWidth={2} />
+            <line x1={20} y1={16} x2={20} y2={40} stroke={mutedInk} strokeWidth={1.8} />
+            {/* Lever handle on left */}
+            <line x1={-38} y1={0} x2={-54} y2={sp === 'a' ? -16 : 14} stroke={sp === 'a' ? pColor : ink} strokeWidth={2.4} strokeLinecap="round" />
+            <circle cx={-54} cy={sp === 'a' ? -16 : 14} r={4} fill={sp === 'a' ? pColor : ink} />
+            <rect x={-38} y={-16} width={38} height={32} fill={sp === 'a' ? 'rgba(6,182,212,0.18)' : 'transparent'} stroke={sp === 'a' ? pColor : ink} strokeWidth={sp === 'a' ? 2 : 1.3} />
+            <rect x={0} y={-16} width={38} height={32} fill={sp === 'b' ? 'rgba(6,182,212,0.12)' : 'transparent'} stroke={sp === 'b' ? pColor : ink} strokeWidth={sp === 'b' ? 2 : 1.3} />
+            <line x1={-27} y1={12} x2={-27} y2={-12} stroke={ink} strokeWidth={1.5} />
+            <line x1={-11} y1={-12} x2={-11} y2={12} stroke={ink} strokeWidth={1.3} />
+            <line x1={10} y1={12} x2={28} y2={-12} stroke={ink} strokeWidth={1.5} />
+            <line x1={10} y1={-12} x2={28} y2={12} stroke={ink} strokeWidth={1.3} />
+          </g>
+        );
+      }
+
+      case 'flow_control_valve': {
+        const pct = component.props.flowPct ?? 60;
+        return (
+          <g>
+            <line x1={0} y1={-40} x2={0} y2={40} stroke="#0891b2" strokeWidth={2} />
+            {/* Throttle double arcs */}
+            <path d="M -12 -14 Q -2 0 -12 14" fill="none" stroke={ink} strokeWidth={2} />
+            <path d="M 12 -14 Q 2 0 12 14" fill="none" stroke={ink} strokeWidth={2} />
+            {/* Variable diagonal arrow */}
+            <line x1={-16} y1={14} x2={16} y2={-14} stroke={activeStroke} strokeWidth={1.6} />
+            <polygon points="16,-14 10,-12 14,-8" fill={activeStroke} />
+            <text x={24} y={4} fontSize={8.5} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={mutedInk}>
+              {pct}%
+            </text>
+          </g>
+        );
+      }
+
+      case 'check_valve': {
+        return (
+          <g>
+            <line x1={0} y1={-40} x2={0} y2={-6} stroke="#0891b2" strokeWidth={2} />
+            <line x1={0} y1={12} x2={0} y2={40} stroke="#0891b2" strokeWidth={2} />
+            {/* V-seat & ball */}
+            <polyline points="-14,6 0,-8 14,6" fill="none" stroke={ink} strokeWidth={2} />
+            <circle cx={0} cy={4} r={6} fill={isExport ? '#ffffff' : 'transparent'} stroke={ink} strokeWidth={2} />
+          </g>
+        );
+      }
+
+      case 'pressure_gauge': {
+        const bar = runtime?.pressureBar ?? 0;
+        const maxBar = component.props.maxPressureBar ?? 16;
+        const ratio = Math.min(1, Math.max(0, bar / maxBar));
+        const ang = (-135 + ratio * 270) * (Math.PI / 180);
+        const nx = Math.sin(ang) * 14;
+        const ny = -Math.cos(ang) * 14 - 6;
+        return (
+          <g>
+            <line x1={0} y1={16} x2={0} y2={40} stroke="#0891b2" strokeWidth={2} />
+            <circle cx={0} cy={-6} r={22} fill={isExport ? '#ffffff' : 'rgba(148,163,184,0.08)'} stroke={bar > 0.2 ? '#0891b2' : ink} strokeWidth={2} />
+            <line x1={0} y1={-6} x2={nx} y2={ny} stroke="#dc2626" strokeWidth={2} strokeLinecap="round" />
+            <circle cx={0} cy={-6} r={2.5} fill={ink} />
+            <text x={0} y={10} textAnchor="middle" fontSize={8} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={bar > 0.2 ? '#0891b2' : mutedInk}>
+              {simRunning ? `${bar.toFixed(1)}b` : 'PG'}
+            </text>
+          </g>
+        );
+      }
+
+      case 'pressure_switch': {
+        const isClosed = simRunning ? active : (component.props.switchMode ?? 'nc_high') === 'nc_high';
+        const setBar = component.props.setPressureBar ?? 7.5;
+        return (
+          <g>
+            {/* Terminals 1(-20,-40), 2(20,-40), P(0,40) */}
+            <line x1={-20} y1={-40} x2={-20} y2={-18} stroke={ink} strokeWidth={1.8} />
+            <line x1={20} y1={-40} x2={20} y2={-18} stroke={ink} strokeWidth={1.8} />
+            <line x1={0} y1={14} x2={0} y2={40} stroke="#0891b2" strokeWidth={2} />
+            {/* Switch blade */}
+            <line
+              x1={-20}
+              y1={-18}
+              x2={20}
+              y2={isClosed ? -18 : -30}
+              stroke={isClosed ? okEmerald : dangerRed}
+              strokeWidth={2.2}
+            />
+            <line x1={0} y1={-21} x2={0} y2={-6} stroke={mutedInk} strokeWidth={1.2} strokeDasharray="3 2" />
+            <rect x={-16} y={-6} width={32} height={20} rx={2} fill="none" stroke={ink} strokeWidth={1.6} />
+            <text x={0} y={7} textAnchor="middle" fontSize={8} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={ink}>
+              {setBar}b
+            </text>
+          </g>
+        );
+      }
+
+      case 'cylinder_single': {
+        const pct = runtime?.strokePct ?? 0;
+        const pistonX = -46 + (pct / 100) * 62;
+        const pA = runtime?.pressureBar ?? 0;
+        const isHyd = runtime?.fluidMedium === 'oil';
+        const pCol = isHyd ? '#ea580c' : '#0891b2';
+        return (
+          <g>
+            {/* Port A(-40,40) */}
+            <line x1={-40} y1={16} x2={-40} y2={40} stroke={pA > 0.2 ? pCol : ink} strokeWidth={2.2} />
+            {/* Barrel */}
+            <rect x={-56} y={-20} width={88} height={36} fill={isExport ? '#ffffff' : 'rgba(148,163,184,0.06)'} stroke={ink} strokeWidth={2} />
+            {/* Pressurized chamber highlight */}
+            {pA > 0.2 && (
+              <rect x={-55} y={-19} width={Math.max(4, pistonX + 55)} height={34} fill={isHyd ? 'rgba(234,88,12,0.18)' : 'rgba(6,182,212,0.18)'} />
+            )}
+            {/* Return spring */}
+            <polyline
+              points={`${pistonX + 5},-10 ${pistonX + 12},10 ${pistonX + 19},-10 ${pistonX + 26},10 30,-6`}
+              fill="none"
+              stroke={mutedInk}
+              strokeWidth={1.3}
+            />
+            {/* Piston & Rod */}
+            <rect x={pistonX - 4} y={-18} width={8} height={32} fill={pA > 0.2 ? pCol : ink} />
+            <rect x={pistonX + 4} y={-3} width={44} height={6} fill="#94a3b8" stroke={ink} strokeWidth={1} />
+            <text x={-12} y={-26} textAnchor="middle" fontSize={8} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={pA > 0.2 ? pCol : mutedInk}>
+              {simRunning ? `${Math.round(pct)}%` : `Ø${component.props.boreMm ?? 40}mm`}
+            </text>
+          </g>
+        );
+      }
+
+      case 'cylinder_double': {
+        const pct = runtime?.strokePct ?? 0;
+        const pistonX = -56 + (pct / 100) * 76;
+        const pA = runtime?.pressureBar ?? 0;
+        const pB = runtime?.pressureBarB ?? 0;
+        const isHyd = runtime?.fluidMedium === 'oil';
+        const pCol = isHyd ? '#ea580c' : '#0891b2';
+        return (
+          <g>
+            {/* Ports A(-60,40), B(40,40) */}
+            <line x1={-60} y1={16} x2={-60} y2={40} stroke={pA > 0.2 ? pCol : ink} strokeWidth={2.2} />
+            <line x1={40} y1={16} x2={40} y2={40} stroke={pB > 0.2 ? pCol : ink} strokeWidth={2.2} />
+            {/* Barrel */}
+            <rect x={-70} y={-20} width={118} height={36} fill={isExport ? '#ffffff' : 'rgba(148,163,184,0.06)'} stroke={ink} strokeWidth={2} />
+            {pA > 0.2 && (
+              <rect x={-69} y={-19} width={Math.max(4, pistonX + 66)} height={34} fill={isHyd ? 'rgba(234,88,12,0.18)' : 'rgba(6,182,212,0.18)'} />
+            )}
+            {pB > 0.2 && (
+              <rect x={pistonX + 4} y={-19} width={Math.max(4, 47 - (pistonX + 4))} height={34} fill={isHyd ? 'rgba(234,88,12,0.16)' : 'rgba(6,182,212,0.16)'} />
+            )}
+            {/* Piston & Rod */}
+            <rect x={pistonX - 4} y={-18} width={8} height={32} fill={pA > 0.2 || pB > 0.2 ? pCol : ink} />
+            <rect x={pistonX + 4} y={-3} width={48} height={6} fill="#94a3b8" stroke={ink} strokeWidth={1} />
+            <text x={-10} y={-26} textAnchor="middle" fontSize={8} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={pA > 0.2 || pB > 0.2 ? pCol : mutedInk}>
+              {simRunning ? `${Math.round(pct)}% · ${(runtime?.forceKn ?? 0).toFixed(1)}kN` : `Ø${component.props.boreMm ?? 50}mm`}
+            </text>
+          </g>
+        );
+      }
+
+      case 'hydraulic_pump': {
+        const bar = runtime?.pressureBar ?? 0;
+        const hColor = '#ea580c';
+        return (
+          <g>
+            {/* L(-40,-40), N(0,-40), T(-40,40), P(40,40) */}
+            <line x1={-40} y1={-40} x2={-40} y2={-18} stroke="#dc2626" strokeWidth={1.8} />
+            <line x1={0} y1={-40} x2={0} y2={-18} stroke="#2563eb" strokeWidth={1.8} />
+            <line x1={-40} y1={22} x2={-40} y2={40} stroke="#b45309" strokeWidth={2.2} />
+            <line x1={40} y1={22} x2={40} y2={40} stroke={hColor} strokeWidth={2.2} />
+            <rect
+              x={-52}
+              y={-18}
+              width={44}
+              height={36}
+              rx={4}
+              fill={active ? 'rgba(234,88,12,0.12)' : isExport ? '#ffffff' : 'transparent'}
+              stroke={active ? hColor : ink}
+              strokeWidth={1.7}
+            />
+            <text x={-30} y={2} textAnchor="middle" fontSize={10} fontWeight={700} fill={active ? hColor : ink}>
+              M~
+            </text>
+            <line x1={-8} y1={-3} x2={4} y2={-3} stroke={ink} strokeWidth={1.6} />
+            <line x1={-8} y1={3} x2={4} y2={3} stroke={ink} strokeWidth={1.6} />
+            {/* ISO Hydraulic Pump: Circle with solid dark inward/outward triangle */}
+            <circle cx={26} cy={0} r={22} fill={active ? 'rgba(234,88,12,0.14)' : isExport ? '#ffffff' : 'transparent'} stroke={active ? hColor : ink} strokeWidth={2} />
+            <polygon points="18,-10 30,-20 40,-10" fill={active ? hColor : ink} transform="rotate(180 28 -12)" />
+            <text x={26} y={9} textAnchor="middle" fontSize={8} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={active ? hColor : mutedInk}>
+              {simRunning ? `${Math.round(bar)}b` : 'HPU'}
+            </text>
+          </g>
+        );
+      }
+
+      case 'hydraulic_tank': {
+        const temp = Math.round(runtime?.temperature ?? 42);
+        return (
+          <g>
+            {/* OUT(-40,-40), RET(40,-40) */}
+            <line x1={-40} y1={-40} x2={-40} y2={2} stroke="#b45309" strokeWidth={2.2} />
+            <line x1={40} y1={-40} x2={40} y2={2} stroke="#b45309" strokeWidth={2.2} />
+            {/* Open-top tank ISO symbol */}
+            <polyline points="-52,-12 -52,22 52,22 52,-12" fill="rgba(234,88,12,0.08)" stroke={ink} strokeWidth={2} />
+            <line x1={-50} y1={4} x2={50} y2={4} stroke="#ea580c" strokeWidth={1.5} strokeDasharray="5 3" />
+            <text x={0} y={17} textAnchor="middle" fontSize={8} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill="#c2410c">
+              OIL {temp}°C
+            </text>
+          </g>
+        );
+      }
+
+      case 'hydraulic_accumulator': {
+        const bar = runtime?.pressureBar ?? 0;
+        const hColor = '#ea580c';
+        return (
+          <g>
+            <line x1={0} y1={22} x2={0} y2={40} stroke={hColor} strokeWidth={2.2} />
+            <ellipse cx={0} cy={-2} rx={18} ry={24} fill={bar > 1 ? 'rgba(234,88,12,0.14)' : isExport ? '#ffffff' : 'transparent'} stroke={bar > 1 ? hColor : ink} strokeWidth={2} />
+            <path d="M -17 -4 Q 0 -10 17 -4" fill="none" stroke={ink} strokeWidth={1.4} />
+            <text x={0} y={-12} textAnchor="middle" fontSize={8} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={mutedInk}>
+              N₂
+            </text>
+            <text x={0} y={10} textAnchor="middle" fontSize={8} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={bar > 1 ? hColor : mutedInk}>
+              {simRunning ? `${Math.round(bar)}b` : 'ACC'}
+            </text>
+          </g>
+        );
+      }
+
+      case 'valve_4_3_hyd': {
+        const sp = runtime?.valveSpoolPos ?? 'center';
+        const hColor = '#ea580c';
+        return (
+          <g>
+            {/* Coils Y1(-60), Y2(60) */}
+            <line x1={-60} y1={-40} x2={-60} y2={-16} stroke={ink} strokeWidth={1.5} />
+            <line x1={-60} y1={16} x2={-60} y2={40} stroke={ink} strokeWidth={1.5} />
+            <rect x={-72} y={-16} width={22} height={32} rx={2} fill={sp === 'a' ? 'rgba(234,88,12,0.22)' : 'transparent'} stroke={sp === 'a' ? hColor : ink} strokeWidth={1.5} />
+            <line x1={60} y1={-40} x2={60} y2={-16} stroke={ink} strokeWidth={1.5} />
+            <line x1={60} y1={16} x2={60} y2={40} stroke={ink} strokeWidth={1.5} />
+            <rect x={50} y={-16} width={22} height={32} rx={2} fill={sp === 'b' ? 'rgba(234,88,12,0.22)' : 'transparent'} stroke={sp === 'b' ? hColor : ink} strokeWidth={1.5} />
+            {/* Ports A(-20,-40), B(20,-40), P(-20,40), T(20,40) */}
+            <line x1={-20} y1={-40} x2={-20} y2={-16} stroke={hColor} strokeWidth={2} />
+            <line x1={20} y1={-40} x2={20} y2={-16} stroke={hColor} strokeWidth={2} />
+            <line x1={-20} y1={16} x2={-20} y2={40} stroke={hColor} strokeWidth={2} />
+            <line x1={20} y1={16} x2={20} y2={40} stroke="#b45309" strokeWidth={2} />
+            {/* 3 ISO boxes: Pos A (left), Center (middle), Pos B (right) */}
+            <rect x={-48} y={-16} width={32} height={32} fill={sp === 'a' ? 'rgba(234,88,12,0.18)' : 'transparent'} stroke={sp === 'a' ? hColor : ink} strokeWidth={sp === 'a' ? 2 : 1.2} />
+            <rect x={-16} y={-16} width={32} height={32} fill={sp === 'center' ? 'rgba(234,88,12,0.12)' : 'transparent'} stroke={sp === 'center' ? hColor : ink} strokeWidth={sp === 'center' ? 2 : 1.2} />
+            <rect x={16} y={-16} width={32} height={32} fill={sp === 'b' ? 'rgba(234,88,12,0.18)' : 'transparent'} stroke={sp === 'b' ? hColor : ink} strokeWidth={sp === 'b' ? 2 : 1.2} />
+            {/* Parallel arrows in left box */}
+            <line x1={-40} y1={10} x2={-40} y2={-10} stroke={ink} strokeWidth={1.4} />
+            <line x1={-24} y1={-10} x2={-24} y2={10} stroke={ink} strokeWidth={1.4} />
+            {/* Center closed T-stops */}
+            <line x1={-8} y1={12} x2={-8} y2={4} stroke={ink} strokeWidth={1.6} />
+            <line x1={-12} y1={4} x2={-4} y2={4} stroke={ink} strokeWidth={1.6} />
+            <line x1={8} y1={12} x2={8} y2={4} stroke={ink} strokeWidth={1.6} />
+            <line x1={4} y1={4} x2={12} y2={4} stroke={ink} strokeWidth={1.6} />
+            <line x1={-8} y1={-12} x2={-8} y2={-4} stroke={ink} strokeWidth={1.6} />
+            <line x1={8} y1={-12} x2={8} y2={-4} stroke={ink} strokeWidth={1.6} />
+            {/* Crossed arrows in right box */}
+            <line x1={23} y1={10} x2={41} y2={-10} stroke={ink} strokeWidth={1.4} />
+            <line x1={23} y1={-10} x2={41} y2={10} stroke={ink} strokeWidth={1.4} />
+          </g>
+        );
+      }
+
+      case 'pressure_relief_valve': {
+        const relieving = active;
+        const hColor = '#ea580c';
+        return (
+          <g>
+            <line x1={0} y1={-40} x2={0} y2={-16} stroke={hColor} strokeWidth={2} />
+            <line x1={0} y1={16} x2={0} y2={40} stroke="#b45309" strokeWidth={2} />
+            <rect x={-16} y={-16} width={32} height={32} fill={relieving ? 'rgba(234,88,12,0.22)' : 'transparent'} stroke={relieving ? hColor : ink} strokeWidth={2} />
+            <line x1={-8} y1={-12} x2={8} y2={12} stroke={relieving ? hColor : ink} strokeWidth={1.8} />
+            <polyline points="16,-6 22,-10 25,0 22,10 16,6" fill="none" stroke={ink} strokeWidth={1.3} />
+            <text x={-26} y={4} textAnchor="end" fontSize={8} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={relieving ? hColor : mutedInk}>
+              {component.props.setPressureBar ?? 140}b
+            </text>
+          </g>
+        );
+      }
+
+      case 'hydraulic_motor': {
+        const rpm = Math.round(runtime?.rpm ?? 0);
+        const hColor = '#ea580c';
+        return (
+          <g>
+            <line x1={-40} y1={22} x2={-40} y2={40} stroke={hColor} strokeWidth={2.2} />
+            <line x1={40} y1={22} x2={40} y2={40} stroke={hColor} strokeWidth={2.2} />
+            <circle cx={0} cy={-2} r={24} fill={Math.abs(rpm) > 5 ? 'rgba(234,88,12,0.14)' : isExport ? '#ffffff' : 'transparent'} stroke={Math.abs(rpm) > 5 ? hColor : ink} strokeWidth={2} />
+            {/* Inward bidirectional triangles */}
+            <polygon points="-16,-8 -6,-2 -16,4" fill={hColor} />
+            <polygon points="16,-8 6,-2 16,4" fill={hColor} />
+            <text x={0} y={14} textAnchor="middle" fontSize={8} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={Math.abs(rpm) > 5 ? hColor : mutedInk}>
+              {simRunning ? `${rpm} RPM` : 'HM'}
+            </text>
+          </g>
+        );
+      }
     }
   };
 

@@ -5,6 +5,8 @@ export type ComponentCategory =
   | 'timers'
   | 'motors_loads'
   | 'hvac_refrigeration'
+  | 'pneumatics'
+  | 'hydraulics'
   | 'switches_sensors'
   | 'counters_meters';
 
@@ -51,6 +53,27 @@ export type ComponentType =
   | 'four_way_valve'
   | 'ac_split_unit'
   | 'fridge_unit'
+  // Pneumatics & Hydraulics
+  | 'air_compressor'
+  | 'air_tank'
+  | 'frl_unit'
+  | 'hydraulic_pump'
+  | 'hydraulic_tank'
+  | 'hydraulic_accumulator'
+  | 'valve_3_2_sol'
+  | 'valve_5_2_sol'
+  | 'valve_5_2_dbl'
+  | 'valve_4_3_hyd'
+  | 'valve_manual'
+  | 'flow_control_valve'
+  | 'check_valve'
+  | 'pressure_relief_valve'
+  | 'pressure_switch'
+  | 'pressure_gauge'
+  | 'cylinder_single'
+  | 'cylinder_double'
+  | 'hydraulic_motor'
+  // Switches, Sensors & Meters
   | 'pushbutton_no'
   | 'pushbutton_nc'
   | 'estop_nc'
@@ -64,9 +87,22 @@ export type ComponentType =
   | 'voltmeter'
   | 'ammeter';
 
-export type WireType = 'L1' | 'L2' | 'L3' | 'N' | 'PE' | 'control';
+export type WireType = 'L1' | 'L2' | 'L3' | 'N' | 'PE' | 'control' | 'pneumatic' | 'hydraulic';
 
-export type Potential = 'L1' | 'L2' | 'L3' | 'N' | 'PE' | 'P24' | 'N24' | 'P12' | 'N12';
+export type Potential =
+  | 'L1'
+  | 'L2'
+  | 'L3'
+  | 'N'
+  | 'PE'
+  | 'P24'
+  | 'N24'
+  | 'P12'
+  | 'N12'
+  | 'AIR_P'
+  | 'AIR_E'
+  | 'HYD_P'
+  | 'HYD_T';
 
 export interface TerminalDef {
   id: string;
@@ -93,14 +129,29 @@ export interface ComponentProps {
   delaySeconds?: number;
   presetCount?: number;
   tripCurrent?: number;
+  ratedAmps?: number; // AC-3 current rating for contactors
   ratedPowerKw?: number;
   setpointTemp?: number;
   lampColor?: 'green' | 'red' | 'amber' | 'blue';
   initialOn?: boolean;
-  loadFactor?: number; // 0.5 to 2.0 for motor/compressor load simulation
+  loadFactor?: number; // 0.5 to 2.0 for motor/compressor/cylinder load simulation
   capacitanceUf?: number; // for run/start capacitors
   coolSeconds?: number; // for defrost timer cooling phase
   defrostSeconds?: number; // for defrost timer defrost phase
+  // Pneumatics & Hydraulics properties
+  maxPressureBar?: number;
+  setPressureBar?: number;
+  flowLpm?: number;
+  flowPct?: number; // 10..100% throttle setting
+  boreMm?: number; // Cylinder piston bore diameter (mm)
+  rodMm?: number; // Cylinder piston rod diameter (mm)
+  strokeMm?: number; // Cylinder stroke length (mm)
+  crackingBar?: number; // Check valve cracking pressure
+  medium?: 'air' | 'oil';
+  standaloneSource?: boolean; // Allow air/hydraulic source without electrical feed
+  switchMode?: 'nc_high' | 'no_high'; // Pressure switch contact logic
+  linkedCylinderTag?: string; // Auto-trigger limit switch/proximity sensor from cylinder stroke
+  triggerAt?: 'extended' | 'retracted';
 }
 
 export interface CircuitComponent {
@@ -132,8 +183,8 @@ export interface CircuitWire {
 export interface InteractiveStates {
   // User-actuated states during simulation
   pressedButtons: Record<string, boolean>; // pushbutton_no, pushbutton_nc, estop_nc
-  switches: Record<string, boolean>; // mcb_3p, mcb_1p, limit_switch, proximity_sensor, float_switch, thermostat, hp_lp_switch, defrost_timer manual advance
-  selectorPositions: Record<string, 0 | 1 | 2>; // selector_switch: 0=off, 1=pos1, 2=pos2
+  switches: Record<string, boolean>; // mcb_3p, mcb_1p, limit_switch, proximity_sensor, float_switch, thermostat, hp_lp_switch, manual valves/overrides
+  selectorPositions: Record<string, 0 | 1 | 2>; // selector_switch or 4/3 valve manual override: 0=center/off, 1=pos1/A, 2=pos2/B
   trippedManual: Record<string, boolean>; // manual test trip on overload or fuse
   trippedAuto: Record<string, boolean>; // automatic magnetic/thermal trip on breakers or fuses
 }
@@ -144,7 +195,7 @@ export interface ComponentSimRuntime {
   elapsedSeconds: number;
   count: number;
   prevPulseHigh: boolean;
-  temperature: number; // °C for heaters / ambient / cooling units
+  temperature: number; // °C for heaters / ambient / cooling units / hydraulic oil
   currentAmps: number;
   voltageReadout: number;
   appliedVoltage?: number;
@@ -157,6 +208,14 @@ export interface ComponentSimRuntime {
   defrostMode?: 'cool' | 'defrost';
   direction?: 'cw' | 'ccw' | 'none';
   windingMode?: 'star' | 'delta' | 'none';
+  // Pneumatics & Hydraulics live telemetry
+  pressureBar?: number; // Primary port pressure (bar)
+  pressureBarB?: number; // Secondary port B pressure (bar)
+  flowLpm?: number; // Live flow rate (L/min)
+  strokePct?: number; // Cylinder extension 0..100%
+  forceKn?: number; // Thrust/pull force (kN)
+  valveSpoolPos?: 'center' | 'a' | 'b'; // Active directional valve position
+  fluidMedium?: 'air' | 'oil' | 'none';
   fault?: string;
 }
 

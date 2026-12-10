@@ -1,0 +1,50 @@
+{
+  "appId": "com.abdulqaher.circuit",
+  "productName": "دائرة عبدالقاهر",
+  "copyright": "Copyright © عبدالقاهر",
+  "directories": {
+    "output": "../release-desktop"
+  },
+  "files": [
+    "main.cjs",
+    "preload.cjs",
+    "package.json"
+  ],
+  "extraResources": [
+    {
+      "from": "../dist",
+      "to": "dist",
+      "filter": ["**/*"]
+    }
+  ],
+  "win": {
+    "target": [
+      {
+        "target": "nsis",
+        "arch": ["x64"]
+      },
+      {
+        "target": "portable",
+        "arch": ["x64"]
+      }
+    ],
+    "icon": "../public/pwa-512x512.png"
+  },
+  "nsis": {
+    "oneClick": false,
+    "allowToChangeInstallationDirectory": true,
+    "createDesktopShortcut": true,
+    "createStartMenuShortcut": true,
+    "shortcutName": "دائرة عبدالقاهر"
+  },
+  "mac": {
+    "target": ["dmg", "zip"],
+    "icon": "../public/pwa-512x512.png",
+    "category": "public.app-category.utilities"
+  },
+  "linux": {
+    "target": ["AppImage"],
+    "icon": "../public/pwa-512x512.png",
+    "category": "Utility"
+  }
+}

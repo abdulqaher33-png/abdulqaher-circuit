@@ -33,6 +33,7 @@ interface PrevCompSnapshot {
   pressed: boolean;
   trippedAuto: boolean;
   trippedManual: boolean;
+  valveSpoolPos: 'center' | 'a' | 'b';
 }
 
 export class ElectromechanicalAudioEngine {
@@ -368,6 +369,42 @@ export class ElectromechanicalAudioEngine {
     noise.start(now, Math.random() * 0.5, dur + 0.02);
   }
 
+  // Pneumatic directional valve exhaust hiss + spool clack
+  public playPneumaticHiss(heavy = false): void {
+    if (!this.ensureReady() || !this.ctx || !this.compressor || !this.noiseBuffer) return;
+    const now = this.ctx.currentTime;
+
+    const osc = this.ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(heavy ? 240 : 420, now);
+    osc.frequency.exponentialRampToValueAtTime(90, now + 0.022);
+    const oGain = this.ctx.createGain();
+    oGain.gain.setValueAtTime(0.3, now);
+    oGain.gain.exponentialRampToValueAtTime(0.001, now + 0.026);
+    osc.connect(oGain);
+    oGain.connect(this.compressor);
+    osc.start(now);
+    osc.stop(now + 0.03);
+
+    const dur = heavy ? 0.24 : 0.16;
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = this.noiseBuffer;
+    const hp = this.ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.setValueAtTime(2200, now);
+    hp.frequency.exponentialRampToValueAtTime(1100, now + dur);
+
+    const nGain = this.ctx.createGain();
+    nGain.gain.setValueAtTime(0.01, now);
+    nGain.gain.linearRampToValueAtTime(heavy ? 0.28 : 0.2, now + 0.015);
+    nGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    noise.connect(hp);
+    hp.connect(nGain);
+    nGain.connect(this.compressor);
+    noise.start(now, Math.random() * 0.5, dur + 0.02);
+  }
+
   private getOrCreateMotorVoice(compId: string): MotorVoice | null {
     if (!this.ensureReady() || !this.ctx || !this.compressor || !this.noiseBuffer) return null;
     const existing = this.motorVoices.get(compId);
@@ -550,6 +587,7 @@ export class ElectromechanicalAudioEngine {
       const pressed = Boolean(simState.interactive.pressedButtons[c.id]);
       const trippedAuto = Boolean(simState.interactive.trippedAuto?.[c.id]);
       const trippedManual = Boolean(simState.interactive.trippedManual?.[c.id]);
+      const valveSpoolPos: 'center' | 'a' | 'b' = rt?.valveSpoolPos ?? 'b';
 
       const prev = this.prevComps.get(c.id);
 
@@ -579,7 +617,7 @@ export class ElectromechanicalAudioEngine {
           }
         }
 
-        // 3. Switches, Selector, Sensors, Thermostat, HVAC switches
+        // 3. Switches, Selector, Sensors, Thermostat, HVAC switches, Pressure switch
         if (c.type === 'selector_switch' && selectorPos !== prev.selectorPos) {
           this.playSwitchSnap(false);
         } else if (
@@ -589,15 +627,28 @@ export class ElectromechanicalAudioEngine {
             c.type === 'proximity_sensor' ||
             c.type === 'thermostat' ||
             c.type === 'bimetal_thermostat' ||
-            c.type === 'hp_lp_switch') &&
+            c.type === 'hp_lp_switch' ||
+            c.type === 'pressure_switch') &&
           active !== prev.active
         ) {
-          this.playSwitchSnap(c.type === 'hp_lp_switch');
+          this.playSwitchSnap(c.type === 'hp_lp_switch' || c.type === 'pressure_switch');
         }
 
         // 3b. HVAC Valves, PTC Relay & Defrost Timer
         if ((c.type === 'solenoid_valve' || c.type === 'four_way_valve') && energized !== prev.energized) {
           this.playValveWhoosh(c.type === 'four_way_valve');
+        }
+        if (
+          (c.type === 'valve_3_2_sol' ||
+            c.type === 'valve_5_2_sol' ||
+            c.type === 'valve_5_2_dbl' ||
+            c.type === 'valve_manual') &&
+          valveSpoolPos !== prev.valveSpoolPos
+        ) {
+          this.playPneumaticHiss(c.type === 'valve_5_2_dbl' || c.type === 'valve_5_2_sol');
+        }
+        if (c.type === 'valve_4_3_hyd' && valveSpoolPos !== prev.valveSpoolPos) {
+          this.playContactorClack(valveSpoolPos !== 'center', true);
         }
         if (c.type === 'ptc_relay' && active !== prev.active) {
           this.playRelayTick(true);
@@ -646,6 +697,7 @@ export class ElectromechanicalAudioEngine {
         pressed,
         trippedAuto,
         trippedManual,
+        valveSpoolPos,
       });
 
       // Continuous Sound Voices
@@ -760,6 +812,36 @@ export class ElectromechanicalAudioEngine {
             mv.fanGain.gain.setTargetAtTime(rpmRatio * (isAc ? 0.12 : 0.03), now, 0.06);
           }
         }
+      } else if (
+        c.type === 'air_compressor' ||
+        c.type === 'hydraulic_pump' ||
+        c.type === 'hydraulic_motor'
+      ) {
+        const rpm = Math.abs(rt?.rpm ?? 0);
+        if (active || rpm > 12) {
+          activeMotorIds.add(c.id);
+          const mv = this.getOrCreateMotorVoice(c.id);
+          if (mv) {
+            const isAir = c.type === 'air_compressor';
+            const isHydPump = c.type === 'hydraulic_pump';
+            const rpmRatio = Math.min(1.15, Math.max(0, rpm / 1450));
+            const baseFreq = isAir ? 34 + rpmRatio * 56 : isHydPump ? 48 + rpmRatio * 72 : 54 + rpmRatio * 88;
+            mv.mainOsc.frequency.setTargetAtTime(baseFreq, now, 0.06);
+            mv.subOsc.frequency.setTargetAtTime(baseFreq * (isAir ? 2.0 : 1.5), now, 0.06);
+            mv.mainFilter.frequency.setTargetAtTime(
+              isAir ? 180 + rpmRatio * 240 : 140 + rpmRatio * 210,
+              now,
+              0.06
+            );
+            mv.mainGain.gain.setTargetAtTime(
+              active ? (isAir ? 0.095 : 0.068) : 0.02,
+              now,
+              0.05
+            );
+            mv.fanFilter.frequency.setTargetAtTime(isAir ? 480 + rpmRatio * 520 : 280, now, 0.07);
+            mv.fanGain.gain.setTargetAtTime(isAir ? rpmRatio * 0.08 : rpmRatio * 0.02, now, 0.06);
+          }
+        }
       } else if (c.type === 'buzzer') {
         if (energized) {
           activeBuzzerIds.add(c.id);
@@ -769,12 +851,20 @@ export class ElectromechanicalAudioEngine {
             bv.gain.gain.setTargetAtTime(pulseOn ? 0.12 : 0.045, now, 0.025);
           }
         }
-      } else if (c.type === 'contactor_coil' || c.type === 'contactor_poles' || c.type === 'solenoid_valve') {
+      } else if (
+        c.type === 'contactor_coil' ||
+        c.type === 'contactor_poles' ||
+        c.type === 'solenoid_valve' ||
+        c.type === 'valve_3_2_sol' ||
+        c.type === 'valve_5_2_sol' ||
+        c.type === 'valve_5_2_dbl' ||
+        c.type === 'valve_4_3_hyd'
+      ) {
         if (energized && (c.props.coilVoltage ?? '220V AC') !== '24V DC') {
           activeHumIds.add(c.id);
           const hv = this.getOrCreateCoilHumVoice(c.id);
           if (hv) {
-            hv.gain.gain.setTargetAtTime(c.type === 'solenoid_valve' ? 0.01 : 0.014, now, 0.04);
+            hv.gain.gain.setTargetAtTime(c.type.startsWith('valve_') || c.type === 'solenoid_valve' ? 0.009 : 0.014, now, 0.04);
           }
         }
       }

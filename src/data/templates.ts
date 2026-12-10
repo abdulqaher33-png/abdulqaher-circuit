@@ -504,4 +504,119 @@ export const CIRCUIT_TEMPLATES: CircuitTemplate[] = [
       { id: 'w27', fromComponentId: 'fm1', fromTerminalId: 'N', toComponentId: 'hl1', toTerminalId: 'X2', wireType: 'N', waypoints: [{ x: 700, y: 740 }, { x: 820, y: 740 }] },
     ],
   },
+
+  {
+    id: 'pneumatic_auto_cycle',
+    titleAr: 'نظام نيوماتيك أوتوماتيكي (ضاغط + خزان + صمام 5/2 + أسطوانة مزدوجة)',
+    subtitleAr: 'حركة ترددية تلقائية A+ A- عبر حساسات نهاية الشوط SQ1/SQ2 مع وحدة خدمة FRL وقاطع ضغط الخزان',
+    categoryAr: 'النيوماتيك والهيدروليك',
+    descriptionAr:
+      'ابدأ المحاكاة ليعمل الضاغط ACMP1 حتى يمتلئ الخزان ATK1 عند 7.5 بار، ثم اضغط زر التشغيل SB2 لتعمل الأسطوانة CYL1 بحركة ترددية مستمرة عبر صمام 5/2 المزدوج YV1 ومفاتيح الشوط SQ1/SQ2.',
+    components: [
+      { id: 'sup1', type: 'supply_1ph', tag: 'X1', label: 'تغذية 220V', x: 140, y: 80, rotation: 0, props: {} },
+      { id: 'q1', type: 'mcb_1p', tag: 'Q1', label: 'قاطع الضاغط', x: 100, y: 180, rotation: 0, props: { initialOn: true, tripCurrent: 16 } },
+      { id: 'ps1', type: 'pressure_switch', tag: 'PS1', label: 'أوتوماتيك ضغط', x: 120, y: 280, rotation: 0, props: { setPressureBar: 7.5, switchMode: 'nc_high' } },
+      { id: 'acmp1', type: 'air_compressor', tag: 'ACMP1', label: 'ضاغط هواء', x: 180, y: 400, rotation: 0, props: { maxPressureBar: 8 } },
+      { id: 'atk1', type: 'air_tank', tag: 'ATK1', label: 'خزان هواء', x: 380, y: 400, rotation: 0, props: { maxPressureBar: 10 } },
+      { id: 'frl1', type: 'frl_unit', tag: 'FRL1', label: 'وحدة FRL', x: 560, y: 400, rotation: 0, props: { setPressureBar: 6 } },
+      { id: 'pg1', type: 'pressure_gauge', tag: 'PG1', label: 'مقياس ضغط', x: 560, y: 260, rotation: 0, props: { maxPressureBar: 12 } },
+      { id: 'yv1', type: 'valve_5_2_dbl', tag: 'YV1', label: 'صمام 5/2 مزدوج', x: 780, y: 380, rotation: 0, props: { coilVoltage: '24V DC' } },
+      { id: 'fc1', type: 'flow_control_valve', tag: 'FC1', label: 'خانق سرعة', x: 760, y: 240, rotation: 0, props: { flowPct: 65 } },
+      { id: 'cyl1', type: 'cylinder_double', tag: 'CYL1', label: 'أسطوانة مزدوجة', x: 840, y: 120, rotation: 0, props: { boreMm: 50, strokeMm: 250 } },
+
+      // 24V Control Circuit
+      { id: 'ps24', type: 'supply_dc24', tag: 'G1', label: 'تغذية 24V DC', x: 140, y: 540, rotation: 0, props: {} },
+      { id: 'sb1', type: 'pushbutton_nc', tag: 'SB1', label: 'إيقاف الدورة', x: 140, y: 660, rotation: 0, props: {} },
+      { id: 'sb2', type: 'pushbutton_no', tag: 'SB2', label: 'تشغيل تلقائي', x: 260, y: 660, rotation: 0, props: {} },
+      { id: 'k1_no1', type: 'aux_no', tag: 'K1', label: 'تثبيت', x: 360, y: 660, rotation: 0, props: {} },
+      { id: 'k1_c', type: 'relay_coil', tag: 'K1', label: 'ريلاي التشغيل', x: 260, y: 780, rotation: 0, props: { coilVoltage: '24V DC' } },
+      { id: 'k1_no2', type: 'aux_no', tag: 'K1', label: 'أمر الدورة', x: 520, y: 600, rotation: 0, props: {} },
+      { id: 'sq1', type: 'limit_switch_no', tag: 'SQ1', label: 'نهاية الرجوع', x: 640, y: 600, rotation: 0, props: { linkedCylinderTag: 'CYL1', triggerAt: 'retracted' } },
+      { id: 'sq2', type: 'limit_switch_no', tag: 'SQ2', label: 'نهاية التمدد', x: 880, y: 600, rotation: 0, props: { linkedCylinderTag: 'CYL1', triggerAt: 'extended' } },
+    ],
+    wires: [
+      // Compressor 220V supply via pressure switch
+      { id: 'w1', fromComponentId: 'sup1', fromTerminalId: 'L', toComponentId: 'q1', toTerminalId: '1', wireType: 'L1' },
+      { id: 'w2', fromComponentId: 'q1', fromTerminalId: '2', toComponentId: 'ps1', toTerminalId: '1', wireType: 'L1' },
+      { id: 'w3', fromComponentId: 'ps1', fromTerminalId: '2', toComponentId: 'acmp1', toTerminalId: 'L', wireType: 'L1' },
+      { id: 'w4', fromComponentId: 'sup1', fromTerminalId: 'N', toComponentId: 'acmp1', toTerminalId: 'N', wireType: 'N', waypoints: [{ x: 180, y: 120 }, { x: 220, y: 120 }, { x: 220, y: 340 }, { x: 180, y: 340 }] },
+
+      // Pneumatic lines
+      { id: 'w5', fromComponentId: 'acmp1', fromTerminalId: 'P', toComponentId: 'atk1', toTerminalId: 'IN', wireType: 'pneumatic' },
+      { id: 'w6', fromComponentId: 'atk1', fromTerminalId: 'OUT', toComponentId: 'ps1', toTerminalId: 'P', wireType: 'pneumatic', waypoints: [{ x: 460, y: 400 }, { x: 460, y: 340 }, { x: 120, y: 340 }] },
+      { id: 'w7', fromComponentId: 'atk1', fromTerminalId: 'OUT', toComponentId: 'frl1', toTerminalId: 'IN', wireType: 'pneumatic' },
+      { id: 'w8', fromComponentId: 'frl1', fromTerminalId: 'OUT', toComponentId: 'pg1', toTerminalId: 'P', wireType: 'pneumatic', waypoints: [{ x: 640, y: 400 }, { x: 640, y: 320 }, { x: 560, y: 320 }] },
+      { id: 'w9', fromComponentId: 'frl1', fromTerminalId: 'OUT', toComponentId: 'yv1', toTerminalId: 'P', wireType: 'pneumatic', waypoints: [{ x: 640, y: 400 }, { x: 640, y: 460 }, { x: 760, y: 460 }] },
+      { id: 'w10', fromComponentId: 'yv1', fromTerminalId: 'A', toComponentId: 'fc1', toTerminalId: 'IN', wireType: 'pneumatic' },
+      { id: 'w11', fromComponentId: 'fc1', fromTerminalId: 'OUT', toComponentId: 'cyl1', toTerminalId: 'A', wireType: 'pneumatic' },
+      { id: 'w12', fromComponentId: 'yv1', fromTerminalId: 'B', toComponentId: 'cyl1', toTerminalId: 'B', wireType: 'pneumatic', waypoints: [{ x: 800, y: 200 }, { x: 880, y: 200 }] },
+
+      // 24V DC Control logic
+      { id: 'w13', fromComponentId: 'ps24', fromTerminalId: 'P24', toComponentId: 'sb1', toTerminalId: '1', wireType: 'control' },
+      { id: 'w14', fromComponentId: 'sb1', fromTerminalId: '2', toComponentId: 'sb2', toTerminalId: '3', wireType: 'control', waypoints: [{ x: 140, y: 700 }, { x: 260, y: 700 }, { x: 260, y: 620 }] },
+      { id: 'w15', fromComponentId: 'sb1', fromTerminalId: '2', toComponentId: 'k1_no1', toTerminalId: '13', wireType: 'control', waypoints: [{ x: 260, y: 620 }, { x: 360, y: 620 }] },
+      { id: 'w16', fromComponentId: 'sb2', fromTerminalId: '4', toComponentId: 'k1_c', toTerminalId: 'A1', wireType: 'control' },
+      { id: 'w17', fromComponentId: 'k1_no1', fromTerminalId: '14', toComponentId: 'k1_c', toTerminalId: 'A1', wireType: 'control', waypoints: [{ x: 360, y: 720 }, { x: 260, y: 720 }] },
+      { id: 'w18', fromComponentId: 'ps24', fromTerminalId: 'P24', toComponentId: 'k1_no2', toTerminalId: '13', wireType: 'control', waypoints: [{ x: 120, y: 580 }, { x: 460, y: 580 }, { x: 460, y: 560 }, { x: 520, y: 560 }] },
+      { id: 'w19', fromComponentId: 'k1_no2', fromTerminalId: '14', toComponentId: 'sq1', toTerminalId: '13', wireType: 'control', waypoints: [{ x: 520, y: 640 }, { x: 580, y: 640 }, { x: 580, y: 560 }, { x: 640, y: 560 }] },
+      { id: 'w20', fromComponentId: 'k1_no2', fromTerminalId: '14', toComponentId: 'sq2', toTerminalId: '13', wireType: 'control', waypoints: [{ x: 580, y: 560 }, { x: 880, y: 560 }] },
+      { id: 'w21', fromComponentId: 'sq1', fromTerminalId: '14', toComponentId: 'yv1', toTerminalId: 'Y1A', wireType: 'control', waypoints: [{ x: 640, y: 660 }, { x: 700, y: 660 }, { x: 700, y: 340 }, { x: 720, y: 340 }] },
+      { id: 'w22', fromComponentId: 'sq2', fromTerminalId: '14', toComponentId: 'yv1', toTerminalId: 'Y2A', wireType: 'control', waypoints: [{ x: 880, y: 660 }, { x: 920, y: 660 }, { x: 920, y: 340 }, { x: 840, y: 340 }] },
+
+      // 24V 0V Negative bus
+      { id: 'w23', fromComponentId: 'ps24', fromTerminalId: 'N24', toComponentId: 'k1_c', toTerminalId: 'A2', wireType: 'N', waypoints: [{ x: 160, y: 840 }, { x: 260, y: 840 }] },
+      { id: 'w24', fromComponentId: 'ps24', fromTerminalId: 'N24', toComponentId: 'yv1', toTerminalId: 'Y1B', wireType: 'N', waypoints: [{ x: 160, y: 840 }, { x: 720, y: 840 }] },
+      { id: 'w25', fromComponentId: 'yv1', fromTerminalId: 'Y1B', toComponentId: 'yv1', toTerminalId: 'Y2B', wireType: 'N', waypoints: [{ x: 720, y: 460 }, { x: 840, y: 460 }] },
+    ],
+  },
+
+  {
+    id: 'hydraulic_press_160bar',
+    titleAr: 'دائرة مكبس هيدروليكي صناعي 160 بار (مضخة + خزان + صمام 4/3)',
+    subtitleAr: 'وحدة ضخ هيدروليكية مع صمام تنفيس الأمان PRV ومجمع طاقة هيدروليكي وأسطوانة ضغط ثقيل 100mm',
+    categoryAr: 'النيوماتيك والهيدروليك',
+    descriptionAr:
+      'شغل المحاكاة لتشغيل المضخة الهيدروليكية PMP1، ثم اضغط زر التمدد SB_EXT لدفع أسطوانة المكبس بقوة تفوق 100 كيلو نيوتن مع حماية صمام الأمان PRV1 عند 140 بار، واضغط SB_RET لإرجاع المكبس.',
+    components: [
+      { id: 'sup1', type: 'supply_1ph', tag: 'X1', label: 'تغذية 220V', x: 140, y: 80, rotation: 0, props: {} },
+      { id: 'q1', type: 'mcb_1p', tag: 'Q1', label: 'قاطع المضخة', x: 100, y: 180, rotation: 0, props: { initialOn: true, tripCurrent: 25 } },
+      { id: 'pmp1', type: 'hydraulic_pump', tag: 'PMP1', label: 'مضخة هيدروليك', x: 180, y: 320, rotation: 0, props: { maxPressureBar: 160 } },
+      { id: 'htk1', type: 'hydraulic_tank', tag: 'HTK1', label: 'خزان الزيت', x: 180, y: 480, rotation: 0, props: {} },
+      { id: 'prv1', type: 'pressure_relief_valve', tag: 'PRV1', label: 'صمام أمان 140b', x: 360, y: 420, rotation: 0, props: { setPressureBar: 140 } },
+      { id: 'pg1', type: 'pressure_gauge', tag: 'PG1', label: 'ساعة الضغط', x: 360, y: 240, rotation: 0, props: { maxPressureBar: 250 } },
+      { id: 'acc1', type: 'hydraulic_accumulator', tag: 'ACC1', label: 'مجمع هيدروليكي', x: 480, y: 400, rotation: 0, props: { maxPressureBar: 200 } },
+      { id: 'hv1', type: 'valve_4_3_hyd', tag: 'HV1', label: 'صمام 4/3 مغلق الوسط', x: 660, y: 320, rotation: 0, props: { coilVoltage: '24V DC' } },
+      { id: 'cyl1', type: 'cylinder_double', tag: 'CYL1', label: 'أسطوانة المكبس 100mm', x: 680, y: 140, rotation: 0, props: { boreMm: 100, strokeMm: 300 } },
+
+      // 24V Control
+      { id: 'ps24', type: 'supply_dc24', tag: 'G1', label: 'تغذية 24V DC', x: 460, y: 560, rotation: 0, props: {} },
+      { id: 'sb_ext', type: 'pushbutton_no', tag: 'SB_EXT', label: 'تمدد المكبس', x: 600, y: 560, rotation: 0, props: {} },
+      { id: 'sb_ret', type: 'pushbutton_no', tag: 'SB_RET', label: 'رجوع المكبس', x: 740, y: 560, rotation: 0, props: {} },
+    ],
+    wires: [
+      // Electrical pump supply
+      { id: 'w1', fromComponentId: 'sup1', fromTerminalId: 'L', toComponentId: 'q1', toTerminalId: '1', wireType: 'L1' },
+      { id: 'w2', fromComponentId: 'q1', fromTerminalId: '2', toComponentId: 'pmp1', toTerminalId: 'L', wireType: 'L1' },
+      { id: 'w3', fromComponentId: 'sup1', fromTerminalId: 'N', toComponentId: 'pmp1', toTerminalId: 'N', wireType: 'N', waypoints: [{ x: 180, y: 120 }, { x: 220, y: 120 }, { x: 220, y: 260 }, { x: 180, y: 260 }] },
+
+      // Hydraulic oil piping
+      { id: 'w4', fromComponentId: 'htk1', fromTerminalId: 'OUT', toComponentId: 'pmp1', toTerminalId: 'T', wireType: 'hydraulic' },
+      { id: 'w5', fromComponentId: 'pmp1', fromTerminalId: 'P', toComponentId: 'prv1', toTerminalId: 'P', wireType: 'hydraulic', waypoints: [{ x: 220, y: 380 }, { x: 360, y: 380 }] },
+      { id: 'w6', fromComponentId: 'prv1', fromTerminalId: 'T', toComponentId: 'htk1', toTerminalId: 'RET', wireType: 'hydraulic', waypoints: [{ x: 360, y: 480 }, { x: 280, y: 480 }, { x: 280, y: 420 }, { x: 220, y: 420 }] },
+      { id: 'w7', fromComponentId: 'pmp1', fromTerminalId: 'P', toComponentId: 'pg1', toTerminalId: 'P', wireType: 'hydraulic', waypoints: [{ x: 280, y: 380 }, { x: 280, y: 280 }, { x: 360, y: 280 }] },
+      { id: 'w8', fromComponentId: 'pmp1', fromTerminalId: 'P', toComponentId: 'acc1', toTerminalId: 'P', wireType: 'hydraulic', waypoints: [{ x: 280, y: 380 }, { x: 480, y: 380 }, { x: 480, y: 440 }] },
+      { id: 'w9', fromComponentId: 'pmp1', fromTerminalId: 'P', toComponentId: 'hv1', toTerminalId: 'P', wireType: 'hydraulic', waypoints: [{ x: 480, y: 380 }, { x: 640, y: 380 }] },
+      { id: 'w10', fromComponentId: 'hv1', fromTerminalId: 'T', toComponentId: 'htk1', toTerminalId: 'RET', wireType: 'hydraulic', waypoints: [{ x: 680, y: 480 }, { x: 280, y: 480 }, { x: 280, y: 420 }, { x: 220, y: 420 }] },
+      { id: 'w11', fromComponentId: 'hv1', fromTerminalId: 'A', toComponentId: 'cyl1', toTerminalId: 'A', wireType: 'hydraulic', waypoints: [{ x: 640, y: 240 }, { x: 620, y: 240 }] },
+      { id: 'w12', fromComponentId: 'hv1', fromTerminalId: 'B', toComponentId: 'cyl1', toTerminalId: 'B', wireType: 'hydraulic', waypoints: [{ x: 680, y: 240 }, { x: 720, y: 240 }] },
+
+      // 24V Valve Control
+      { id: 'w13', fromComponentId: 'ps24', fromTerminalId: 'P24', toComponentId: 'sb_ext', toTerminalId: '3', wireType: 'control', waypoints: [{ x: 440, y: 600 }, { x: 440, y: 500 }, { x: 600, y: 500 }] },
+      { id: 'w14', fromComponentId: 'ps24', fromTerminalId: 'P24', toComponentId: 'sb_ret', toTerminalId: '3', wireType: 'control', waypoints: [{ x: 600, y: 500 }, { x: 740, y: 500 }] },
+      { id: 'w15', fromComponentId: 'sb_ext', fromTerminalId: '4', toComponentId: 'hv1', toTerminalId: 'Y1A', wireType: 'control', waypoints: [{ x: 600, y: 620 }, { x: 560, y: 620 }, { x: 560, y: 280 }, { x: 600, y: 280 }] },
+      { id: 'w16', fromComponentId: 'sb_ret', fromTerminalId: '4', toComponentId: 'hv1', toTerminalId: 'Y2A', wireType: 'control', waypoints: [{ x: 740, y: 620 }, { x: 780, y: 620 }, { x: 780, y: 280 }, { x: 720, y: 280 }] },
+      { id: 'w17', fromComponentId: 'ps24', fromTerminalId: 'N24', toComponentId: 'hv1', toTerminalId: 'Y1B', wireType: 'N', waypoints: [{ x: 480, y: 640 }, { x: 600, y: 640 }, { x: 600, y: 360 }] },
+      { id: 'w18', fromComponentId: 'hv1', fromTerminalId: 'Y1B', toComponentId: 'hv1', toTerminalId: 'Y2B', wireType: 'N', waypoints: [{ x: 600, y: 440 }, { x: 720, y: 440 }] },
+    ],
+  },
 ];

@@ -13,6 +13,7 @@ import {
 import { COMPONENT_CATALOG } from '../data/componentCatalog';
 import { computeHeaterNominalAmps, computeMotorNominalSpecs } from '../engine/simulator';
 import { CircuitComponent, CircuitProject, CircuitWire, SimulationState } from '../types/circuit';
+import { SmartNumberInput } from './SmartNumberInput';
 
 function rtModeLabel(mode?: 'cool' | 'defrost') {
   if (mode === 'defrost') {
@@ -97,7 +98,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
   );
 
   return (
-    <aside className="no-print w-72 shrink-0 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col h-full overflow-y-auto">
+    <aside className="no-print w-full shrink-0 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col h-full overflow-y-auto">
       {/* Top Header with Collapse Button */}
       <div className="p-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50/70 dark:bg-slate-900/70 shrink-0">
         <h2 className="text-xs font-semibold text-slate-800 dark:text-slate-200">
@@ -348,6 +349,120 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                 </div>
               )}
 
+              {(selectedComponent.type === 'air_compressor' ||
+                selectedComponent.type === 'air_tank' ||
+                selectedComponent.type === 'frl_unit' ||
+                selectedComponent.type === 'pressure_gauge' ||
+                selectedComponent.type === 'pressure_switch' ||
+                selectedComponent.type === 'hydraulic_pump' ||
+                selectedComponent.type === 'hydraulic_tank' ||
+                selectedComponent.type === 'hydraulic_accumulator' ||
+                selectedComponent.type === 'pressure_relief_valve' ||
+                selectedComponent.type === 'flow_control_valve' ||
+                selectedComponent.type === 'check_valve' ||
+                selectedComponent.type === 'valve_3_2_sol' ||
+                selectedComponent.type === 'valve_5_2_sol' ||
+                selectedComponent.type === 'valve_5_2_dbl' ||
+                selectedComponent.type === 'valve_manual' ||
+                selectedComponent.type === 'valve_4_3_hyd' ||
+                selectedComponent.type === 'cylinder_single' ||
+                selectedComponent.type === 'cylinder_double' ||
+                selectedComponent.type === 'hydraulic_motor') && (
+                <div className="space-y-1.5 pt-1 border-t border-sky-200/60 dark:border-sky-800/40">
+                  {runtime.pressureBar !== undefined && (
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-600 dark:text-slate-300">
+                        {selectedComponent.type === 'cylinder_double' ? 'ضغط غرفة التمدد (A)' : 'الضغط الفعلي'}
+                      </span>
+                      <span className="font-mono tabular-nums font-bold text-cyan-700 dark:text-cyan-300">
+                        {runtime.pressureBar.toFixed(1)} bar
+                      </span>
+                    </div>
+                  )}
+                  {selectedComponent.type === 'cylinder_double' && runtime.pressureBarB !== undefined && (
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-600 dark:text-slate-300">ضغط غرفة الرجوع (B)</span>
+                      <span className="font-mono tabular-nums font-semibold text-slate-700 dark:text-slate-200">
+                        {runtime.pressureBarB.toFixed(1)} bar
+                      </span>
+                    </div>
+                  )}
+                  {(selectedComponent.type === 'cylinder_single' ||
+                    selectedComponent.type === 'cylinder_double') && (
+                    <>
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="text-slate-600 dark:text-slate-300">شوط الأسطوانة</span>
+                          <span className="font-mono tabular-nums font-semibold">
+                            {Math.round(runtime.strokePct ?? 0)}%
+                          </span>
+                        </div>
+                        <div className="h-2 w-full rounded bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                          <div
+                            className={`h-full transition-all ${
+                              runtime.fluidMedium === 'oil' ? 'bg-orange-500' : 'bg-cyan-500'
+                            }`}
+                            style={{ width: `${Math.min(100, Math.max(0, runtime.strokePct ?? 0))}%` }}
+                          />
+                        </div>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-slate-600 dark:text-slate-300">قوة الدفع الفعالة</span>
+                        <span className="font-mono tabular-nums font-semibold text-emerald-700 dark:text-emerald-400">
+                          {(runtime.forceKn ?? 0).toFixed(2)} kN
+                        </span>
+                      </div>
+                    </>
+                  )}
+                  {(selectedComponent.type === 'valve_3_2_sol' ||
+                    selectedComponent.type === 'valve_5_2_sol' ||
+                    selectedComponent.type === 'valve_5_2_dbl' ||
+                    selectedComponent.type === 'valve_manual' ||
+                    selectedComponent.type === 'valve_4_3_hyd') && (
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-600 dark:text-slate-300">وضع الزلاقة (Spool)</span>
+                      <span className="font-mono font-semibold text-sky-700 dark:text-sky-300">
+                        {selectedComponent.type === 'valve_4_3_hyd'
+                          ? runtime.valveSpoolPos === 'a'
+                            ? 'تمدد (P→A)'
+                            : runtime.valveSpoolPos === 'b'
+                            ? 'رجوع (P→B)'
+                            : 'مركز مغلق'
+                          : runtime.valveSpoolPos === 'a'
+                          ? 'مفعل (P→A)'
+                          : 'وضع الراحة'}
+                      </span>
+                    </div>
+                  )}
+                  {(selectedComponent.type === 'hydraulic_motor' ||
+                    selectedComponent.type === 'air_compressor' ||
+                    selectedComponent.type === 'hydraulic_pump') && (
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-600 dark:text-slate-300">السرعة / الدوران</span>
+                      <span className="font-mono tabular-nums font-semibold text-emerald-700 dark:text-emerald-400">
+                        {Math.round(runtime.rpm ?? 0)} RPM
+                      </span>
+                    </div>
+                  )}
+                  {(runtime.flowLpm ?? 0) > 0 && (
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-600 dark:text-slate-300">معدل التدفق</span>
+                      <span className="font-mono tabular-nums font-semibold">
+                        {(runtime.flowLpm ?? 0).toFixed(1)} L/min
+                      </span>
+                    </div>
+                  )}
+                  {selectedComponent.type === 'hydraulic_tank' && (
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-600 dark:text-slate-300">حرارة الزيت</span>
+                      <span className="font-mono tabular-nums font-semibold text-amber-600 dark:text-amber-400">
+                        {runtime.temperature.toFixed(1)} °C
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
+
               {(selectedComponent.type === 'overload_power' ||
                 selectedComponent.type === 'mcb_3p' ||
                 selectedComponent.type === 'mcb_1p') && (
@@ -462,7 +577,11 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
               selectedComponent.type === 'timer_off' ||
               selectedComponent.type === 'counter' ||
               selectedComponent.type === 'solenoid_valve' ||
-              selectedComponent.type === 'four_way_valve') && (
+              selectedComponent.type === 'four_way_valve' ||
+              selectedComponent.type === 'valve_3_2_sol' ||
+              selectedComponent.type === 'valve_5_2_sol' ||
+              selectedComponent.type === 'valve_5_2_dbl' ||
+              selectedComponent.type === 'valve_4_3_hyd') && (
               <div>
                 <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
                   جهد تشغيل الملف (Coil Voltage)
@@ -494,54 +613,143 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
               </div>
             )}
 
+            {/* Contactor Rated Current (AC-3) */}
+            {(selectedComponent.type === 'contactor_poles' ||
+              selectedComponent.type === 'contactor_coil') && (() => {
+                const currentAc3 = selectedComponent.props.ratedAmps ?? 25;
+                const presets = [9, 12, 18, 25, 32, 40, 65, 95, 150, 225, 330, 400, 500, 630, 800];
+                return (
+                  <div>
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <label className="text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                        قدرة الكونتاكتور (A):
+                      </label>
+                      <SmartNumberInput
+                        min={6}
+                        max={1200}
+                        step={1}
+                        fallback={25}
+                        disabled={simState.running}
+                        value={currentAc3}
+                        onChange={(val) =>
+                          onUpdateComponent(selectedComponent.id, {
+                            props: { ...selectedComponent.props, ratedAmps: val },
+                          })
+                        }
+                        className="w-28 h-6"
+                        inputClassName="text-[11px] px-1"
+                      />
+                    </div>
+                    <div className="grid grid-cols-5 gap-1">
+                      {presets.map((amp) => (
+                        <button
+                          key={amp}
+                          type="button"
+                          disabled={simState.running}
+                          onClick={() =>
+                            onUpdateComponent(selectedComponent.id, {
+                              props: { ...selectedComponent.props, ratedAmps: amp },
+                            })
+                          }
+                          className={`py-1 text-[10px] font-mono rounded border transition-colors disabled:opacity-60 ${
+                            currentAc3 === amp
+                              ? 'border-sky-600 bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 font-semibold'
+                              : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          {amp}A
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })()}
+
             {/* Breaker / Fuse Current Rating */}
             {(selectedComponent.type === 'mcb_3p' ||
               selectedComponent.type === 'mcb_1p' ||
-              selectedComponent.type === 'fuse') && (
-              <div>
-                <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                  التيار المقنن للقاطع (In): {selectedComponent.props.tripCurrent ?? (selectedComponent.type === 'mcb_3p' ? 25 : selectedComponent.type === 'mcb_1p' ? 10 : 6)} A
-                </label>
-                <div className="grid grid-cols-4 gap-1">
-                  {[6, 10, 16, 20, 25, 32, 40, 63].map((amp) => {
-                    const currentIn =
-                      selectedComponent.props.tripCurrent ??
-                      (selectedComponent.type === 'mcb_3p' ? 25 : selectedComponent.type === 'mcb_1p' ? 10 : 6);
-                    return (
-                      <button
-                        key={amp}
-                        type="button"
+              selectedComponent.type === 'fuse') && (() => {
+                const defaultIn =
+                  selectedComponent.type === 'mcb_3p' ? 25 : selectedComponent.type === 'mcb_1p' ? 10 : 6;
+                const currentIn = selectedComponent.props.tripCurrent ?? defaultIn;
+                const presets =
+                  selectedComponent.type === 'mcb_3p'
+                    ? [16, 25, 40, 63, 100, 125, 160, 250, 400, 500, 630, 800]
+                    : [6, 10, 16, 20, 25, 32, 40, 63, 80, 100, 125, 250];
+                return (
+                  <div>
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <label className="text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                        تيار القاطع (In A):
+                      </label>
+                      <SmartNumberInput
+                        min={1}
+                        max={2000}
+                        step={1}
+                        fallback={defaultIn}
                         disabled={simState.running}
-                        onClick={() =>
+                        value={currentIn}
+                        onChange={(val) =>
                           onUpdateComponent(selectedComponent.id, {
-                            props: { ...selectedComponent.props, tripCurrent: amp },
+                            props: { ...selectedComponent.props, tripCurrent: val },
                           })
                         }
-                        className={`py-1 text-[10px] font-mono rounded border transition-colors disabled:opacity-60 ${
-                          currentIn === amp
-                            ? 'border-sky-600 bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 font-semibold'
-                            : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
-                        }`}
-                      >
-                        {amp}A
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
+                        className="w-28 h-6"
+                        inputClassName="text-[11px] px-1"
+                      />
+                    </div>
+                    <div className="grid grid-cols-4 gap-1">
+                      {presets.map((amp) => (
+                        <button
+                          key={amp}
+                          type="button"
+                          disabled={simState.running}
+                          onClick={() =>
+                            onUpdateComponent(selectedComponent.id, {
+                              props: { ...selectedComponent.props, tripCurrent: amp },
+                            })
+                          }
+                          className={`py-1 text-[10px] font-mono rounded border transition-colors disabled:opacity-60 ${
+                            currentIn === amp
+                              ? 'border-sky-600 bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 font-semibold'
+                              : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          {amp}A
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })()}
 
             {/* Specific Component Parameters */}
             {(selectedComponent.type === 'timer_on' ||
               selectedComponent.type === 'timer_off') && (
               <div>
-                <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                  زمن التأخير (بالثواني): {selectedComponent.props.delaySeconds ?? 4}s
-                </label>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label className="text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                    زمن التأخير (ثانية):
+                  </label>
+                  <SmartNumberInput
+                    min={0.5}
+                    max={60}
+                    step={0.5}
+                    fallback={4}
+                    value={selectedComponent.props.delaySeconds ?? 4}
+                    onChange={(val) =>
+                      onUpdateComponent(selectedComponent.id, {
+                        props: { ...selectedComponent.props, delaySeconds: val },
+                      })
+                    }
+                    className="w-28 h-6"
+                    inputClassName="text-[11px] px-1"
+                  />
+                </div>
                 <input
                   type="range"
                   min={0.5}
-                  max={20}
+                  max={60}
                   step={0.5}
                   value={selectedComponent.props.delaySeconds ?? 4}
                   onChange={(e) =>
@@ -562,47 +770,86 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                 <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
                   العدد المضبوط (Preset): {selectedComponent.props.presetCount ?? 5}
                 </label>
-                <input
-                  type="number"
+                <SmartNumberInput
                   min={1}
-                  max={999}
+                  max={9999}
+                  step={1}
+                  fallback={5}
                   value={selectedComponent.props.presetCount ?? 5}
-                  onChange={(e) =>
+                  onChange={(val) =>
                     onUpdateComponent(selectedComponent.id, {
-                      props: {
-                        ...selectedComponent.props,
-                        presetCount: Math.max(1, Number(e.target.value)),
-                      },
+                      props: { ...selectedComponent.props, presetCount: val },
                     })
                   }
-                  className="w-full px-2.5 py-1.5 text-xs font-mono rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                  className="w-full h-8"
+                  inputClassName="text-xs px-2"
                 />
               </div>
             )}
 
-            {selectedComponent.type === 'overload_power' && (
-              <div>
-                <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                  تيار الفصل الحراري (أمبير): {selectedComponent.props.tripCurrent ?? 10} A
-                </label>
-                <input
-                  type="range"
-                  min={2}
-                  max={60}
-                  step={1}
-                  value={selectedComponent.props.tripCurrent ?? 10}
-                  onChange={(e) =>
-                    onUpdateComponent(selectedComponent.id, {
-                      props: {
-                        ...selectedComponent.props,
-                        tripCurrent: Number(e.target.value),
-                      },
-                    })
-                  }
-                  className="w-full accent-sky-600"
-                />
-              </div>
-            )}
+            {selectedComponent.type === 'overload_power' && (() => {
+              const olTrip = selectedComponent.props.tripCurrent ?? 10;
+              const olPresets = [4, 10, 16, 25, 40, 63, 100, 160, 250, 400, 630, 800];
+              return (
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                      تيار الفصل (A):
+                    </label>
+                    <SmartNumberInput
+                      min={1}
+                      max={1000}
+                      step={0.5}
+                      fallback={10}
+                      value={olTrip}
+                      onChange={(val) =>
+                        onUpdateComponent(selectedComponent.id, {
+                          props: { ...selectedComponent.props, tripCurrent: val },
+                        })
+                      }
+                      className="w-28 h-6"
+                      inputClassName="text-[11px] px-1"
+                    />
+                  </div>
+                  <input
+                    type="range"
+                    min={1}
+                    max={800}
+                    step={1}
+                    value={Math.min(800, olTrip)}
+                    onChange={(e) =>
+                      onUpdateComponent(selectedComponent.id, {
+                        props: {
+                          ...selectedComponent.props,
+                          tripCurrent: Number(e.target.value),
+                        },
+                      })
+                    }
+                    className="w-full accent-sky-600"
+                  />
+                  <div className="grid grid-cols-4 gap-1">
+                    {olPresets.map((amp) => (
+                      <button
+                        key={amp}
+                        type="button"
+                        onClick={() =>
+                          onUpdateComponent(selectedComponent.id, {
+                            props: { ...selectedComponent.props, tripCurrent: amp },
+                          })
+                        }
+                        className={`py-1 text-[10px] font-mono rounded border transition-colors ${
+                          olTrip === amp
+                            ? 'border-sky-600 bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 font-semibold'
+                            : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        {amp}A
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              );
+            })()}
 
             {(selectedComponent.type === 'motor_3ph' ||
               selectedComponent.type === 'motor_3ph_sd' ||
@@ -632,19 +879,44 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                     : 4;
                 const kw = selectedComponent.props.ratedPowerKw ?? defaultKw;
                 const nom = computeMotorNominalSpecs(selectedComponent.type, kw);
+                const isHeavy3Ph =
+                  selectedComponent.type === 'motor_3ph' ||
+                  selectedComponent.type === 'motor_3ph_sd' ||
+                  selectedComponent.type === 'compressor_3ph';
                 const isSmall = defaultKw < 1;
+                const maxKw = isHeavy3Ph ? 300 : isSmall ? 10 : 30;
+                const kwPresets = isHeavy3Ph
+                  ? [4, 11, 22, 45, 75, 110, 160, 200, 250, 300]
+                  : null;
                 return (
                   <>
-                    <div>
-                      <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                        القدرة (كيلوواط): {kw} kW
-                      </label>
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                          القدرة (kW): <span className="font-mono text-[10px] text-slate-400">({(kw * 1.341).toFixed(1)} HP)</span>
+                        </label>
+                        <SmartNumberInput
+                          min={0.05}
+                          max={maxKw}
+                          step={isSmall ? 0.05 : 0.5}
+                          fallback={defaultKw}
+                          disabled={simState.running}
+                          value={kw}
+                          onChange={(val) =>
+                            onUpdateComponent(selectedComponent.id, {
+                              props: { ...selectedComponent.props, ratedPowerKw: val },
+                            })
+                          }
+                          className="w-28 h-6"
+                          inputClassName="text-[11px] px-1"
+                        />
+                      </div>
                       <input
                         type="range"
                         min={isSmall ? 0.05 : 0.5}
-                        max={isSmall ? 2 : 30}
-                        step={isSmall ? 0.05 : 0.25}
-                        value={kw}
+                        max={maxKw}
+                        step={isSmall ? 0.05 : isHeavy3Ph ? 1 : 0.25}
+                        value={Math.min(maxKw, kw)}
                         onChange={(e) =>
                           onUpdateComponent(selectedComponent.id, {
                             props: {
@@ -655,14 +927,82 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                         }
                         className="w-full accent-sky-600"
                       />
+                      {kwPresets && (
+                        <div className="grid grid-cols-5 gap-1">
+                          {kwPresets.map((pVal) => (
+                            <button
+                              key={pVal}
+                              type="button"
+                              disabled={simState.running}
+                              onClick={() =>
+                                onUpdateComponent(selectedComponent.id, {
+                                  props: { ...selectedComponent.props, ratedPowerKw: pVal },
+                                })
+                              }
+                              className={`py-1 text-[10px] font-mono rounded border transition-colors disabled:opacity-60 ${
+                                kw === pVal
+                                  ? 'border-sky-600 bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 font-semibold'
+                                  : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                              }`}
+                            >
+                              {pVal}kW
+                            </button>
+                          ))}
+                        </div>
+                      )}
                       <div className="mt-1 text-[10px] font-mono text-slate-500 dark:text-slate-400">
                         In ≈ {nom.nominalAmps}A · {nom.voltage}V · {nom.ratedRpm} RPM · cosφ {nom.ratedCosPhi}
                       </div>
+                      {(() => {
+                        const isSD = selectedComponent.type === 'motor_3ph_sd';
+                        const targetC = isSD ? nom.nominalAmps * 0.58 * 1.12 : nom.nominalAmps * 1.15;
+                        const recCont = [9, 12, 18, 25, 32, 40, 50, 65, 80, 95, 115, 150, 185, 225, 265, 330, 400, 500, 630, 800, 1000].find((v) => v >= targetC) ?? 1000;
+                        const recBrk = [6, 10, 16, 20, 25, 32, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630, 800, 1000, 1250].find((v) => v >= nom.nominalAmps * (isSD ? 1.35 : 1.6)) ?? 1250;
+                        const recOl = (isSD ? nom.nominalAmps * 0.58 : nom.nominalAmps).toFixed(1);
+                        const recCab = [
+                          { s: '1.5mm²', a: 14 }, { s: '2.5mm²', a: 20 }, { s: '4mm²', a: 26 },
+                          { s: '6mm²', a: 34 }, { s: '10mm²', a: 48 }, { s: '16mm²', a: 64 },
+                          { s: '25mm²', a: 85 }, { s: '35mm²', a: 105 }, { s: '50mm²', a: 128 },
+                          { s: '70mm²', a: 162 }, { s: '95mm²', a: 196 }, { s: '120mm²', a: 228 },
+                          { s: '150mm²', a: 262 }, { s: '185mm²', a: 298 }, { s: '240mm²', a: 352 },
+                          { s: '300mm²', a: 405 }, { s: '2×185mm²', a: 585 }, { s: '2×240mm²', a: 690 },
+                        ].find((c) => c.a >= nom.nominalAmps * 1.15)?.s ?? '2×300mm²';
+                        return (
+                          <div className="p-2 rounded bg-amber-50/70 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-800/60 text-[10px] space-y-0.5 text-amber-900 dark:text-amber-200">
+                            <div className="font-semibold">المقاسات الموصى بها لتشغيله بأمان:</div>
+                            <div className="font-mono flex flex-wrap gap-x-2.5 gap-y-0.5">
+                              <span>قاطع: <strong>{recBrk}A</strong></span>
+                              <span>كونتاكتور{isSD ? ' (K1/Δ)' : ''}: <strong>{recCont}A</strong></span>
+                              <span>أوفرلود: <strong>{recOl}A</strong></span>
+                              <span>سلك Cu: <strong>{recCab}</strong></span>
+                            </div>
+                          </div>
+                        );
+                      })()}
                     </div>
                     <div>
-                      <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                        معامل الحمل الميكانيكي: {((selectedComponent.props.loadFactor ?? 1) * 100).toFixed(0)}%
-                      </label>
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <label className="text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                          الحمل الميكانيكي (%):
+                        </label>
+                        <SmartNumberInput
+                          min={30}
+                          max={220}
+                          step={10}
+                          fallback={100}
+                          value={Math.round((selectedComponent.props.loadFactor ?? 1) * 100)}
+                          onChange={(pct) =>
+                            onUpdateComponent(selectedComponent.id, {
+                              props: {
+                                ...selectedComponent.props,
+                                loadFactor: Number((pct / 100).toFixed(2)),
+                              },
+                            })
+                          }
+                          className="w-28 h-6"
+                          inputClassName="text-[11px] px-1"
+                        />
+                      </div>
                       <input
                         type="range"
                         min={0.3}
@@ -691,19 +1031,38 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
               selectedComponent.type === 'heater_3ph' ||
               selectedComponent.type === 'defrost_heater') && (() => {
                 const isDefrost = selectedComponent.type === 'defrost_heater';
-                const kw = selectedComponent.props.ratedPowerKw ?? (selectedComponent.type === 'heater_3ph' ? 6 : isDefrost ? 0.45 : 2.5);
+                const is3PhHeater = selectedComponent.type === 'heater_3ph';
+                const kw = selectedComponent.props.ratedPowerKw ?? (is3PhHeater ? 6 : isDefrost ? 0.45 : 2.5);
+                const maxHKw = is3PhHeater ? 300 : isDefrost ? 15 : 50;
                 const nomAmps = computeHeaterNominalAmps(selectedComponent.type, kw);
                 return (
-                  <div>
-                    <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                      قدرة السخان (كيلوواط): {kw} kW
-                    </label>
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                        قدرة السخان (kW):
+                      </label>
+                      <SmartNumberInput
+                        min={0.1}
+                        max={maxHKw}
+                        step={isDefrost ? 0.1 : 1}
+                        fallback={2}
+                        disabled={simState.running}
+                        value={kw}
+                        onChange={(val) =>
+                          onUpdateComponent(selectedComponent.id, {
+                            props: { ...selectedComponent.props, ratedPowerKw: val },
+                          })
+                        }
+                        className="w-28 h-6"
+                        inputClassName="text-[11px] px-1"
+                      />
+                    </div>
                     <input
                       type="range"
                       min={isDefrost ? 0.15 : 1}
-                      max={isDefrost ? 3 : 20}
-                      step={isDefrost ? 0.05 : 0.5}
-                      value={kw}
+                      max={maxHKw}
+                      step={isDefrost ? 0.1 : is3PhHeater ? 2 : 0.5}
+                      value={Math.min(maxHKw, kw)}
                       onChange={(e) =>
                         onUpdateComponent(selectedComponent.id, {
                           props: {
@@ -715,7 +1074,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                       className="w-full accent-amber-600"
                     />
                     <div className="mt-1 text-[10px] font-mono text-slate-500 dark:text-slate-400">
-                      التيار الاسمي: {nomAmps} A · {selectedComponent.type === 'heater_3ph' ? '380V 3~' : '220V 1~'}
+                      التيار الاسمي: {nomAmps} A · {is3PhHeater ? '380V 3~' : '220V 1~'}
                     </div>
                   </div>
                 );
@@ -725,12 +1084,31 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
               selectedComponent.type === 'start_capacitor') && (() => {
                 const isRun = selectedComponent.type === 'run_capacitor';
                 const uf = selectedComponent.props.capacitanceUf ?? (isRun ? 35 : 150);
-                const presets = isRun ? [15, 25, 35, 45, 50, 60] : [88, 108, 145, 189, 240, 300];
+                const presets = isRun
+                  ? [15, 25, 35, 45, 50, 60, 100, 200, 400]
+                  : [88, 108, 145, 189, 240, 300, 500, 800, 1000];
                 return (
-                  <div>
-                    <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                      سعة المكثف (µF): {uf} µF
-                    </label>
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                        السعة (µF):
+                      </label>
+                      <SmartNumberInput
+                        min={1}
+                        max={5000}
+                        step={5}
+                        fallback={35}
+                        disabled={simState.running}
+                        value={uf}
+                        onChange={(val) =>
+                          onUpdateComponent(selectedComponent.id, {
+                            props: { ...selectedComponent.props, capacitanceUf: val },
+                          })
+                        }
+                        className="w-28 h-6"
+                        inputClassName="text-[11px] px-1"
+                      />
+                    </div>
                     <div className="grid grid-cols-3 gap-1">
                       {presets.map((val) => (
                         <button
@@ -759,9 +1137,25 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
             {selectedComponent.type === 'defrost_timer' && (
               <div className="space-y-2">
                 <div>
-                  <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                    زمن دورة التبريد (Cool): {selectedComponent.props.coolSeconds ?? 10}s
-                  </label>
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <label className="text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                      زمن التبريد (s):
+                    </label>
+                    <SmartNumberInput
+                      min={4}
+                      max={30}
+                      step={1}
+                      fallback={10}
+                      value={selectedComponent.props.coolSeconds ?? 10}
+                      onChange={(val) =>
+                        onUpdateComponent(selectedComponent.id, {
+                          props: { ...selectedComponent.props, coolSeconds: val },
+                        })
+                      }
+                      className="w-28 h-6"
+                      inputClassName="text-[11px] px-1"
+                    />
+                  </div>
                   <input
                     type="range"
                     min={4}
@@ -777,9 +1171,25 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                    زمن إذابة الصقيع (Defrost): {selectedComponent.props.defrostSeconds ?? 5}s
-                  </label>
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <label className="text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                      زمن إذابة الصقيع (s):
+                    </label>
+                    <SmartNumberInput
+                      min={2}
+                      max={15}
+                      step={1}
+                      fallback={5}
+                      value={selectedComponent.props.defrostSeconds ?? 5}
+                      onChange={(val) =>
+                        onUpdateComponent(selectedComponent.id, {
+                          props: { ...selectedComponent.props, defrostSeconds: val },
+                        })
+                      }
+                      className="w-28 h-6"
+                      inputClassName="text-[11px] px-1"
+                    />
+                  </div>
                   <input
                     type="range"
                     min={2}
@@ -802,9 +1212,25 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                 const isBimetal = selectedComponent.type === 'bimetal_thermostat';
                 return (
                   <div>
-                    <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
-                      درجة حرارة الفصل (°C): {selectedComponent.props.setpointTemp ?? (isBimetal ? 10 : 75)}°C
-                    </label>
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <label className="text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                        حرارة الفصل (°C):
+                      </label>
+                      <SmartNumberInput
+                        min={isBimetal ? 2 : 35}
+                        max={isBimetal ? 25 : 200}
+                        step={isBimetal ? 1 : 5}
+                        fallback={isBimetal ? 10 : 75}
+                        value={selectedComponent.props.setpointTemp ?? (isBimetal ? 10 : 75)}
+                        onChange={(val) =>
+                          onUpdateComponent(selectedComponent.id, {
+                            props: { ...selectedComponent.props, setpointTemp: val },
+                          })
+                        }
+                        className="w-28 h-6"
+                        inputClassName="text-[11px] px-1"
+                      />
+                    </div>
                     <input
                       type="range"
                       min={isBimetal ? 2 : 35}
@@ -861,6 +1287,262 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                 </div>
               </div>
             )}
+
+            {/* Fluid / Pneumatic / Hydraulic Parameters */}
+            {(selectedComponent.type === 'air_compressor' ||
+              selectedComponent.type === 'air_tank' ||
+              selectedComponent.type === 'hydraulic_pump' ||
+              selectedComponent.type === 'hydraulic_accumulator') && (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                    أقصى ضغط (bar):
+                  </label>
+                  <SmartNumberInput
+                    min={1}
+                    max={selectedComponent.type.startsWith('hydraulic') ? 350 : 20}
+                    step={selectedComponent.type.startsWith('hydraulic') ? 10 : 0.5}
+                    fallback={selectedComponent.type.startsWith('hydraulic') ? 160 : 8}
+                    disabled={simState.running}
+                    value={
+                      selectedComponent.props.maxPressureBar ??
+                      (selectedComponent.type.startsWith('hydraulic') ? 160 : 8)
+                    }
+                    onChange={(val) =>
+                      onUpdateComponent(selectedComponent.id, {
+                        props: { ...selectedComponent.props, maxPressureBar: val },
+                      })
+                    }
+                    className="w-28 h-6"
+                    inputClassName="text-[11px] px-1"
+                  />
+                </div>
+                {selectedComponent.type === 'air_tank' && (
+                  <label className="flex items-center gap-2 text-[11px] text-slate-600 dark:text-slate-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(selectedComponent.props.standaloneSource)}
+                      disabled={simState.running}
+                      onChange={(e) =>
+                        onUpdateComponent(selectedComponent.id, {
+                          props: { ...selectedComponent.props, standaloneSource: e.target.checked },
+                        })
+                      }
+                    />
+                    تزويد هواء تلقائي (بدون ضاغط متصل)
+                  </label>
+                )}
+              </div>
+            )}
+
+            {(selectedComponent.type === 'frl_unit' ||
+              selectedComponent.type === 'pressure_switch' ||
+              selectedComponent.type === 'pressure_relief_valve') && (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                    {selectedComponent.type === 'pressure_relief_valve'
+                      ? 'ضغط التنفيس (bar):'
+                      : selectedComponent.type === 'pressure_switch'
+                      ? 'ضغط الفصل (bar):'
+                      : 'ضغط التنظيم (bar):'}
+                  </label>
+                  <SmartNumberInput
+                    min={1}
+                    max={selectedComponent.type === 'pressure_relief_valve' ? 350 : 16}
+                    step={selectedComponent.type === 'pressure_relief_valve' ? 5 : 0.5}
+                    fallback={selectedComponent.type === 'pressure_relief_valve' ? 140 : 6}
+                    value={
+                      selectedComponent.props.setPressureBar ??
+                      (selectedComponent.type === 'pressure_relief_valve'
+                        ? 140
+                        : selectedComponent.type === 'pressure_switch'
+                        ? 7.5
+                        : 6)
+                    }
+                    onChange={(val) =>
+                      onUpdateComponent(selectedComponent.id, {
+                        props: { ...selectedComponent.props, setPressureBar: val },
+                      })
+                    }
+                    className="w-28 h-6"
+                    inputClassName="text-[11px] px-1"
+                  />
+                </div>
+                {selectedComponent.type === 'pressure_switch' && (
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {(
+                      [
+                        { id: 'nc_high', label: 'يفصل عند الضغط (NC)' },
+                        { id: 'no_high', label: 'يوصل عند الضغط (NO)' },
+                      ] as const
+                    ).map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        disabled={simState.running}
+                        onClick={() =>
+                          onUpdateComponent(selectedComponent.id, {
+                            props: { ...selectedComponent.props, switchMode: m.id },
+                          })
+                        }
+                        className={`py-1 px-1.5 text-[10px] rounded border ${
+                          (selectedComponent.props.switchMode ?? 'nc_high') === m.id
+                            ? 'border-sky-600 bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 font-semibold'
+                            : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        {m.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {selectedComponent.type === 'flow_control_valve' && (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                    فتحة الخانق (%):
+                  </label>
+                  <SmartNumberInput
+                    min={10}
+                    max={100}
+                    step={5}
+                    fallback={60}
+                    value={selectedComponent.props.flowPct ?? 60}
+                    onChange={(val) =>
+                      onUpdateComponent(selectedComponent.id, {
+                        props: { ...selectedComponent.props, flowPct: val },
+                      })
+                    }
+                    className="w-28 h-6"
+                    inputClassName="text-[11px] px-1"
+                  />
+                </div>
+                <input
+                  type="range"
+                  min={10}
+                  max={100}
+                  step={5}
+                  value={selectedComponent.props.flowPct ?? 60}
+                  onChange={(e) =>
+                    onUpdateComponent(selectedComponent.id, {
+                      props: { ...selectedComponent.props, flowPct: Number(e.target.value) },
+                    })
+                  }
+                  className="w-full accent-cyan-600"
+                />
+              </div>
+            )}
+
+            {(selectedComponent.type === 'cylinder_single' ||
+              selectedComponent.type === 'cylinder_double') && (
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-[10px] text-slate-500 mb-1">قطر المكبس (mm)</label>
+                  <SmartNumberInput
+                    min={16}
+                    max={300}
+                    step={5}
+                    fallback={50}
+                    disabled={simState.running}
+                    value={selectedComponent.props.boreMm ?? 50}
+                    onChange={(val) =>
+                      onUpdateComponent(selectedComponent.id, {
+                        props: { ...selectedComponent.props, boreMm: val },
+                      })
+                    }
+                    className="w-full h-7"
+                    inputClassName="text-[11px] px-1"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] text-slate-500 mb-1">طول الشوط (mm)</label>
+                  <SmartNumberInput
+                    min={25}
+                    max={2000}
+                    step={25}
+                    fallback={200}
+                    disabled={simState.running}
+                    value={selectedComponent.props.strokeMm ?? 200}
+                    onChange={(val) =>
+                      onUpdateComponent(selectedComponent.id, {
+                        props: { ...selectedComponent.props, strokeMm: val },
+                      })
+                    }
+                    className="w-full h-7"
+                    inputClassName="text-[11px] px-1"
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* Cylinder-to-Limit/Proximity Sensor Linking */}
+            {(selectedComponent.type === 'limit_switch_no' ||
+              selectedComponent.type === 'limit_switch_nc' ||
+              selectedComponent.type === 'proximity_sensor') && (() => {
+                const cyls = components.filter(
+                  (c) => c.type === 'cylinder_single' || c.type === 'cylinder_double'
+                );
+                if (cyls.length === 0) return null;
+                return (
+                  <div className="p-2 rounded border border-cyan-200 dark:border-cyan-900/50 bg-cyan-50/50 dark:bg-cyan-950/20 space-y-1.5">
+                    <label className="block text-[11px] font-semibold text-cyan-800 dark:text-cyan-300">
+                      ربط تلقائي بأسطوانة (شوط نهاية)
+                    </label>
+                    <select
+                      disabled={simState.running}
+                      value={selectedComponent.props.linkedCylinderTag ?? ''}
+                      onChange={(e) =>
+                        onUpdateComponent(selectedComponent.id, {
+                          props: {
+                            ...selectedComponent.props,
+                            linkedCylinderTag: e.target.value || undefined,
+                          },
+                        })
+                      }
+                      className="w-full px-2 py-1 text-[11px] rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+                    >
+                      <option value="">-- بدون ربط (يدوي) --</option>
+                      {cyls.map((cy) => (
+                        <option key={cy.id} value={cy.tag}>
+                          {cy.tag} ({cy.label})
+                        </option>
+                      ))}
+                    </select>
+                    {selectedComponent.props.linkedCylinderTag && (
+                      <div className="grid grid-cols-2 gap-1">
+                        {(
+                          [
+                            { id: 'extended', label: 'عند نهاية التمدد (95%)' },
+                            { id: 'retracted', label: 'عند نهاية الرجوع (5%)' },
+                          ] as const
+                        ).map((tOpt) => (
+                          <button
+                            key={tOpt.id}
+                            type="button"
+                            disabled={simState.running}
+                            onClick={() =>
+                              onUpdateComponent(selectedComponent.id, {
+                                props: { ...selectedComponent.props, triggerAt: tOpt.id },
+                              })
+                            }
+                            className={`py-1 px-1 text-[10px] rounded border ${
+                              (selectedComponent.props.triggerAt ?? 'extended') === tOpt.id
+                                ? 'border-cyan-600 bg-cyan-100 dark:bg-cyan-900/50 text-cyan-800 dark:text-cyan-200 font-semibold'
+                                : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                            }`}
+                          >
+                            {tOpt.label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
             {!simState.running && (
               <div className="pt-2 flex gap-2">
