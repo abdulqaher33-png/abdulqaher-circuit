@@ -177,6 +177,7 @@ export interface CircuitWire {
   toComponentId: string;
   toTerminalId: string;
   wireType: WireType;
+  color?: string;
   waypoints?: WirePoint[];
 }
 

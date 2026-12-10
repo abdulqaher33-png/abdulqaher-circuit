@@ -44,6 +44,7 @@ import {
   SchematicCanvas,
   TracingBackground,
 } from './components/SchematicCanvas';
+import { FloatingControlDock } from './components/FloatingControlDock';
 import { ThreePanelView } from './components/ThreePanelView';
 import { BomModal, ExportModal, GuideModal, TemplatesModal } from './components/Modals';
 import { HvacCalculatorModal } from './components/HvacCalculatorModal';
@@ -62,7 +63,7 @@ import {
   WireType,
 } from './types/circuit';
 import { computeSchematicBounds, buildExportSvgString } from './utils/exportSchematic';
-import { snapToGrid } from './utils/geometry';
+import { findNonOverlappingPosition, snapToGrid } from './utils/geometry';
 
 const STORAGE_KEY = 'abdulqaher_saved_projects_v1';
 
@@ -103,6 +104,7 @@ export default function App() {
   const [componentStyle, setComponentStyle] = useState<ComponentVisualStyle>('realistic');
   const [tool, setTool] = useState<EditorTool>('select');
   const [activeWireType, setActiveWireType] = useState<WireType>('control');
+  const [activeWireColor, setActiveWireColor] = useState<string>('#dc2626');
   const [selectedComponentId, setSelectedComponentId] = useState<string | null>(null);
   const [selectedWireId, setSelectedWireId] = useState<string | null>(null);
   const [snapEnabled, setSnapEnabled] = useState<boolean>(true);
@@ -127,6 +129,9 @@ export default function App() {
   const [photoScanOpen, setPhotoScanOpen] = useState(false);
   const [tracingBg, setTracingBg] = useState<TracingBackground | null>(null);
   const [tracingVisible, setTracingVisible] = useState<boolean>(true);
+  const [saveConfirmOpen, setSaveConfirmOpen] = useState<boolean>(false);
+  const [saveAsOpen, setSaveAsOpen] = useState<boolean>(false);
+  const [saveAsName, setSaveAsName] = useState<string>('');
 
   // Saved Projects
   const [savedProjects, setSavedProjects] = useState<CircuitProject[]>(() => {
@@ -395,17 +400,23 @@ export default function App() {
   };
 
   // Editing operations
-  const addComponentAt = (type: ComponentType, x: number, y: number) => {
+  const addComponentAt = (type: ComponentType, x: number, y: number, findFree = true) => {
     if (simState.running) return;
     const def = COMPONENT_CATALOG[type];
     pushHistory(components, wires);
+
+    // Auto-spacing: calculate non-overlapping CAD position so components never stack
+    const targetPos = findFree
+      ? findNonOverlappingPosition(type, x, y, components, { snapEnabled, margin: 40 })
+      : { x: snapToGrid(x, snapEnabled), y: snapToGrid(y, snapEnabled) };
+
     const newComp: CircuitComponent = {
       id: `c_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       type,
       tag: getNextTag(components, def.defaultTagPrefix),
       label: def.nameAr.split(' (')[0],
-      x: snapToGrid(x, snapEnabled),
-      y: snapToGrid(y, snapEnabled),
+      x: targetPos.x,
+      y: targetPos.y,
       rotation: 0,
       props: { ...def.defaultProps },
     };
@@ -431,24 +442,17 @@ export default function App() {
   const handleAddFromLibrary = (type: ComponentType) => {
     if (simState.running) return;
     const { vw, vh } = getCanvasViewportSize();
-    // Place near center of current viewport avoiding direct overlap
-    const baseCx = snapToGrid((vw / 2 - pan.x) / zoom, snapEnabled);
-    const baseCy = snapToGrid((vh / 2 - pan.y) / zoom, snapEnabled);
-    let cx = baseCx;
-    let cy = baseCy;
-    for (let step = 0; step < 12; step++) {
-      const candidateX = baseCx + (step % 4) * 40;
-      const candidateY = baseCy + Math.floor(step / 4) * 40;
-      const collides = components.some(
-        (c) => Math.abs(c.x - candidateX) < 30 && Math.abs(c.y - candidateY) < 30
-      );
-      if (!collides) {
-        cx = candidateX;
-        cy = candidateY;
-        break;
-      }
-    }
-    addComponentAt(type, cx, cy);
+    // Center of current viewport in world coordinates
+    const baseCx = (vw / 2 - pan.x) / zoom;
+    const baseCy = (vh / 2 - pan.y) / zoom;
+
+    // Automatically find a neat, spacious non-overlapping position
+    const freePos = findNonOverlappingPosition(type, baseCx, baseCy, components, {
+      snapEnabled,
+      margin: 40,
+    });
+
+    addComponentAt(type, freePos.x, freePos.y, false);
     if (typeof window !== 'undefined' && window.innerWidth < 768) {
       setLibraryOpen(false);
     }
@@ -516,18 +520,28 @@ export default function App() {
       if (!orig) return;
       const def = COMPONENT_CATALOG[orig.type];
       pushHistory(components, wires);
+
+      // Find spacious non-overlapping position offset from original
+      const targetX = orig.x + (def.width || 100) + 40;
+      const targetY = orig.y;
+      const freePos = findNonOverlappingPosition(orig.type, targetX, targetY, components, {
+        rotation: orig.rotation,
+        snapEnabled,
+        margin: 40,
+      });
+
       const copy: CircuitComponent = {
         ...structuredClone(orig),
         id: `c_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         tag: getNextTag(components, def.defaultTagPrefix),
-        x: orig.x + 40,
-        y: orig.y + 40,
+        x: freePos.x,
+        y: freePos.y,
       };
       setComponents((prev) => [...prev, copy]);
       setSelectedComponentId(copy.id);
       setSelectedWireId(null);
     },
-    [components, wires, simState.running, pushHistory]
+    [components, wires, simState.running, snapEnabled, pushHistory]
   );
 
   const handleAddWire = (
@@ -605,6 +619,7 @@ export default function App() {
       toComponentId,
       toTerminalId,
       wireType: chosenType,
+      color: activeWireColor,
       waypoints: waypoints.length > 0 ? waypoints : undefined,
     };
     setWires((prev) => [...prev, newWire]);
@@ -636,7 +651,14 @@ export default function App() {
       const target = e.target as HTMLElement;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')) return;
 
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+      if (e.code === 'Space' && !e.repeat) {
+        e.preventDefault();
+        if (simState.running) {
+          stopSimulation();
+        } else {
+          startSimulation();
+        }
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         handleUndo();
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
@@ -712,6 +734,14 @@ export default function App() {
       y: Math.round((vh - b.height * z) / 2 - b.minY * z),
     });
   }, [getCanvasViewportSize]);
+
+  const handleNewDiagramClick = () => {
+    if (components.length > 0 || wires.length > 0) {
+      setSaveConfirmOpen(true);
+    } else {
+      loadCircuit('مخطط كهربائي جديد', authorName, [], []);
+    }
+  };
 
   // Load Template / Blank / Saved Project
   const loadCircuit = (name: string, author: string, comps: CircuitComponent[], ws: CircuitWire[]) => {
@@ -801,6 +831,27 @@ export default function App() {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
     } catch {
       // ignore quota errors
+    }
+  };
+
+  const handleSaveAsProjectLocal = (customName: string) => {
+    const trimmed = customName.trim();
+    if (!trimmed) return;
+    setProjectName(trimmed);
+    const proj: CircuitProject = {
+      id: `proj_${Date.now()}`,
+      name: trimmed,
+      author: authorName.trim() || 'عبدالقاهر',
+      updatedAt: new Date().toISOString(),
+      components: structuredClone(components),
+      wires: structuredClone(wires),
+    };
+    const next = [proj, ...savedProjects.filter((p) => p.name !== proj.name)].slice(0, 15);
+    setSavedProjects(next);
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // ignore
     }
   };
 
@@ -915,25 +966,44 @@ export default function App() {
           >
             دليل الرموز
           </button>
-          <button
-            type="button"
-            onClick={() => loadCircuit('مخطط كهربائي جديد', authorName, [], [])}
-            className="hover:text-slate-900 dark:hover:text-white hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            مخطط جديد
-          </button>
         </nav>
 
         <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
-          <PWAInstallButton />
+          <button
+            type="button"
+            onClick={handleNewDiagramClick}
+            title="إنشاء مخطط جديد فارغ"
+            className="flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-700/80 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 transition-colors whitespace-nowrap shrink-0 font-semibold cursor-pointer shadow-xs text-xs"
+          >
+            <span className="text-sm font-bold leading-none">+</span>
+            <span className="hidden sm:inline">مخطط جديد</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleSaveProjectLocal}
+            title="حفظ المخطط الحالي"
+            className="flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors whitespace-nowrap shrink-0 font-semibold cursor-pointer text-xs"
+          >
+            حفظ
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setSaveAsName(projectName || 'مخطط جديد');
+              setSaveAsOpen(true);
+            }}
+            title="حفظ المخطط باسم جديد"
+            className="flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-lg bg-sky-50 dark:bg-sky-950/40 border border-sky-300 dark:border-sky-700/80 text-sky-700 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-900/50 transition-colors whitespace-nowrap shrink-0 font-semibold cursor-pointer text-xs"
+          >
+            حفظ باسم
+          </button>
           <button
             type="button"
             onClick={() => setExportOpen(true)}
-            className="flex items-center gap-1.5 px-2.5 sm:px-4 py-1.5 sm:py-2 text-[11px] sm:text-xs font-semibold text-white bg-sky-600 hover:bg-sky-700 rounded-md transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 text-[11px] sm:text-xs font-semibold text-white bg-sky-600 hover:bg-sky-700 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-xs"
           >
             <Download className="w-3.5 h-3.5" />
-            <span className="hidden xs:inline sm:inline">تصدير المخطط</span>
-            <span className="xs:hidden sm:hidden">تصدير</span>
+            <span className="hidden xs:inline">تصدير</span>
           </button>
         </div>
       </header>
@@ -1012,8 +1082,8 @@ export default function App() {
             <button
               type="button"
               onClick={() => {
-                loadCircuit('مخطط كهربائي جديد', authorName, [], []);
                 setMobileNavOpen(false);
+                handleNewDiagramClick();
               }}
               className="min-h-[42px] px-3 py-2 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-xs font-medium text-slate-800 dark:text-slate-100 text-right hover:border-sky-500 transition-colors cursor-pointer"
             >
@@ -1351,16 +1421,49 @@ export default function App() {
       {/* Main CAD Workspace (2D 3-Pane Editor OR Unobstructed 3D Cabinet Viewport) */}
       <main className="no-print flex-1 flex overflow-hidden relative">
         {viewMode === '3d' ? (
-          <ThreePanelView
-            components={components}
-            wires={wires}
-            simState={simState}
-            selectedComponentId={selectedComponentId}
-            darkMode={darkMode}
-            onSelectComponent={(id) => setSelectedComponentId(id)}
-            onInteractivePress={handleInteractivePress}
-            onInteractiveToggle={handleInteractiveToggle}
-          />
+          <div className="relative flex-1 h-full overflow-hidden">
+            <ThreePanelView
+              components={components}
+              wires={wires}
+              simState={simState}
+              selectedComponentId={selectedComponentId}
+              darkMode={darkMode}
+              onSelectComponent={(id) => setSelectedComponentId(id)}
+              onInteractivePress={handleInteractivePress}
+              onInteractiveToggle={handleInteractiveToggle}
+            />
+            {/* Fixed On-Screen Primary Floating Action Dock */}
+            <FloatingControlDock
+              simRunning={simState.running}
+              onStartSim={startSimulation}
+              onStopSim={stopSimulation}
+              onUndo={handleUndo}
+              onRedo={handleRedo}
+              onDelete={handleDeleteSelected}
+              canUndo={!simState.running && history.length > 0}
+              canRedo={!simState.running && redoStack.length > 0}
+              canDelete={!simState.running && Boolean(selectedComponentId || selectedWireId)}
+              undoCount={history.length}
+              redoCount={redoStack.length}
+              selectedTag={selectedComponent?.tag}
+              selectedLabel={selectedComponent?.label}
+              isWireSelected={Boolean(selectedWireId)}
+              tool={tool}
+              onToolChange={(t) => setTool(t)}
+              activeWireType={activeWireType}
+              activeWireColor={activeWireColor}
+              onSelectWireColor={(color, wType) => {
+                setActiveWireColor(color);
+                setActiveWireType(wType);
+                if (selectedWireId) {
+                  pushHistory(components, wires);
+                  setWires((prev) =>
+                    prev.map((w) => (w.id === selectedWireId ? { ...w, color, wireType: wType } : w))
+                  );
+                }
+              }}
+            />
+          </div>
         ) : (
           <>
             {/* Mobile/Tablet Backdrop when a drawer is open (< lg) */}
@@ -1432,6 +1535,7 @@ export default function App() {
                 tool={tool}
                 componentStyle={componentStyle}
                 activeWireType={activeWireType}
+                activeWireColor={activeWireColor}
                 selectedComponentId={selectedComponentId}
                 selectedWireId={selectedWireId}
                 snapEnabled={snapEnabled}
@@ -1522,6 +1626,38 @@ export default function App() {
                   </button>
                 </div>
               )}
+
+              {/* Fixed On-Screen Primary Floating Action Dock (Always Visible & Pinned) */}
+              <FloatingControlDock
+                simRunning={simState.running}
+                onStartSim={startSimulation}
+                onStopSim={stopSimulation}
+                onUndo={handleUndo}
+                onRedo={handleRedo}
+                onDelete={handleDeleteSelected}
+                canUndo={!simState.running && history.length > 0}
+                canRedo={!simState.running && redoStack.length > 0}
+                canDelete={!simState.running && Boolean(selectedComponentId || selectedWireId)}
+                undoCount={history.length}
+                redoCount={redoStack.length}
+                selectedTag={selectedComponent?.tag}
+                selectedLabel={selectedComponent?.label}
+                isWireSelected={Boolean(selectedWireId)}
+                tool={tool}
+                onToolChange={(t) => setTool(t)}
+                activeWireType={activeWireType}
+                activeWireColor={activeWireColor}
+                onSelectWireColor={(color, wType) => {
+                  setActiveWireColor(color);
+                  setActiveWireType(wType);
+                  if (selectedWireId) {
+                    pushHistory(components, wires);
+                    setWires((prev) =>
+                      prev.map((w) => (w.id === selectedWireId ? { ...w, color, wireType: wType } : w))
+                    );
+                  }
+                }}
+              />
             </div>
 
             {/* Properties Panel (Left sidebar in RTL; overlay drawer on < lg, inline on lg+) */}
@@ -1681,6 +1817,126 @@ export default function App() {
           </div>
         )}
       </section>
+      {/* Save Confirmation Modal when creating a New Diagram with existing items */}
+      {saveConfirmOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4"
+          onClick={() => setSaveConfirmOpen(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl p-6 flex flex-col gap-4 text-right animate-in fade-in zoom-in-95 duration-150"
+            dir="rtl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-600 flex items-center justify-center font-bold text-lg shrink-0">
+                💾
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                  هل تريد حفظ المخطط السابق؟
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  لديك مخطط حالي يحتوي على {components.length} قطعة و {wires.length} سلكاً. هل ترغب في حفظه في المشاريع المحفوظة قبل البدء بمخطط جديد؟
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-200 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={() => {
+                  setSaveConfirmOpen(false);
+                  loadCircuit('مخطط كهربائي جديد', authorName, [], []);
+                }}
+                className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+              >
+                لا (بدون حفظ)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  handleSaveProjectLocal();
+                  setSaveConfirmOpen(false);
+                  loadCircuit('مخطط كهربائي جديد', authorName, [], []);
+                }}
+                className="px-5 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-md shadow-emerald-600/30 transition-all cursor-pointer"
+              >
+                نعم (حفظ المخطط السابق أولاً)
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Save As Modal */}
+      {saveAsOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4"
+          onClick={() => setSaveAsOpen(false)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl p-6 flex flex-col gap-4 text-right animate-in fade-in zoom-in-95 duration-150"
+            dir="rtl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-full bg-sky-100 dark:bg-sky-950/60 text-sky-600 flex items-center justify-center font-bold text-lg shrink-0">
+                📝
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                  حفظ المخطط باسم جديد
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  أدخل اسم المخطط الهندسي الجديد لحفظه في الذاكرة المحلية والرجوع إليه لاحقاً.
+                </p>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                اسم المخطط:
+              </label>
+              <input
+                type="text"
+                value={saveAsName}
+                onChange={(e) => setSaveAsName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && saveAsName.trim()) {
+                    handleSaveAsProjectLocal(saveAsName);
+                    setSaveAsOpen(false);
+                  }
+                  if (e.key === 'Escape') setSaveAsOpen(false);
+                }}
+                autoFocus
+                className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-sky-500"
+                placeholder="مثال: دائرة تحكم مضخة الحريق الأساسية"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-200 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={() => setSaveAsOpen(false)}
+                className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+              >
+                إلغاء
+              </button>
+              <button
+                type="button"
+                disabled={!saveAsName.trim()}
+                onClick={() => {
+                  handleSaveAsProjectLocal(saveAsName);
+                  setSaveAsOpen(false);
+                }}
+                className="px-5 py-2 rounded-xl text-xs font-bold bg-sky-600 hover:bg-sky-700 disabled:opacity-40 text-white shadow-md shadow-sky-600/30 transition-all cursor-pointer"
+              >
+                حفظ بالاسم الجديد
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

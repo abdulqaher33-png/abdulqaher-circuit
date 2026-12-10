@@ -43,6 +43,7 @@ interface SchematicCanvasProps {
   tool: EditorTool;
   componentStyle: ComponentVisualStyle;
   activeWireType: WireType;
+  activeWireColor?: string;
   selectedComponentId: string | null;
   selectedWireId: string | null;
   snapEnabled: boolean;
@@ -71,12 +72,12 @@ interface SchematicCanvasProps {
 }
 
 const WIRE_COLORS: Record<WireType, string> = {
-  L1: '#b45309',
+  L1: '#9a3412',
   L2: '#0284c7',
   L3: '#7c3aed',
   N: '#2563eb',
   PE: '#16a34a',
-  control: '#475569',
+  control: '#dc2626',
   pneumatic: '#06b6d4',
   hydraulic: '#ea580c',
 };
@@ -129,6 +130,8 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
   tracingBg,
   tool,
   componentStyle,
+  activeWireType,
+  activeWireColor,
   selectedComponentId,
   selectedWireId,
   snapEnabled,
@@ -747,7 +750,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
               ? livePot && livePot !== 'energized'
                 ? POTENTIAL_COLORS[livePot]
                 : '#64748b'
-              : WIRE_COLORS[w.wireType] ?? '#475569';
+              : ((w.color || WIRE_COLORS[w.wireType]) ?? '#dc2626');
 
             return (
               <g
@@ -802,8 +805,8 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
             <path
               d={wiringPreviewPath}
               fill="none"
-              stroke={snappedTargetTerminal ? '#10b981' : '#0284c7'}
-              strokeWidth={snappedTargetTerminal ? 2.6 : 2}
+              stroke={snappedTargetTerminal ? '#10b981' : (activeWireColor || WIRE_COLORS[activeWireType] || '#0284c7')}
+              strokeWidth={snappedTargetTerminal ? 2.8 : 2.2}
               strokeDasharray={snappedTargetTerminal ? undefined : '5 4'}
               strokeLinecap="round"
               strokeLinejoin="round"
@@ -1241,7 +1244,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       })()}
 
       {/* Bottom-left CAD Coordinate, Selected Component Name & Interaction Hint Bar */}
-      <div className="no-print pointer-events-none absolute bottom-2.5 sm:bottom-3 left-2.5 sm:left-3 max-w-[calc(100%-20px)] flex items-center gap-2 sm:gap-3 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-md bg-white/95 dark:bg-slate-900/95 border border-slate-200 dark:border-slate-800 text-[10.5px] sm:text-[11px] text-slate-600 dark:text-slate-300 shadow-sm">
+      <div className="no-print pointer-events-none absolute bottom-2.5 sm:bottom-3 left-2.5 sm:left-3 max-w-[160px] xs:max-w-[220px] sm:max-w-xs md:max-w-sm overflow-hidden flex items-center gap-2 sm:gap-3 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-md bg-white/95 dark:bg-slate-900/95 border border-slate-200 dark:border-slate-800 text-[10.5px] sm:text-[11px] text-slate-600 dark:text-slate-300 shadow-sm">
         <span className="font-mono tabular-nums whitespace-nowrap" dir="ltr">
           X:{snapToGrid(cursorWorld.x, snapEnabled)} Y:{snapToGrid(cursorWorld.y, snapEnabled)} · {Math.round(zoom * 100)}%
         </span>

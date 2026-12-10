@@ -30,12 +30,12 @@ interface ThreePanelViewProps {
 }
 
 const WIRE_HEX: Record<WireType, number> = {
-  L1: 0xb45309,
+  L1: 0x9a3412,
   L2: 0x0284c7,
   L3: 0x7c3aed,
   N: 0x2563eb,
   PE: 0x16a34a,
-  control: 0x475569,
+  control: 0xdc2626,
   pneumatic: 0x06b6d4,
   hydraulic: 0xea580c,
 };
