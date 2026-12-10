@@ -1,0 +1,1127 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Edit3, X, Check } from 'lucide-react';
+import { COMPONENT_CATALOG, getTerminalWorldPos, rotateOffset } from '../data/componentCatalog';
+import {
+  CircuitComponent,
+  CircuitWire,
+  ComponentType,
+  Potential,
+  SimulationState,
+  WirePoint,
+  WireType,
+} from '../types/circuit';
+import { buildOrthogonalPoints, getWirePoints, pointsToSvgPath, snapToGrid } from '../utils/geometry';
+import { RealisticComponent2D } from './RealisticComponent2D';
+import { SchematicSymbol } from './SchematicSymbol';
+
+export type EditorTool = 'select' | 'wire' | 'pan';
+export type ComponentVisualStyle = 'realistic' | 'iec';
+
+interface WiringDraft {
+  fromComponentId: string;
+  fromTerminalId: string;
+  waypoints: WirePoint[];
+  startedByDrag?: boolean;
+  dragMoved?: boolean;
+}
+
+interface SchematicCanvasProps {
+  components: CircuitComponent[];
+  wires: CircuitWire[];
+  simState: SimulationState;
+  tool: EditorTool;
+  componentStyle: ComponentVisualStyle;
+  activeWireType: WireType;
+  selectedComponentId: string | null;
+  selectedWireId: string | null;
+  snapEnabled: boolean;
+  zoom: number;
+  pan: WirePoint;
+  onZoomChange: (z: number) => void;
+  onPanChange: (p: WirePoint) => void;
+  onSelectComponent: (id: string | null) => void;
+  onSelectWire: (id: string | null) => void;
+  onMoveComponent: (id: string, x: number, y: number) => void;
+  onCommitComponentMove: () => void;
+  onRotateComponent: (id: string) => void;
+  onDuplicateComponent: (id: string) => void;
+  onDeleteSelected: () => void;
+  onDropNewComponent: (type: ComponentType, x: number, y: number) => void;
+  onAddWire: (
+    fromCompId: string,
+    fromTermId: string,
+    toCompId: string,
+    toTermId: string,
+    waypoints: WirePoint[]
+  ) => void;
+  onInteractivePress: (compId: string, pressed: boolean) => void;
+  onInteractiveToggle: (compId: string) => void;
+  onUpdateComponent?: (id: string, patch: Partial<CircuitComponent>) => void;
+}
+
+const WIRE_COLORS: Record<WireType, string> = {
+  L1: '#b45309',
+  L2: '#0284c7',
+  L3: '#7c3aed',
+  N: '#2563eb',
+  PE: '#16a34a',
+  control: '#475569',
+};
+
+const POTENTIAL_COLORS: Record<Potential, string> = {
+  L1: '#d97706',
+  L2: '#0284c7',
+  L3: '#7c3aed',
+  N: '#2563eb',
+  PE: '#16a34a',
+  P24: '#dc2626',
+  N24: '#2563eb',
+  P12: '#ea580c',
+  N12: '#0284c7',
+};
+
+const INTERACTIVE_TYPES = new Set<ComponentType>([
+  'pushbutton_no',
+  'pushbutton_nc',
+  'estop_nc',
+  'mcb_3p',
+  'mcb_1p',
+  'fuse',
+  'selector_switch',
+  'limit_switch_no',
+  'limit_switch_nc',
+  'proximity_sensor',
+  'float_switch',
+  'thermostat',
+  'overload_power',
+  'hp_lp_switch',
+  'defrost_timer',
+  'bimetal_thermostat',
+]);
+
+export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
+  components,
+  wires,
+  simState,
+  tool,
+  componentStyle,
+  selectedComponentId,
+  selectedWireId,
+  snapEnabled,
+  zoom,
+  pan,
+  onZoomChange,
+  onPanChange,
+  onSelectComponent,
+  onSelectWire,
+  onMoveComponent,
+  onCommitComponentMove,
+  onRotateComponent,
+  onDuplicateComponent,
+  onDeleteSelected,
+  onDropNewComponent,
+  onAddWire,
+  onInteractivePress,
+  onInteractiveToggle,
+  onUpdateComponent,
+}) => {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const svgRef = useRef<SVGSVGElement>(null);
+  const [wiring, setWiring] = useState<WiringDraft | null>(null);
+  const [cursorWorld, setCursorWorld] = useState<WirePoint>({ x: 0, y: 0 });
+  const [hoveredTerminal, setHoveredTerminal] = useState<{ compId: string; termId: string } | null>(
+    null
+  );
+  const [hoveredComponentId, setHoveredComponentId] = useState<string | null>(null);
+  const [draggingCompId, setDraggingCompId] = useState<string | null>(null);
+  const [spacePanHeld, setSpacePanHeld] = useState(false);
+  const [editingComp, setEditingComp] = useState<{ id: string; tag: string; label: string } | null>(null);
+
+  // Synchronized refs for smooth 60fps pinch-to-zoom & two-finger pan
+  const zoomRef = useRef(zoom);
+  zoomRef.current = zoom;
+  const panRef = useRef(pan);
+  panRef.current = pan;
+  const onZoomChangeRef = useRef(onZoomChange);
+  const onPanChangeRef = useRef(onPanChange);
+  onPanChangeRef.current = onPanChange;
+
+  // Two-finger pinch-to-zoom & pan gesture handler for touch screens
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+
+    let initialDist = 0;
+    let initialZoom = 1;
+    let initialPan = { x: 0, y: 0 };
+    let initialMid = { x: 0, y: 0 };
+    let isPinching = false;
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length === 2) {
+        e.preventDefault();
+        isPinching = true;
+        const t1 = e.touches[0];
+        const t2 = e.touches[1];
+        initialDist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+        initialZoom = zoomRef.current;
+        initialPan = { ...panRef.current };
+        initialMid = {
+          x: (t1.clientX + t2.clientX) / 2,
+          y: (t1.clientY + t2.clientY) / 2,
+        };
+      }
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (!isPinching || e.touches.length !== 2 || initialDist <= 0) return;
+      e.preventDefault();
+      const t1 = e.touches[0];
+      const t2 = e.touches[1];
+      const curDist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+      const scale = curDist / initialDist;
+      const nextZoom = Math.min(2.5, Math.max(0.35, Number((initialZoom * scale).toFixed(2))));
+
+      const rect = el.getBoundingClientRect();
+      const worldX = (initialMid.x - rect.left - initialPan.x) / initialZoom;
+      const worldY = (initialMid.y - rect.top - initialPan.y) / initialZoom;
+
+      const curMidX = (t1.clientX + t2.clientX) / 2;
+      const curMidY = (t1.clientY + t2.clientY) / 2;
+
+      const nextPanX = curMidX - rect.left - worldX * nextZoom;
+      const nextPanY = curMidY - rect.top - worldY * nextZoom;
+
+      onZoomChangeRef.current(nextZoom);
+      onPanChangeRef.current({ x: nextPanX, y: nextPanY });
+    };
+
+    const onTouchEnd = (e: TouchEvent) => {
+      if (e.touches.length < 2) {
+        isPinching = false;
+        initialDist = 0;
+      }
+    };
+
+    el.addEventListener('touchstart', onTouchStart, { passive: false });
+    el.addEventListener('touchmove', onTouchMove, { passive: false });
+    el.addEventListener('touchend', onTouchEnd);
+    el.addEventListener('touchcancel', onTouchEnd);
+
+    return () => {
+      el.removeEventListener('touchstart', onTouchStart);
+      el.removeEventListener('touchmove', onTouchMove);
+      el.removeEventListener('touchend', onTouchEnd);
+      el.removeEventListener('touchcancel', onTouchEnd);
+    };
+  }, []);
+
+  const dragRef = useRef<{
+    mode: 'none' | 'pan' | 'component' | 'wire_drag';
+    compId?: string;
+    startClientX: number;
+    startClientY: number;
+    origX: number;
+    origY: number;
+    moved: boolean;
+  }>({
+    mode: 'none',
+    startClientX: 0,
+    startClientY: 0,
+    origX: 0,
+    origY: 0,
+    moved: false,
+  });
+
+  const componentsMap = useMemo(() => {
+    const m = new Map<string, CircuitComponent>();
+    for (const c of components) m.set(c.id, c);
+    return m;
+  }, [components]);
+
+  const handleSaveEdit = () => {
+    if (!editingComp || !onUpdateComponent) return;
+    const cleanTag = editingComp.tag.trim() || 'DEV';
+    const cleanLabel = editingComp.label.trim();
+    onUpdateComponent(editingComp.id, {
+      tag: cleanTag,
+      label: cleanLabel,
+    });
+    setEditingComp(null);
+  };
+
+  const suggestedTags = useMemo(() => {
+    if (!editingComp) return [];
+    const comp = componentsMap.get(editingComp.id);
+    if (!comp) return [];
+    const def = COMPONENT_CATALOG[comp.type];
+    const prefix = def.defaultTagPrefix || 'DEV';
+    return [`${prefix}1`, `${prefix}2`, `${prefix}3`, `${prefix}4`, `${prefix}5`];
+  }, [editingComp, componentsMap]);
+
+  // All terminal world positions for fast magnetic snap lookup while wiring
+  const allTerminals = useMemo(() => {
+    const list: Array<{ compId: string; termId: string; label: string; x: number; y: number }> = [];
+    for (const c of components) {
+      const def = COMPONENT_CATALOG[c.type];
+      for (const t of def.terminals) {
+        const r = rotateOffset(t.dx, t.dy, c.rotation);
+        list.push({
+          compId: c.id,
+          termId: t.id,
+          label: t.label,
+          x: c.x + r.dx,
+          y: c.y + r.dy,
+        });
+      }
+    }
+    return list;
+  }, [components]);
+
+  // Magnetic snap target during active wiring
+  const snappedTargetTerminal = useMemo(() => {
+    if (!wiring || simState.running) return null;
+    let best: (typeof allTerminals)[number] | null = null;
+    let bestDist = 22; // generous magnetic snap radius in world px
+    for (const term of allTerminals) {
+      if (term.compId === wiring.fromComponentId && term.termId === wiring.fromTerminalId) {
+        continue;
+      }
+      const d = Math.hypot(term.x - cursorWorld.x, term.y - cursorWorld.y);
+      if (d <= bestDist) {
+        bestDist = d;
+        best = term;
+      }
+    }
+    return best;
+  }, [wiring, allTerminals, cursorWorld, simState.running]);
+
+  // Alignment guide lines when dragging a component
+  const alignmentGuides = useMemo(() => {
+    if (!draggingCompId) return { xs: [] as number[], ys: [] as number[] };
+    const activeComp = componentsMap.get(draggingCompId);
+    if (!activeComp) return { xs: [] as number[], ys: [] as number[] };
+    const xs = new Set<number>();
+    const ys = new Set<number>();
+    for (const c of components) {
+      if (c.id === draggingCompId) continue;
+      if (c.x === activeComp.x) xs.add(c.x);
+      if (c.y === activeComp.y) ys.add(c.y);
+    }
+    return { xs: Array.from(xs), ys: Array.from(ys) };
+  }, [draggingCompId, components, componentsMap]);
+
+  // Escape key cancels active wiring, Space key enables temporary pan
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')) {
+        return;
+      }
+      if (e.key === 'Escape') {
+        setWiring(null);
+      } else if (e.code === 'Space' && !e.repeat) {
+        setSpacePanHeld(true);
+      }
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === 'Space') setSpacePanHeld(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+    };
+  }, []);
+
+  const clientToWorld = useCallback(
+    (clientX: number, clientY: number): WirePoint => {
+      const rect = containerRef.current?.getBoundingClientRect();
+      if (!rect) return { x: 0, y: 0 };
+      return {
+        x: (clientX - rect.left - pan.x) / zoom,
+        y: (clientY - rect.top - pan.y) / zoom,
+      };
+    },
+    [pan, zoom]
+  );
+
+  const handleWheel = (e: React.WheelEvent) => {
+    e.preventDefault();
+    const rect = containerRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const factor = e.deltaY < 0 ? 1.1 : 0.9;
+    const nextZoom = Math.min(2.2, Math.max(0.35, Number((zoom * factor).toFixed(2))));
+    const mouseX = e.clientX - rect.left;
+    const mouseY = e.clientY - rect.top;
+    const worldX = (mouseX - pan.x) / zoom;
+    const worldY = (mouseY - pan.y) / zoom;
+    onZoomChange(nextZoom);
+    onPanChange({
+      x: mouseX - worldX * nextZoom,
+      y: mouseY - worldY * nextZoom,
+    });
+  };
+
+  const tryCaptureSvg = (pointerId: number) => {
+    try {
+      svgRef.current?.setPointerCapture(pointerId);
+    } catch {
+      // ignore if capture unavailable
+    }
+  };
+
+  const tryReleaseSvg = (pointerId: number) => {
+    try {
+      if (svgRef.current?.hasPointerCapture(pointerId)) {
+        svgRef.current.releasePointerCapture(pointerId);
+      }
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleCanvasPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (e.button === 2) {
+      setWiring(null);
+      return;
+    }
+
+    const w = clientToWorld(e.clientX, e.clientY);
+    const snapped = { x: snapToGrid(w.x, snapEnabled), y: snapToGrid(w.y, snapEnabled) };
+
+    if (wiring && !simState.running && e.button === 0 && !spacePanHeld) {
+      // If clicking inside magnetic radius of another terminal, finish wire cleanly!
+      if (snappedTargetTerminal) {
+        onAddWire(
+          wiring.fromComponentId,
+          wiring.fromTerminalId,
+          snappedTargetTerminal.compId,
+          snappedTargetTerminal.termId,
+          wiring.waypoints
+        );
+        setWiring(null);
+        return;
+      }
+      // Otherwise add an elbow waypoint
+      setWiring((prev) =>
+        prev ? { ...prev, waypoints: [...prev.waypoints, snapped] } : null
+      );
+      return;
+    }
+
+    if (e.button === 1 || tool === 'pan' || spacePanHeld || e.button === 0) {
+      if (e.button === 0 && !spacePanHeld && tool !== 'pan') {
+        onSelectComponent(null);
+        onSelectWire(null);
+      }
+      tryCaptureSvg(e.pointerId);
+      dragRef.current = {
+        mode: 'pan',
+        startClientX: e.clientX,
+        startClientY: e.clientY,
+        origX: pan.x,
+        origY: pan.y,
+        moved: false,
+      };
+    }
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
+    const w = clientToWorld(e.clientX, e.clientY);
+    const snapped = { x: snapToGrid(w.x, snapEnabled), y: snapToGrid(w.y, snapEnabled) };
+    setCursorWorld(wiring ? w : snapped);
+
+    const d = dragRef.current;
+    if (d.mode === 'pan') {
+      const dx = e.clientX - d.startClientX;
+      const dy = e.clientY - d.startClientY;
+      onPanChange({ x: d.origX + dx, y: d.origY + dy });
+    } else if (d.mode === 'component' && d.compId && !simState.running) {
+      const dx = (e.clientX - d.startClientX) / zoom;
+      const dy = (e.clientY - d.startClientY) / zoom;
+      if (Math.abs(dx) > 2 || Math.abs(dy) > 2) d.moved = true;
+      const nx = snapToGrid(d.origX + dx, snapEnabled);
+      const ny = snapToGrid(d.origY + dy, snapEnabled);
+      onMoveComponent(d.compId, nx, ny);
+    } else if (d.mode === 'wire_drag' && wiring) {
+      const dist = Math.hypot(e.clientX - d.startClientX, e.clientY - d.startClientY);
+      if (dist > 8 && !wiring.dragMoved) {
+        setWiring((prev) => (prev ? { ...prev, dragMoved: true } : null));
+      }
+    }
+  };
+
+  const handlePointerUp = (e: React.PointerEvent<SVGSVGElement>) => {
+    tryReleaseSvg(e.pointerId);
+    if (dragRef.current.mode === 'component') {
+      if (dragRef.current.moved) {
+        onCommitComponentMove();
+      }
+      setDraggingCompId(null);
+    } else if (dragRef.current.mode === 'wire_drag' && wiring) {
+      if (wiring.dragMoved && snappedTargetTerminal) {
+        onAddWire(
+          wiring.fromComponentId,
+          wiring.fromTerminalId,
+          snappedTargetTerminal.compId,
+          snappedTargetTerminal.termId,
+          wiring.waypoints
+        );
+        setWiring(null);
+      }
+    }
+    dragRef.current.mode = 'none';
+  };
+
+  const handleTerminalPointerDown = (
+    e: React.PointerEvent,
+    compId: string,
+    termId: string
+  ) => {
+    e.stopPropagation();
+    if (simState.running || e.button !== 0 || spacePanHeld) return;
+
+    if (!wiring) {
+      // Begin either drag-to-wire OR click-to-wire
+      tryCaptureSvg(e.pointerId);
+      dragRef.current = {
+        mode: 'wire_drag',
+        startClientX: e.clientX,
+        startClientY: e.clientY,
+        origX: 0,
+        origY: 0,
+        moved: false,
+      };
+      setWiring({
+        fromComponentId: compId,
+        fromTerminalId: termId,
+        waypoints: [],
+        startedByDrag: true,
+        dragMoved: false,
+      });
+    } else {
+      if (wiring.fromComponentId === compId && wiring.fromTerminalId === termId) {
+        setWiring(null);
+        return;
+      }
+      onAddWire(
+        wiring.fromComponentId,
+        wiring.fromTerminalId,
+        compId,
+        termId,
+        wiring.waypoints
+      );
+      setWiring(null);
+    }
+  };
+
+  const handleComponentPointerDown = (e: React.PointerEvent, comp: CircuitComponent) => {
+    if (spacePanHeld || tool === 'pan') return;
+    e.stopPropagation();
+    if (e.button !== 0) return;
+
+    if (simState.running) {
+      onSelectComponent(comp.id);
+      if (comp.type === 'pushbutton_no' || comp.type === 'pushbutton_nc') {
+        onInteractivePress(comp.id, true);
+      } else if (INTERACTIVE_TYPES.has(comp.type)) {
+        onInteractiveToggle(comp.id);
+      }
+      return;
+    }
+
+    // If user is in the middle of wiring and clicks a snapped terminal halo overlapping component box
+    if (wiring && snappedTargetTerminal) {
+      onAddWire(
+        wiring.fromComponentId,
+        wiring.fromTerminalId,
+        snappedTargetTerminal.compId,
+        snappedTargetTerminal.termId,
+        wiring.waypoints
+      );
+      setWiring(null);
+      return;
+    }
+
+    if (tool === 'wire') return;
+
+    onSelectComponent(comp.id);
+    setDraggingCompId(comp.id);
+    tryCaptureSvg(e.pointerId);
+    dragRef.current = {
+      mode: 'component',
+      compId: comp.id,
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      origX: comp.x,
+      origY: comp.y,
+      moved: false,
+    };
+  };
+
+  const handleComponentPointerUp = (e: React.PointerEvent, comp: CircuitComponent) => {
+    if (simState.running && (comp.type === 'pushbutton_no' || comp.type === 'pushbutton_nc')) {
+      e.stopPropagation();
+      onInteractivePress(comp.id, false);
+    }
+  };
+
+  const handleDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    if (simState.running) return;
+    const type = e.dataTransfer.getData('application/abdulqaher-component') as ComponentType;
+    if (!type || !COMPONENT_CATALOG[type]) return;
+    const w = clientToWorld(e.clientX, e.clientY);
+    onDropNewComponent(type, snapToGrid(w.x, snapEnabled), snapToGrid(w.y, snapEnabled));
+  };
+
+  // Draft wire preview path (snaps magnetically to nearby target terminal)
+  const wiringPreviewPath = useMemo(() => {
+    if (!wiring) return '';
+    const startComp = componentsMap.get(wiring.fromComponentId);
+    if (!startComp) return '';
+    const startPos = getTerminalWorldPos(startComp, wiring.fromTerminalId);
+    if (!startPos) return '';
+    const endPos = snappedTargetTerminal
+      ? { x: snappedTargetTerminal.x, y: snappedTargetTerminal.y }
+      : { x: snapToGrid(cursorWorld.x, snapEnabled), y: snapToGrid(cursorWorld.y, snapEnabled) };
+    const pts = buildOrthogonalPoints(startPos, endPos, wiring.waypoints);
+    return pointsToSvgPath(pts);
+  }, [wiring, componentsMap, snappedTargetTerminal, cursorWorld, snapEnabled]);
+
+  const selectedComp = selectedComponentId ? componentsMap.get(selectedComponentId) ?? null : null;
+
+  return (
+    <div
+      ref={containerRef}
+      onDragOver={(e) => {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'copy';
+      }}
+      onDrop={handleDrop}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        if (wiring) setWiring(null);
+      }}
+      className="relative flex-1 h-full overflow-hidden bg-slate-50 dark:bg-slate-950 select-none touch-none"
+    >
+      <svg
+        ref={svgRef}
+        className={`w-full h-full ${
+          tool === 'pan' || spacePanHeld
+            ? 'cursor-grab active:cursor-grabbing'
+            : tool === 'wire' || wiring
+            ? 'cursor-crosshair'
+            : 'cursor-default'
+        }`}
+        onWheel={handleWheel}
+        onPointerDown={handleCanvasPointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+      >
+        <defs>
+          <pattern
+            id="minorGrid"
+            width={20 * zoom}
+            height={20 * zoom}
+            patternUnits="userSpaceOnUse"
+            x={pan.x % (20 * zoom)}
+            y={pan.y % (20 * zoom)}
+          >
+            <path
+              d={`M ${20 * zoom} 0 L 0 0 0 ${20 * zoom}`}
+              fill="none"
+              className="stroke-slate-200/75 dark:stroke-slate-800/75"
+              strokeWidth={0.75}
+            />
+          </pattern>
+          <pattern
+            id="majorGrid"
+            width={100 * zoom}
+            height={100 * zoom}
+            patternUnits="userSpaceOnUse"
+            x={pan.x % (100 * zoom)}
+            y={pan.y % (100 * zoom)}
+          >
+            <rect width={100 * zoom} height={100 * zoom} fill="url(#minorGrid)" />
+            <path
+              d={`M ${100 * zoom} 0 L 0 0 0 ${100 * zoom}`}
+              fill="none"
+              className="stroke-slate-300/75 dark:stroke-slate-800"
+              strokeWidth={1}
+            />
+          </pattern>
+        </defs>
+
+        {/* Infinite Engineering Grid */}
+        <rect width="100%" height="100%" fill="url(#majorGrid)" />
+
+        <g transform={`translate(${pan.x}, ${pan.y}) scale(${zoom})`}>
+          {/* Smart Drag Alignment Guides */}
+          {alignmentGuides.xs.map((gx) => (
+            <line
+              key={`gx_${gx}`}
+              x1={gx}
+              y1={-2000}
+              x2={gx}
+              y2={4000}
+              stroke="#0ea5e9"
+              strokeWidth={1}
+              strokeDasharray="4 4"
+              strokeOpacity={0.7}
+              pointerEvents="none"
+            />
+          ))}
+          {alignmentGuides.ys.map((gy) => (
+            <line
+              key={`gy_${gy}`}
+              x1={-2000}
+              y1={gy}
+              x2={4000}
+              y2={gy}
+              stroke="#0ea5e9"
+              strokeWidth={1}
+              strokeDasharray="4 4"
+              strokeOpacity={0.7}
+              pointerEvents="none"
+            />
+          ))}
+
+          {/* Wires Layer */}
+          {wires.map((w) => {
+            const pts = getWirePoints(w, componentsMap);
+            if (pts.length < 2) return null;
+            const pathD = pointsToSvgPath(pts);
+            const isSelected = selectedWireId === w.id;
+            const livePot = simState.running ? simState.energizedWires[w.id] : undefined;
+            const isLiveHot =
+              livePot === 'L1' || livePot === 'L2' || livePot === 'L3' || livePot === 'P24';
+
+            const baseStroke = simState.running
+              ? livePot && livePot !== 'energized'
+                ? POTENTIAL_COLORS[livePot]
+                : '#64748b'
+              : WIRE_COLORS[w.wireType] ?? '#475569';
+
+            return (
+              <g
+                key={w.id}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (!simState.running) onSelectWire(w.id);
+                }}
+                className={simState.running ? '' : 'cursor-pointer'}
+              >
+                {/* Invisible wider hit target */}
+                <path d={pathD} fill="none" stroke="transparent" strokeWidth={14} />
+                {isSelected && (
+                  <path
+                    d={pathD}
+                    fill="none"
+                    stroke="#0284c7"
+                    strokeWidth={6}
+                    strokeOpacity={0.3}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                )}
+                <path
+                  d={pathD}
+                  fill="none"
+                  stroke={baseStroke}
+                  strokeWidth={isSelected ? 2.8 : isLiveHot ? 2.4 : 1.9}
+                  strokeOpacity={simState.running && !livePot ? 0.38 : 1}
+                  strokeDasharray={w.wireType === 'PE' ? '5 4' : undefined}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                {simState.running && isLiveHot && (
+                  <path
+                    d={pathD}
+                    fill="none"
+                    stroke="#ffffff"
+                    strokeOpacity={0.7}
+                    strokeWidth={1.6}
+                    className="animate-wire-flow"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                )}
+              </g>
+            );
+          })}
+
+          {/* Draft Wire Preview */}
+          {wiring && wiringPreviewPath && (
+            <path
+              d={wiringPreviewPath}
+              fill="none"
+              stroke={snappedTargetTerminal ? '#10b981' : '#0284c7'}
+              strokeWidth={snappedTargetTerminal ? 2.6 : 2}
+              strokeDasharray={snappedTargetTerminal ? undefined : '5 4'}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              pointerEvents="none"
+            />
+          )}
+
+          {/* Components Layer */}
+          {components.map((comp) => {
+            const def = COMPONENT_CATALOG[comp.type];
+            const isSelected = selectedComponentId === comp.id;
+            const isHovered = hoveredComponentId === comp.id;
+            const isInteractive = simState.running && INTERACTIVE_TYPES.has(comp.type);
+            const boxW = comp.rotation === 90 || comp.rotation === 270 ? def.height : def.width;
+            const boxH = comp.rotation === 90 || comp.rotation === 270 ? def.width : def.height;
+            const showRichTerminals = !simState.running && (tool === 'wire' || Boolean(wiring) || isSelected || isHovered);
+
+            return (
+              <g
+                key={comp.id}
+                transform={`translate(${comp.x}, ${comp.y})`}
+                onPointerDown={(e) => handleComponentPointerDown(e, comp)}
+                onPointerUp={(e) => handleComponentPointerUp(e, comp)}
+                onDoubleClick={(e) => {
+                  e.stopPropagation();
+                  if (!simState.running) {
+                    setEditingComp({ id: comp.id, tag: comp.tag, label: comp.label });
+                  }
+                }}
+                onPointerEnter={() => setHoveredComponentId(comp.id)}
+                onPointerLeave={(e) => {
+                  setHoveredComponentId((prev) => (prev === comp.id ? null : prev));
+                  handleComponentPointerUp(e, comp);
+                }}
+                className={`text-slate-900 dark:text-slate-100 ${
+                  isInteractive
+                    ? 'cursor-pointer'
+                    : simState.running
+                    ? 'cursor-default'
+                    : tool === 'wire'
+                    ? 'cursor-crosshair'
+                    : draggingCompId === comp.id
+                    ? 'cursor-grabbing'
+                    : 'cursor-grab'
+                }`}
+              >
+                {/* Hit area & selection outline */}
+                <rect
+                  x={-boxW / 2 - 4}
+                  y={-boxH / 2 - 4}
+                  width={boxW + 8}
+                  height={boxH + 8}
+                  rx={6}
+                  fill={
+                    isSelected
+                      ? 'rgba(2, 132, 199, 0.08)'
+                      : isHovered && !simState.running
+                      ? 'rgba(56, 189, 248, 0.04)'
+                      : isInteractive
+                      ? 'rgba(148, 163, 184, 0.04)'
+                      : 'transparent'
+                  }
+                  stroke={isSelected ? '#0284c7' : isHovered && !simState.running ? 'rgba(14,165,233,0.35)' : 'transparent'}
+                  strokeWidth={1.5}
+                  strokeDasharray={isSelected ? '4 3' : undefined}
+                />
+
+                {componentStyle === 'realistic' ? (
+                  <RealisticComponent2D
+                    component={comp}
+                    runtime={simState.components[comp.id]}
+                    interactive={simState.interactive}
+                    simRunning={simState.running}
+                  />
+                ) : (
+                  <SchematicSymbol
+                    component={comp}
+                    runtime={simState.components[comp.id]}
+                    interactive={simState.interactive}
+                    simRunning={simState.running}
+                  />
+                )}
+
+                {/* Interactive Terminal Hit Targets (Design Mode) */}
+                {!simState.running &&
+                  def.terminals.map((t) => {
+                    const r = rotateOffset(t.dx, t.dy, comp.rotation);
+                    const isHoveredTerm =
+                      hoveredTerminal?.compId === comp.id && hoveredTerminal?.termId === t.id;
+                    const isSnapTarget =
+                      snappedTargetTerminal?.compId === comp.id &&
+                      snappedTargetTerminal?.termId === t.id;
+                    const isStart =
+                      wiring?.fromComponentId === comp.id && wiring?.fromTerminalId === t.id;
+                    return (
+                      <g
+                        key={t.id}
+                        onPointerDown={(e) => handleTerminalPointerDown(e, comp.id, t.id)}
+                        onMouseEnter={() => setHoveredTerminal({ compId: comp.id, termId: t.id })}
+                        onMouseLeave={() => setHoveredTerminal(null)}
+                        className="cursor-crosshair"
+                      >
+                        <circle cx={r.dx} cy={r.dy} r={12} fill="transparent" />
+                        {(isSnapTarget || isStart) && (
+                          <circle
+                            cx={r.dx}
+                            cy={r.dy}
+                            r={9}
+                            fill={isSnapTarget ? 'rgba(16,185,129,0.22)' : 'rgba(2,132,199,0.2)'}
+                            stroke={isSnapTarget ? '#10b981' : '#0284c7'}
+                            strokeWidth={1.2}
+                          />
+                        )}
+                        <circle
+                          cx={r.dx}
+                          cy={r.dy}
+                          r={isSnapTarget || isHoveredTerm || isStart ? 5.5 : showRichTerminals ? 4 : 2.8}
+                          fill={
+                            isSnapTarget
+                              ? '#10b981'
+                              : isStart
+                              ? '#0284c7'
+                              : isHoveredTerm
+                              ? '#38bdf8'
+                              : showRichTerminals
+                              ? '#ffffff'
+                              : 'transparent'
+                          }
+                          stroke={
+                            isSnapTarget
+                              ? '#047857'
+                              : isHoveredTerm || isStart
+                              ? '#0284c7'
+                              : showRichTerminals
+                              ? '#0284c7'
+                              : 'rgba(100,116,139,0.55)'
+                          }
+                          strokeWidth={1.5}
+                        />
+                        {(isHoveredTerm || isSnapTarget) && (
+                          <g pointerEvents="none">
+                            <rect
+                              x={r.dx - 18}
+                              y={r.dy - 26}
+                              width={36}
+                              height={16}
+                              rx={3}
+                              fill={isSnapTarget ? '#065f46' : '#0f172a'}
+                            />
+                            <text
+                              x={r.dx}
+                              y={r.dy - 15}
+                              textAnchor="middle"
+                              fontSize={9}
+                              fontFamily="IBM Plex Mono, monospace"
+                              fontWeight={600}
+                              fill="#ffffff"
+                            >
+                              {t.label}
+                            </text>
+                          </g>
+                        )}
+                      </g>
+                    );
+                  })}
+              </g>
+            );
+          })}
+        </g>
+      </svg>
+
+      {/* Quick Floating Toolbar Above Selected Component (Design Mode) */}
+      {!simState.running && selectedComp && !draggingCompId && !wiring && (() => {
+        const def = COMPONENT_CATALOG[selectedComp.type];
+        const boxH = selectedComp.rotation === 90 || selectedComp.rotation === 270 ? def.width : def.height;
+        const sx = selectedComp.x * zoom + pan.x;
+        const sy = (selectedComp.y - boxH / 2) * zoom + pan.y - 38;
+        if (sy < 4 || sx < 20) return null;
+        return (
+          <div
+            style={{ left: sx, top: sy, transform: 'translateX(-50%)' }}
+            className="no-print absolute z-20 flex items-center gap-1 px-1.5 py-1 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-md text-[11px]"
+          >
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setEditingComp({
+                  id: selectedComp.id,
+                  tag: selectedComp.tag,
+                  label: selectedComp.label,
+                });
+              }}
+              title="تعديل الرمز الهندسي والاسم (نقر مزدوج أيضاً)"
+              className="flex items-center gap-1 px-2 py-0.5 rounded hover:bg-sky-50 dark:hover:bg-sky-950/50 text-sky-700 dark:text-sky-300 font-medium"
+            >
+              <Edit3 className="w-3 h-3" />
+              تعديل الرمز والاسم
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onRotateComponent(selectedComp.id);
+              }}
+              title="تدوير 90° (R)"
+              className="px-2 py-0.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 font-medium"
+            >
+              تدوير
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onDuplicateComponent(selectedComp.id);
+              }}
+              title="تكرار القطعة (Ctrl+D)"
+              className="px-2 py-0.5 rounded hover:bg-sky-50 dark:hover:bg-sky-950/50 text-sky-700 dark:text-sky-300 font-medium"
+            >
+              تكرار
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onDeleteSelected();
+              }}
+              title="حذف (Delete)"
+              className="px-2 py-0.5 rounded hover:bg-red-50 dark:hover:bg-red-950/50 text-red-600 dark:text-red-400 font-medium"
+            >
+              حذف
+            </button>
+          </div>
+        );
+      })()}
+
+      {/* Inline Tag and Label Editor Popover (Direct In-Schematic Editing) */}
+      {!simState.running && editingComp && (() => {
+        const comp = componentsMap.get(editingComp.id);
+        if (!comp) return null;
+        const sx = comp.x * zoom + pan.x;
+        const sy = comp.y * zoom + pan.y - 75;
+        return (
+          <div
+            style={{
+              left: Math.max(160, Math.min(window.innerWidth - 180, sx)),
+              top: Math.max(120, Math.min(window.innerHeight - 180, sy)),
+              transform: 'translate(-50%, -50%)',
+            }}
+            onClick={(e) => e.stopPropagation()}
+            onPointerDown={(e) => e.stopPropagation()}
+            className="no-print absolute z-50 w-72 rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 shadow-2xl p-3.5 space-y-3 text-xs animate-in fade-in zoom-in-95 duration-150"
+          >
+            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-2">
+              <div className="font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                <Edit3 className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+                تعديل رمز واسم القطعة في المخطط
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingComp(null)}
+                className="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                الرمز الهندسي (Tag):
+              </label>
+              <input
+                type="text"
+                dir="ltr"
+                autoFocus
+                value={editingComp.tag}
+                onChange={(e) =>
+                  setEditingComp((prev) => (prev ? { ...prev, tag: e.target.value } : null))
+                }
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') handleSaveEdit();
+                  if (e.key === 'Escape') setEditingComp(null);
+                }}
+                className="w-full px-2.5 py-1.5 text-xs font-mono font-bold rounded border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-sky-500/40 focus:border-sky-500"
+                placeholder="مثال: KM1, QF1, C1, G1"
+              />
+              <div className="flex flex-wrap gap-1 mt-1.5">
+                {suggestedTags.map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    onClick={() =>
+                      setEditingComp((prev) => (prev ? { ...prev, tag: t } : null))
+                    }
+                    className={`px-1.5 py-0.5 rounded text-[10px] font-mono border transition-colors cursor-pointer ${
+                      editingComp.tag === t
+                        ? 'bg-sky-600 text-white border-sky-600'
+                        : 'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-sky-50 dark:hover:bg-slate-700'
+                    }`}
+                  >
+                    {t}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                الاسم / التسمية التوضيحية:
+              </label>
+              <input
+                type="text"
+                value={editingComp.label}
+                onChange={(e) =>
+                  setEditingComp((prev) => (prev ? { ...prev, label: e.target.value } : null))
+                }
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') handleSaveEdit();
+                  if (e.key === 'Escape') setEditingComp(null);
+                }}
+                className="w-full px-2.5 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-sky-500/40 focus:border-sky-500"
+                placeholder="مثال: كنتاكتور الضاغط، قاطع رئيسي، مصدر 12V"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-1 border-t border-slate-200 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={() => setEditingComp(null)}
+                className="px-2.5 py-1 rounded text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                إلغاء
+              </button>
+              <button
+                type="button"
+                onClick={handleSaveEdit}
+                className="flex items-center gap-1 px-3 py-1 rounded bg-sky-600 hover:bg-sky-700 text-white font-medium shadow-xs cursor-pointer"
+              >
+                <Check className="w-3.5 h-3.5" />
+                حفظ التعديل
+              </button>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Bottom-left subtle CAD Coordinate & Interaction Hint Bar */}
+      <div className="no-print pointer-events-none absolute bottom-3 left-3 flex items-center gap-3 px-3 py-1.5 rounded-md bg-white/90 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 text-[11px] text-slate-600 dark:text-slate-300 shadow-sm">
+        <span className="font-mono tabular-nums" dir="ltr">
+          X:{snapToGrid(cursorWorld.x, snapEnabled)} Y:{snapToGrid(cursorWorld.y, snapEnabled)} · {Math.round(zoom * 100)}%
+        </span>
+        <span className="text-slate-300 dark:text-slate-700">|</span>
+        <span>
+          {wiring
+            ? snappedTargetTerminal
+              ? `جاهز للتوصيل بـ ${snappedTargetTerminal.label} — انقر أو أفلت لإتمام السلك`
+              : 'انقر أو اسحب للطرف المقابل · Esc أو زر الفأرة الأيمن للإلغاء'
+            : simState.running
+            ? 'انقر على الأزرار أو القواطع أو الحساسات للتفاعل المباشر'
+            : 'اسحب أي قطعة لتحريكها · اسحب أو انقر بين أي طرفين للتوصيل مباشرة · Space للتحريك'}
+        </span>
+      </div>
+    </div>
+  );
+};

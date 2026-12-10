@@ -1,0 +1,562 @@
+import React, { useRef, useState } from 'react';
+import {
+  X,
+  FileCode2,
+  Image as ImageIcon,
+  Printer,
+  FileJson,
+  Upload,
+  Check,
+  Download,
+} from 'lucide-react';
+import { COMPONENT_CATALOG } from '../data/componentCatalog';
+import { CIRCUIT_TEMPLATES } from '../data/templates';
+import { CircuitComponent, CircuitProject, CircuitTemplate, CircuitWire } from '../types/circuit';
+import { downloadPng, downloadProjectJson, downloadSvg } from '../utils/exportSchematic';
+
+interface TemplatesModalProps {
+  open: boolean;
+  onClose: () => void;
+  onSelectTemplate: (tpl: CircuitTemplate) => void;
+  onNewBlank: () => void;
+}
+
+export const TemplatesModal: React.FC<TemplatesModalProps> = ({
+  open,
+  onClose,
+  onSelectTemplate,
+  onNewBlank,
+}) => {
+  if (!open) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs flex items-center justify-center p-4"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-3xl rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xl overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-200 dark:border-slate-800">
+          <div>
+            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+              مكتبة الدوائر الجاهزة للتجربة والمحاكاة
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              اختر مخططاً صناعياً جاهزاً لتشغيل المحاكاة فوراً أو التعديل عليه، أو ابدأ لوحة فارغة.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="p-5 grid grid-cols-1 md:grid-cols-2 gap-3.5 max-h-[70vh] overflow-y-auto">
+          {CIRCUIT_TEMPLATES.map((tpl) => (
+            <button
+              key={tpl.id}
+              type="button"
+              onClick={() => {
+                onSelectTemplate(tpl);
+                onClose();
+              }}
+              className="text-right p-4 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 hover:border-sky-500 dark:hover:border-sky-500 hover:bg-sky-50/40 dark:hover:bg-sky-950/20 transition-colors flex flex-col justify-between gap-2"
+            >
+              <div>
+                <div className="text-[11px] text-sky-700 dark:text-sky-400 font-medium">
+                  {tpl.categoryAr} · {tpl.components.length} قطعة · {tpl.wires.length} سلك
+                </div>
+                <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 mt-1">
+                  {tpl.titleAr}
+                </div>
+                <div className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
+                  {tpl.descriptionAr}
+                </div>
+              </div>
+              <div className="text-xs font-medium text-sky-600 dark:text-sky-400 pt-1">
+                فتح الدائرة ←
+              </div>
+            </button>
+          ))}
+        </div>
+
+        <div className="px-5 py-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/50 flex items-center justify-between">
+          <button
+            type="button"
+            onClick={() => {
+              onNewBlank();
+              onClose();
+            }}
+            className="px-4 py-2 text-xs font-medium rounded-md border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800 transition-colors"
+          >
+            بدء مخطط فارغ جديد
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-2 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900"
+          >
+            إغلاق
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+interface ExportModalProps {
+  open: boolean;
+  onClose: () => void;
+  projectName: string;
+  authorName: string;
+  components: CircuitComponent[];
+  wires: CircuitWire[];
+  componentStyle?: 'realistic' | 'iec';
+  onImportProject: (proj: CircuitProject) => void;
+}
+
+export const ExportModal: React.FC<ExportModalProps> = ({
+  open,
+  onClose,
+  projectName,
+  authorName,
+  components,
+  wires,
+  componentStyle = 'realistic',
+  onImportProject,
+}) => {
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  if (!open) return null;
+
+  const handleSvg = () => {
+    downloadSvg(projectName, authorName, components, wires, componentStyle);
+    setStatusMsg('تم تنزيل المخطط بصيغة SVG بنجاح.');
+    setErrorMsg(null);
+  };
+
+  const handlePng = async () => {
+    try {
+      await downloadPng(projectName, authorName, components, wires, componentStyle);
+      setStatusMsg('تم تصدير صورة المخطط عالية الدقة PNG بنجاح.');
+      setErrorMsg(null);
+    } catch {
+      setErrorMsg('تعذر تصدير الصورة؛ يرجى المحاولة بصيغة SVG أو الطباعة.');
+    }
+  };
+
+  const handlePrint = () => {
+    onClose();
+    setTimeout(() => {
+      window.print();
+    }, 150);
+  };
+
+  const handleJsonExport = () => {
+    downloadProjectJson({
+      id: `proj_${Date.now()}`,
+      name: projectName,
+      author: authorName,
+      updatedAt: new Date().toISOString(),
+      components,
+      wires,
+    });
+    setStatusMsg('تم حفظ ملف المشروع JSON بنجاح.');
+    setErrorMsg(null);
+  };
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result)) as CircuitProject;
+        if (!Array.isArray(parsed.components) || !Array.isArray(parsed.wires)) {
+          throw new Error('Invalid project schema');
+        }
+        onImportProject(parsed);
+        setStatusMsg('تم استيراد المخطط بنجاح.');
+        setErrorMsg(null);
+        onClose();
+      } catch {
+        setErrorMsg('ملف المشروع غير صالح أو تالف.');
+      }
+    };
+    reader.readAsText(file);
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs flex items-center justify-center p-4"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-lg rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xl overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-200 dark:border-slate-800">
+          <div>
+            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+              تصدير واستيراد المخطط الكهربائي
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              {projectName} · {components.length} قطعة · {wires.length} سلك
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="p-5 space-y-3">
+          {statusMsg && (
+            <div className="flex items-center gap-2 p-2.5 rounded border border-emerald-200 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-xs text-emerald-700 dark:text-emerald-300">
+              <Check className="w-4 h-4 shrink-0" />
+              <span>{statusMsg}</span>
+            </div>
+          )}
+          {errorMsg && (
+            <div className="p-2.5 rounded border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/40 text-xs text-red-700 dark:text-red-300">
+              {errorMsg}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <button
+              type="button"
+              onClick={handleSvg}
+              className="flex items-start gap-3 p-3.5 rounded-lg border border-slate-200 dark:border-slate-800 hover:border-sky-500 hover:bg-sky-50/40 dark:hover:bg-sky-950/20 text-right transition-colors"
+            >
+              <FileCode2 className="w-5 h-5 text-sky-600 shrink-0 mt-0.5" />
+              <div>
+                <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                  تصدير مخطط SVG
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                  رسم متجهي هندسي مع جدول العنوان يقبل التكبير دون فقدان الجودة.
+                </div>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={handlePng}
+              className="flex items-start gap-3 p-3.5 rounded-lg border border-slate-200 dark:border-slate-800 hover:border-sky-500 hover:bg-sky-50/40 dark:hover:bg-sky-950/20 text-right transition-colors"
+            >
+              <ImageIcon className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
+              <div>
+                <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                  تصدير صورة PNG
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                  صورة عالية الدقة (2x) جاهزة للمشاركة والتقارير.
+                </div>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={handlePrint}
+              className="flex items-start gap-3 p-3.5 rounded-lg border border-slate-200 dark:border-slate-800 hover:border-sky-500 hover:bg-sky-50/40 dark:hover:bg-sky-950/20 text-right transition-colors"
+            >
+              <Printer className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+              <div>
+                <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                  طباعة / حفظ كملف PDF
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                  نسخة ورقية نظيفة تشمل المخطط وجدول القطع الكامل.
+                </div>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleJsonExport}
+              className="flex items-start gap-3 p-3.5 rounded-lg border border-slate-200 dark:border-slate-800 hover:border-sky-500 hover:bg-sky-50/40 dark:hover:bg-sky-950/20 text-right transition-colors"
+            >
+              <FileJson className="w-5 h-5 text-violet-600 shrink-0 mt-0.5" />
+              <div>
+                <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                  حفظ ملف مشروع JSON
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                  لفتح المخطط وتعديله لاحقاً على أي جهاز.
+                </div>
+              </div>
+            </button>
+          </div>
+
+          <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".json"
+              onChange={handleFileChange}
+              className="hidden"
+            />
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="flex items-center gap-2 px-3.5 py-2 text-xs font-medium rounded-md border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 transition-colors"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              استيراد ملف مشروع (.json)
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-slate-900"
+            >
+              إغلاق
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+interface BomModalProps {
+  open: boolean;
+  onClose: () => void;
+  projectName: string;
+  components: CircuitComponent[];
+}
+
+export const BomModal: React.FC<BomModalProps> = ({
+  open,
+  onClose,
+  projectName,
+  components,
+}) => {
+  if (!open) return null;
+
+  const getSpecText = (c: CircuitComponent) => {
+    const parts: string[] = [];
+    if (c.props.ratedPowerKw) parts.push(`${c.props.ratedPowerKw} kW`);
+    if (c.props.capacitanceUf) parts.push(`${c.props.capacitanceUf} µF`);
+    if (c.props.tripCurrent) parts.push(`فصل ${c.props.tripCurrent} A`);
+    if (c.props.delaySeconds) parts.push(`زمن ${c.props.delaySeconds} s`);
+    if (c.props.coolSeconds) parts.push(`تبريد ${c.props.coolSeconds}s / صقيع ${c.props.defrostSeconds ?? 5}s`);
+    if (c.props.presetCount) parts.push(`عد ${c.props.presetCount}`);
+    if (c.props.setpointTemp) parts.push(`حرارة ${c.props.setpointTemp}°C`);
+    if (c.props.coilVoltage) parts.push(c.props.coilVoltage);
+    return parts.join(' · ') || 'قياسي';
+  };
+
+  const downloadCsv = () => {
+    const header = 'الرمز,القطعة,النوع,التسمية,المواصفات\n';
+    const rows = components
+      .map((c) => {
+        const def = COMPONENT_CATALOG[c.type];
+        return `"${c.tag}","${def.nameAr}","${def.nameEn}","${c.label}","${getSpecText(c)}"`;
+      })
+      .join('\n');
+    const blob = new Blob(['\uFEFF' + header + rows], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${projectName || 'bom'}-bom.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs flex items-center justify-center p-4"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-3xl rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xl overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-200 dark:border-slate-800">
+          <div>
+            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+              جدول القطع والمكونات الكهربائية (BOM)
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              {projectName} · إجمالي العناصر: {components.length}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="max-h-[60vh] overflow-y-auto">
+          <table className="w-full text-right text-xs">
+            <thead className="bg-slate-50 dark:bg-slate-950/60 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400">
+              <tr>
+                <th className="py-2.5 px-4 font-semibold">#</th>
+                <th className="py-2.5 px-4 font-semibold">الرمز (Tag)</th>
+                <th className="py-2.5 px-4 font-semibold">القطعة الكهربائية</th>
+                <th className="py-2.5 px-4 font-semibold">الوصف</th>
+                <th className="py-2.5 px-4 font-semibold">المواصفات</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              {components.length === 0 ? (
+                <tr>
+                  <td colSpan={5} className="py-8 text-center text-slate-400">
+                    لا توجد قطع مضافة في المخطط بعد.
+                  </td>
+                </tr>
+              ) : (
+                components.map((c, idx) => {
+                  const def = COMPONENT_CATALOG[c.type];
+                  return (
+                    <tr key={c.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                      <td className="py-2.5 px-4 font-mono tabular-nums text-slate-400">{idx + 1}</td>
+                      <td className="py-2.5 px-4 font-mono font-semibold text-sky-700 dark:text-sky-400" dir="ltr">
+                        {c.tag || '-'}
+                      </td>
+                      <td className="py-2.5 px-4 font-medium text-slate-900 dark:text-slate-100">
+                        {def.nameAr}
+                      </td>
+                      <td className="py-2.5 px-4 text-slate-500 dark:text-slate-400">
+                        {c.label || '—'}
+                      </td>
+                      <td className="py-2.5 px-4 font-mono tabular-nums text-slate-600 dark:text-slate-300">
+                        {getSpecText(c)}
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        <div className="px-5 py-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/50 flex items-center justify-between">
+          <button
+            type="button"
+            onClick={downloadCsv}
+            disabled={components.length === 0}
+            className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-md bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 hover:bg-slate-800 disabled:opacity-40 transition-colors"
+          >
+            <Download className="w-3.5 h-3.5" />
+            تصدير جدول Excel (CSV)
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-2 text-xs font-medium text-slate-600 dark:text-slate-300"
+          >
+            إغلاق
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+interface GuideModalProps {
+  open: boolean;
+  onClose: () => void;
+}
+
+export const GuideModal: React.FC<GuideModalProps> = ({ open, onClose }) => {
+  if (!open) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs flex items-center justify-center p-4"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-2xl rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xl overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-200 dark:border-slate-800">
+          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+            دليل التصميم والربط الهندسي في دائرة عبدالقاهر
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="p-5 space-y-4 text-xs text-slate-600 dark:text-slate-300 max-h-[70vh] overflow-y-auto leading-relaxed">
+          <div className="space-y-1.5">
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              1. ربط الملفات بالنقاط التلامسية عبر الرمز الهندسي (Tag)
+            </h3>
+            <p>
+              لجعل ملف الكنتاكتور يتحكم في أقطاب القدرة والنقاط المساعدة، امنحها نفس الرمز (مثل <span className="font-mono font-semibold text-sky-600">KM1</span>). وبالمثل، التايمر <span className="font-mono font-semibold text-sky-600">KT1</span> يتحكم في نقاطه <span className="font-mono">67-68</span> و <span className="font-mono">55-56</span>، والأوفرلود <span className="font-mono font-semibold text-sky-600">FR1</span> يتحكم في <span className="font-mono">95-96</span> و <span className="font-mono">97-98</span>، والعداد <span className="font-mono font-semibold text-sky-600">KC1</span> يتحكم في نقاط NO/NC التي تحمل الرمز <span className="font-mono">KC1</span>.
+            </p>
+          </div>
+
+          <div className="space-y-1.5">
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              2. ترقيم أطراف التوصيل القياسي (IEC 60617)
+            </h3>
+            <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+              <li className="p-2 rounded border border-slate-200 dark:border-slate-800">
+                <span className="font-mono font-semibold">A1 / A2</span> : تغذية ملف الكنتاكتور / التايمر / الريلاي / العداد
+              </li>
+              <li className="p-2 rounded border border-slate-200 dark:border-slate-800">
+                <span className="font-mono font-semibold">13-14 / 21-22</span> : نقاط مساعدة مفتوحة (NO) ومغلقة (NC)
+              </li>
+              <li className="p-2 rounded border border-slate-200 dark:border-slate-800">
+                <span className="font-mono font-semibold">95-96 / 97-98</span> : نقاط حماية وإنذار الأوفرلود الحراري
+              </li>
+              <li className="p-2 rounded border border-slate-200 dark:border-slate-800">
+                <span className="font-mono font-semibold">67-68 / 55-56</span> : نقاط التايمر الزمنية (NO / NC)
+              </li>
+              <li className="p-2 rounded border border-slate-200 dark:border-slate-800">
+                <span className="font-mono font-semibold">CP / R</span> : مدخل نبضات العد وإعادة التصفير للعداد
+              </li>
+              <li className="p-2 rounded border border-slate-200 dark:border-slate-800">
+                <span className="font-mono font-semibold">U1-V1-W1</span> : أطراف المحرك الثلاثي (قلب طورين يعكس الدوران)
+              </li>
+            </ul>
+          </div>
+
+          <div className="space-y-1.5">
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              3. اختصارات لوحة المفاتيح والتحكم
+            </h3>
+            <div className="grid grid-cols-2 gap-2 pt-1 font-mono text-[11px]">
+              <div className="p-2 rounded bg-slate-50 dark:bg-slate-800">R : تدوير العنصر 90°</div>
+              <div className="p-2 rounded bg-slate-50 dark:bg-slate-800">Delete : حذف المحدد</div>
+              <div className="p-2 rounded bg-slate-50 dark:bg-slate-800">Ctrl + Z : تراجع</div>
+              <div className="p-2 rounded bg-slate-50 dark:bg-slate-800">Esc : إلغاء رسم السلك</div>
+            </div>
+          </div>
+        </div>
+
+        <div className="px-5 py-3 border-t border-slate-200 dark:border-slate-800 flex justify-end">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-2 text-xs font-semibold rounded-md bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900"
+          >
+            فهمت
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};

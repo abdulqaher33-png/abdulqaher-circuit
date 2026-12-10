@@ -1,0 +1,1334 @@
+import React from 'react';
+import { COMPONENT_CATALOG } from '../data/componentCatalog';
+import { CircuitComponent, ComponentSimRuntime, InteractiveStates } from '../types/circuit';
+
+interface SchematicSymbolProps {
+  component: CircuitComponent;
+  runtime?: ComponentSimRuntime;
+  interactive?: InteractiveStates;
+  simRunning?: boolean;
+  isExport?: boolean;
+}
+
+const LAMP_FILL: Record<string, { on: string; stroke: string }> = {
+  green: { on: '#10b981', stroke: '#059669' },
+  red: { on: '#ef4444', stroke: '#dc2626' },
+  amber: { on: '#f59e0b', stroke: '#d97706' },
+  blue: { on: '#0ea5e9', stroke: '#0284c7' },
+};
+
+export const SchematicSymbol: React.FC<SchematicSymbolProps> = ({
+  component,
+  runtime,
+  interactive,
+  simRunning = false,
+  isExport = false,
+}) => {
+  const def = COMPONENT_CATALOG[component.type];
+  const energized = simRunning && Boolean(runtime?.energized);
+  const active = simRunning && Boolean(runtime?.active);
+
+  const activeStroke = '#0284c7';
+  const liveAmber = '#d97706';
+  const dangerRed = '#dc2626';
+  const okEmerald = '#059669';
+
+  const ink = isExport ? '#0f172a' : 'currentColor';
+  const mutedInk = isExport ? '#64748b' : '#64748b';
+
+  const renderBody = () => {
+    switch (component.type) {
+      case 'supply_3ph': {
+        const cols = [
+          { id: 'L1', x: -80, c: '#b45309' },
+          { id: 'L2', x: -40, c: '#0284c7' },
+          { id: 'L3', x: 0, c: '#7c3aed' },
+          { id: 'N', x: 40, c: '#2563eb' },
+          { id: 'PE', x: 80, c: '#16a34a' },
+        ];
+        return (
+          <g>
+            <rect
+              x={-96}
+              y={-28}
+              width={192}
+              height={44}
+              rx={4}
+              fill={isExport ? '#f8fafc' : 'rgba(148,163,184,0.1)'}
+              stroke={ink}
+              strokeWidth={1.6}
+            />
+            <text
+              x={0}
+              y={-10}
+              textAnchor="middle"
+              fontSize={10}
+              fontWeight={600}
+              fill={ink}
+            >
+              3~ 380V / 50Hz
+            </text>
+            {cols.map((col) => (
+              <g key={col.id}>
+                <line x1={col.x} y1={16} x2={col.x} y2={40} stroke={col.c} strokeWidth={2} />
+                <circle cx={col.x} cy={14} r={3.5} fill={col.c} />
+                <text
+                  x={col.x}
+                  y={5}
+                  textAnchor="middle"
+                  fontSize={9}
+                  fontFamily="IBM Plex Mono, monospace"
+                  fontWeight={600}
+                  fill={col.c}
+                >
+                  {col.id}
+                </text>
+              </g>
+            ))}
+          </g>
+        );
+      }
+
+      case 'supply_1ph': {
+        const cols = [
+          { id: 'L', x: -40, c: '#dc2626' },
+          { id: 'N', x: 0, c: '#2563eb' },
+          { id: 'PE', x: 40, c: '#16a34a' },
+        ];
+        return (
+          <g>
+            <rect
+              x={-56}
+              y={-28}
+              width={112}
+              height={44}
+              rx={4}
+              fill={isExport ? '#f8fafc' : 'rgba(148,163,184,0.1)'}
+              stroke={ink}
+              strokeWidth={1.6}
+            />
+            <text x={0} y={-10} textAnchor="middle" fontSize={10} fontWeight={600} fill={ink}>
+              1~ 220V AC
+            </text>
+            {cols.map((col) => (
+              <g key={col.id}>
+                <line x1={col.x} y1={16} x2={col.x} y2={40} stroke={col.c} strokeWidth={2} />
+                <circle cx={col.x} cy={14} r={3.5} fill={col.c} />
+                <text
+                  x={col.x}
+                  y={5}
+                  textAnchor="middle"
+                  fontSize={9}
+                  fontFamily="IBM Plex Mono, monospace"
+                  fontWeight={600}
+                  fill={col.c}
+                >
+                  {col.id}
+                </text>
+              </g>
+            ))}
+          </g>
+        );
+      }
+
+      case 'supply_dc24': {
+        return (
+          <g>
+            <rect
+              x={-36}
+              y={-28}
+              width={72}
+              height={44}
+              rx={4}
+              fill={isExport ? '#f8fafc' : 'rgba(148,163,184,0.1)'}
+              stroke={ink}
+              strokeWidth={1.6}
+            />
+            <text x={0} y={-10} textAnchor="middle" fontSize={10} fontWeight={600} fill={ink}>
+              24V DC
+            </text>
+            <line x1={-20} y1={16} x2={-20} y2={40} stroke="#dc2626" strokeWidth={2} />
+            <text x={-20} y={6} textAnchor="middle" fontSize={8.5} fontFamily="IBM Plex Mono, monospace" fontWeight={600} fill="#dc2626">
+              +24
+            </text>
+            <line x1={20} y1={16} x2={20} y2={40} stroke="#2563eb" strokeWidth={2} />
+            <text x={20} y={6} textAnchor="middle" fontSize={8.5} fontFamily="IBM Plex Mono, monospace" fontWeight={600} fill="#2563eb">
+              0V
+            </text>
+          </g>
+        );
+      }
+
+      case 'supply_dc12': {
+        return (
+          <g>
+            <rect
+              x={-36}
+              y={-28}
+              width={72}
+              height={44}
+              rx={4}
+              fill={isExport ? '#f8fafc' : 'rgba(148,163,184,0.1)'}
+              stroke={ink}
+              strokeWidth={1.6}
+            />
+            <text x={0} y={-10} textAnchor="middle" fontSize={10} fontWeight={600} fill={ink}>
+              12V DC
+            </text>
+            <line x1={-20} y1={16} x2={-20} y2={40} stroke="#ea580c" strokeWidth={2} />
+            <text x={-20} y={6} textAnchor="middle" fontSize={8.5} fontFamily="IBM Plex Mono, monospace" fontWeight={600} fill="#ea580c">
+              +12
+            </text>
+            <line x1={20} y1={16} x2={20} y2={40} stroke="#0284c7" strokeWidth={2} />
+            <text x={20} y={6} textAnchor="middle" fontSize={8.5} fontFamily="IBM Plex Mono, monospace" fontWeight={600} fill="#0284c7">
+              0V
+            </text>
+          </g>
+        );
+      }
+
+      case 'mcb_3p': {
+        const autoTripped = simRunning && Boolean(interactive?.trippedAuto?.[component.id]);
+        const isClosed = simRunning
+          ? interactive?.switches[component.id] !== false && !autoTripped
+          : component.props.initialOn !== false;
+        const xs = [-40, 0, 40];
+        return (
+          <g>
+            <line x1={-46} y1={0} x2={40} y2={0} stroke={mutedInk} strokeWidth={1.2} strokeDasharray="3 3" />
+            {xs.map((x, idx) => (
+              <g key={idx}>
+                <line x1={x} y1={-40} x2={x} y2={-16} stroke={ink} strokeWidth={1.8} />
+                <line x1={x} y1={16} x2={x} y2={40} stroke={ink} strokeWidth={1.8} />
+                <line x1={x - 4} y1={-20} x2={x + 4} y2={-12} stroke={ink} strokeWidth={1.6} />
+                <line x1={x - 4} y1={-12} x2={x + 4} y2={-20} stroke={ink} strokeWidth={1.6} />
+                <circle cx={x} cy={16} r={2.2} fill={ink} />
+                <line
+                  x1={x}
+                  y1={16}
+                  x2={isClosed ? x : x - 13}
+                  y2={-15}
+                  stroke={isClosed ? okEmerald : dangerRed}
+                  strokeWidth={2.2}
+                />
+              </g>
+            ))}
+            {simRunning && (
+              <text x={0} y={-28} textAnchor="middle" fontSize={8} fontWeight={700} fill={isClosed ? okEmerald : dangerRed}>
+                {autoTripped ? 'TRIP!' : isClosed ? 'ON' : 'OFF'}
+              </text>
+            )}
+          </g>
+        );
+      }
+
+      case 'mcb_1p': {
+        const autoTripped = simRunning && Boolean(interactive?.trippedAuto?.[component.id]);
+        const isClosed = simRunning
+          ? interactive?.switches[component.id] !== false && !autoTripped
+          : component.props.initialOn !== false;
+        return (
+          <g>
+            <line x1={0} y1={-40} x2={0} y2={-16} stroke={ink} strokeWidth={1.8} />
+            <line x1={0} y1={16} x2={0} y2={40} stroke={ink} strokeWidth={1.8} />
+            <line x1={-4} y1={-20} x2={4} y2={-12} stroke={ink} strokeWidth={1.6} />
+            <line x1={-4} y1={-12} x2={4} y2={-20} stroke={ink} strokeWidth={1.6} />
+            <circle cx={0} cy={16} r={2.2} fill={ink} />
+            <line
+              x1={0}
+              y1={16}
+              x2={isClosed ? 0 : -14}
+              y2={-15}
+              stroke={isClosed ? okEmerald : dangerRed}
+              strokeWidth={2.2}
+            />
+          </g>
+        );
+      }
+
+      case 'fuse': {
+        const blown =
+          simRunning &&
+          (Boolean(interactive?.trippedManual[component.id]) ||
+            Boolean(interactive?.trippedAuto?.[component.id]));
+        return (
+          <g>
+            <line x1={0} y1={-40} x2={0} y2={40} stroke={blown ? dangerRed : ink} strokeWidth={1.6} strokeDasharray={blown ? '3 3' : undefined} />
+            <rect
+              x={-9}
+              y={-18}
+              width={18}
+              height={36}
+              fill={isExport ? '#ffffff' : 'rgba(255,255,255,0.06)'}
+              stroke={blown ? dangerRed : ink}
+              strokeWidth={1.8}
+            />
+            {!blown ? (
+              <line x1={0} y1={-18} x2={0} y2={18} stroke={ink} strokeWidth={1.8} />
+            ) : (
+              <text x={0} y={4} textAnchor="middle" fontSize={10} fontWeight={700} fill={dangerRed}>
+                ✕
+              </text>
+            )}
+          </g>
+        );
+      }
+
+      case 'overload_power': {
+        const tripped = simRunning && runtime?.fault === 'overload_tripped';
+        const xs = [-40, 0, 40];
+        return (
+          <g>
+            <line x1={-46} y1={0} x2={40} y2={0} stroke={mutedInk} strokeWidth={1.2} strokeDasharray="3 3" />
+            {xs.map((x, idx) => (
+              <g key={idx}>
+                <line x1={x} y1={-40} x2={x} y2={-14} stroke={ink} strokeWidth={1.8} />
+                <polyline
+                  points={`${x},-14 ${x - 7},-14 ${x - 7},0 ${x + 7},0 ${x + 7},14 ${x},14`}
+                  fill="none"
+                  stroke={tripped ? dangerRed : energized ? liveAmber : ink}
+                  strokeWidth={1.8}
+                />
+                <line x1={x} y1={14} x2={x} y2={40} stroke={ink} strokeWidth={1.8} />
+              </g>
+            ))}
+            {tripped && (
+              <rect x={-26} y={-10} width={52} height={18} rx={3} fill={dangerRed} />
+            )}
+            {tripped && (
+              <text x={0} y={2} textAnchor="middle" fontSize={9} fontWeight={700} fill="#ffffff">
+                TRIP!
+              </text>
+            )}
+          </g>
+        );
+      }
+
+      case 'overload_nc': {
+        const closed = simRunning ? Boolean(runtime?.active) : true;
+        return (
+          <g>
+            <line x1={0} y1={-40} x2={0} y2={-14} stroke={ink} strokeWidth={1.8} />
+            <line x1={0} y1={14} x2={0} y2={40} stroke={ink} strokeWidth={1.8} />
+            <line x1={0} y1={-14} x2={9} y2={-14} stroke={ink} strokeWidth={1.6} />
+            <circle cx={0} cy={14} r={2.2} fill={ink} />
+            <line
+              x1={0}
+              y1={14}
+              x2={closed ? 5 : -13}
+              y2={-15}
+              stroke={closed ? ink : dangerRed}
+              strokeWidth={2.1}
+            />
+            <polyline points="-18,-6 -12,-6 -12,4 -6,4" fill="none" stroke={closed ? mutedInk : dangerRed} strokeWidth={1.4} />
+          </g>
+        );
+      }
+
+      case 'overload_no': {
+        const closed = simRunning ? Boolean(runtime?.active) : false;
+        return (
+          <g>
+            <line x1={0} y1={-40} x2={0} y2={-14} stroke={ink} strokeWidth={1.8} />
+            <line x1={0} y1={14} x2={0} y2={40} stroke={ink} strokeWidth={1.8} />
+            <circle cx={0} cy={14} r={2.2} fill={ink} />
+            <line
+              x1={0}
+              y1={14}
+              x2={closed ? 0 : -13}
+              y2={-14}
+              stroke={closed ? liveAmber : ink}
+              strokeWidth={2.1}
+            />
+            <polyline points="-18,-6 -12,-6 -12,4 -6,4" fill="none" stroke={closed ? liveAmber : mutedInk} strokeWidth={1.4} />
+          </g>
+        );
+      }
+
+      case 'contactor_poles': {
+        const closed = active;
+        const xs = [-40, 0, 40];
+        return (
+          <g>
+            <line x1={-48} y1={0} x2={40} y2={0} stroke={mutedInk} strokeWidth={1.2} strokeDasharray="3 3" />
+            {xs.map((x, idx) => (
+              <g key={idx}>
+                <line x1={x} y1={-40} x2={x} y2={-14} stroke={ink} strokeWidth={1.8} />
+                <line x1={x} y1={14} x2={x} y2={40} stroke={ink} strokeWidth={1.8} />
+                <circle cx={x} cy={-14} r={2} fill={ink} />
+                <circle cx={x} cy={14} r={2} fill={ink} />
+                <line
+                  x1={x}
+                  y1={14}
+                  x2={closed ? x : x - 12}
+                  y2={-14}
+                  stroke={closed ? activeStroke : ink}
+                  strokeWidth={2.2}
+                />
+              </g>
+            ))}
+          </g>
+        );
+      }
+
+      case 'contactor_coil':
+      case 'relay_coil': {
+        return (
+          <g>
+            <line x1={0} y1={-40} x2={0} y2={-16} stroke={ink} strokeWidth={1.8} />
+            <line x1={0} y1={16} x2={0} y2={40} stroke={ink} strokeWidth={1.8} />
+            <rect
+              x={-20}
+              y={-16}
+              width={40}
+              height={32}
+              rx={2}
+              fill={energized ? 'rgba(2, 132, 199, 0.22)' : isExport ? '#ffffff' : 'transparent'}
+              stroke={energized ? activeStroke : ink}
+              strokeWidth={2}
+            />
+            {component.type === 'relay_coil' && (
+              <line x1={-20} y1={16} x2={20} y2={-16} stroke={energized ? activeStroke : ink} strokeWidth={1.2} opacity={0.6} />
+            )}
+            <text
+              x={0}
+              y={4}
+              textAnchor="middle"
+              fontSize={9}
+              fontFamily="IBM Plex Mono, monospace"
+              fontWeight={600}
+              fill={energized ? activeStroke : mutedInk}
+            >
+              {component.type === 'contactor_coil' ? 'COIL' : 'KA'}
+            </text>
+          </g>
+        );
+      }
+
+      case 'aux_no': {
+        const closed = simRunning ? Boolean(runtime?.active) : false;
+        return (
+          <g>
+            <line x1={0} y1={-40} x2={0} y2={-14} stroke={ink} strokeWidth={1.8} />
+            <line x1={0} y1={14} x2={0} y2={40} stroke={ink} strokeWidth={1.8} />
+            <circle cx={0} cy={14} r={2.2} fill={ink} />
+            <line
+              x1={0}
+              y1={14}
+              x2={closed ? 0 : -13}
+              y2={-14}
+              stroke={closed ? activeStroke : ink}
+              strokeWidth={2.2}
+            />
+          </g>
+        );
+      }
+
+      case 'aux_nc': {
+        const closed = simRunning ? Boolean(runtime?.active) : true;
+        return (
+          <g>
+            <line x1={0} y1={-40} x2={0} y2={-14} stroke={ink} strokeWidth={1.8} />
+            <line x1={0} y1={14} x2={0} y2={40} stroke={ink} strokeWidth={1.8} />
+            <line x1={0} y1={-14} x2={9} y2={-14} stroke={ink} strokeWidth={1.6} />
+            <circle cx={0} cy={14} r={2.2} fill={ink} />
+            <line
+              x1={0}
+              y1={14}
+              x2={closed ? 5 : -13}
+              y2={-14}
+              stroke={closed ? ink : liveAmber}
+              strokeWidth={2.2}
+            />
+          </g>
+        );
+      }
+
+      case 'timer_on':
+      case 'timer_off': {
+        const delay = component.props.delaySeconds ?? 4;
+        const elapsed = runtime?.elapsedSeconds ?? 0;
+        const pct = Math.min(1, elapsed / Math.max(0.1, delay));
+        const isOnType = component.type === 'timer_on';
+        return (
+          <g>
+            <line x1={0} y1={-40} x2={0} y2={-18} stroke={ink} strokeWidth={1.8} />
+            <line x1={0} y1={18} x2={0} y2={40} stroke={ink} strokeWidth={1.8} />
+            <rect
+              x={-22}
+              y={-18}
+              width={44}
+              height={36}
+              rx={2}
+              fill={active ? 'rgba(16,185,129,0.2)' : energized ? 'rgba(245,158,11,0.18)' : isExport ? '#ffffff' : 'transparent'}
+              stroke={active ? okEmerald : energized ? liveAmber : ink}
+              strokeWidth={2}
+            />
+            {/* IEC Timer X box */}
+            <rect
+              x={-22}
+              y={-18}
+              width={12}
+              height={36}
+              fill={isOnType ? (energized ? liveAmber : 'rgba(148,163,184,0.2)') : 'transparent'}
+              stroke={ink}
+              strokeWidth={1.4}
+            />
+            {isOnType ? (
+              <>
+                <line x1={-22} y1={-18} x2={-10} y2={18} stroke={ink} strokeWidth={1.2} />
+                <line x1={-10} y1={-18} x2={-22} y2={18} stroke={ink} strokeWidth={1.2} />
+              </>
+            ) : (
+              <rect x={-22} y={-18} width={12} height={36} fill={ink} opacity={0.75} />
+            )}
+            <text x={6} y={-2} textAnchor="middle" fontSize={9} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={ink}>
+              {isOnType ? 'TON' : 'TOF'}
+            </text>
+            <text x={6} y={10} textAnchor="middle" fontSize={8.5} fontFamily="IBM Plex Mono, monospace" fill={active ? okEmerald : mutedInk}>
+              {simRunning ? `${elapsed.toFixed(1)}s` : `${delay}s`}
+            </text>
+            {simRunning && (energized || (!isOnType && active)) && (
+              <rect x={-10} y={15} width={32 * pct} height={3} fill={active ? okEmerald : liveAmber} />
+            )}
+          </g>
+        );
+      }
+
+      case 'timer_no': {
+        const closed = simRunning ? Boolean(runtime?.active) : false;
+        return (
+          <g>
+            <line x1={0} y1={-40} x2={0} y2={-14} stroke={ink} strokeWidth={1.8} />
+            <line x1={0} y1={14} x2={0} y2={40} stroke={ink} strokeWidth={1.8} />
+            <circle cx={0} cy={14} r={2.2} fill={ink} />
+            <line x1={0} y1={14} x2={closed ? 0 : -13} y2={-14} stroke={closed ? okEmerald : ink} strokeWidth={2.2} />
+            {/* IEC Timer parachute arc */}
+            <path d="M -15 -4 A 8 8 0 0 1 -15 8" fill="none" stroke={ink} strokeWidth={1.4} />
+            <line x1={-11} y1={2} x2={closed ? -2 : -7} y2={2} stroke={mutedInk} strokeWidth={1.2} strokeDasharray="2 2" />
+          </g>
+        );
+      }
+
+      case 'timer_nc': {
+        const closed = simRunning ? Boolean(runtime?.active) : true;
+        return (
+          <g>
+            <line x1={0} y1={-40} x2={0} y2={-14} stroke={ink} strokeWidth={1.8} />
+            <line x1={0} y1={14} x2={0} y2={40} stroke={ink} strokeWidth={1.8} />
+            <line x1={0} y1={-14} x2={9} y2={-14} stroke={ink} strokeWidth={1.6} />
+            <circle cx={0} cy={14} r={2.2} fill={ink} />
+            <line x1={0} y1={14} x2={closed ? 5 : -13} y2={-14} stroke={closed ? ink : liveAmber} strokeWidth={2.2} />
+            <path d="M -15 -4 A 8 8 0 0 1 -15 8" fill="none" stroke={ink} strokeWidth={1.4} />
+            <line x1={-11} y1={2} x2={-4} y2={2} stroke={mutedInk} strokeWidth={1.2} strokeDasharray="2 2" />
+          </g>
+        );
+      }
+
+      case 'motor_3ph': {
+        const rpm = simRunning ? runtime?.rpm ?? 0 : 0;
+        const spinning = simRunning && rpm > 12;
+        const running = energized && runtime?.direction !== 'none';
+        const dirClass =
+          spinning && !isExport
+            ? runtime?.direction === 'ccw'
+              ? 'animate-motor-ccw'
+              : 'animate-motor-cw'
+            : '';
+        const fault = simRunning && runtime?.fault;
+        return (
+          <g>
+            <line x1={-40} y1={-40} x2={-18} y2={-16} stroke={ink} strokeWidth={1.8} />
+            <line x1={0} y1={-40} x2={0} y2={-24} stroke={ink} strokeWidth={1.8} />
+            <line x1={40} y1={-40} x2={18} y2={-16} stroke={ink} strokeWidth={1.8} />
+            <circle
+              cx={0}
+              cy={4}
+              r={26}
+              fill={running ? 'rgba(16,185,129,0.14)' : fault ? 'rgba(239,68,68,0.15)' : isExport ? '#ffffff' : 'rgba(148,163,184,0.08)'}
+              stroke={fault ? dangerRed : running ? okEmerald : ink}
+              strokeWidth={2}
+            />
+            {spinning && (
+              <g style={{ transformOrigin: '0px 4px' }} className={dirClass}>
+                <line x1={0} y1={-16} x2={0} y2={24} stroke={okEmerald} strokeWidth={1.6} opacity={0.45} />
+                <line x1={-20} y1={4} x2={20} y2={4} stroke={okEmerald} strokeWidth={1.6} opacity={0.45} />
+              </g>
+            )}
+            <text x={0} y={5} textAnchor="middle" fontSize={12} fontWeight={700} fill={running ? okEmerald : ink}>
+              M
+            </text>
+            <text x={0} y={18} textAnchor="middle" fontSize={8.5} fontFamily="IBM Plex Mono, monospace" fill={mutedInk}>
+              3~
+            </text>
+            {simRunning && (running || rpm > 0) && (
+              <text x={0} y={40} textAnchor="middle" fontSize={8.5} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={running ? okEmerald : mutedInk}>
+                {rpm} RPM · {runtime?.currentAmps ?? 0}A
+              </text>
+            )}
+            {fault && (
+              <text x={0} y={40} textAnchor="middle" fontSize={8.5} fontWeight={700} fill={dangerRed}>
+                فقدان طور!
+              </text>
+            )}
+          </g>
+        );
+      }
+
+      case 'motor_3ph_sd': {
+        const rpm = simRunning ? runtime?.rpm ?? 0 : 0;
+        const spinning = simRunning && rpm > 12;
+        const running = energized && runtime?.direction !== 'none';
+        const mode = runtime?.windingMode;
+        const dirClass = spinning && !isExport ? 'animate-motor-cw' : '';
+        return (
+          <g>
+            <line x1={-40} y1={-40} x2={-18} y2={-18} stroke={ink} strokeWidth={1.8} />
+            <line x1={0} y1={-40} x2={0} y2={-24} stroke={ink} strokeWidth={1.8} />
+            <line x1={40} y1={-40} x2={18} y2={-18} stroke={ink} strokeWidth={1.8} />
+            <line x1={-40} y1={40} x2={-18} y2={18} stroke={ink} strokeWidth={1.8} />
+            <line x1={0} y1={40} x2={0} y2={24} stroke={ink} strokeWidth={1.8} />
+            <line x1={40} y1={40} x2={18} y2={18} stroke={ink} strokeWidth={1.8} />
+            <circle
+              cx={0}
+              cy={0}
+              r={24}
+              fill={running ? 'rgba(16,185,129,0.14)' : isExport ? '#ffffff' : 'rgba(148,163,184,0.08)'}
+              stroke={running ? okEmerald : ink}
+              strokeWidth={2}
+            />
+            {spinning && (
+              <g style={{ transformOrigin: '0px 0px' }} className={dirClass}>
+                <line x1={0} y1={-18} x2={0} y2={18} stroke={okEmerald} strokeWidth={1.6} opacity={0.45} />
+                <line x1={-18} y1={0} x2={18} y2={0} stroke={okEmerald} strokeWidth={1.6} opacity={0.45} />
+              </g>
+            )}
+            <text x={0} y={2} textAnchor="middle" fontSize={11} fontWeight={700} fill={running ? okEmerald : ink}>
+              M 3~
+            </text>
+            <text x={0} y={14} textAnchor="middle" fontSize={8} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={running ? okEmerald : mutedInk}>
+              {mode === 'star' ? 'Y نجمة' : mode === 'delta' ? 'Δ مثلث' : 'Y / Δ'}
+            </text>
+            {simRunning && (running || rpm > 0) && (
+              <text x={0} y={36} textAnchor="middle" fontSize={8} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={running ? okEmerald : mutedInk}>
+                {rpm} RPM · {runtime?.currentAmps ?? 0}A
+              </text>
+            )}
+          </g>
+        );
+      }
+
+      case 'motor_1ph': {
+        const running = energized;
+        return (
+          <g>
+            <line x1={0} y1={-40} x2={0} y2={-22} stroke={ink} strokeWidth={1.8} />
+            <line x1={0} y1={22} x2={0} y2={40} stroke={ink} strokeWidth={1.8} />
+            <circle
+              cx={0}
+              cy={0}
+              r={22}
+              fill={running ? 'rgba(16,185,129,0.15)' : isExport ? '#ffffff' : 'transparent'}
+              stroke={running ? okEmerald : ink}
+              strokeWidth={2}
+            />
+            {running && (
+              <g style={{ transformOrigin: '0px 0px' }} className={isExport ? '' : 'animate-motor-cw'}>
+                <line x1={-15} y1={0} x2={15} y2={0} stroke={okEmerald} strokeWidth={1.4} opacity={0.45} />
+                <line x1={0} y1={-15} x2={0} y2={15} stroke={okEmerald} strokeWidth={1.4} opacity={0.45} />
+              </g>
+            )}
+            <text x={0} y={2} textAnchor="middle" fontSize={11} fontWeight={700} fill={running ? okEmerald : ink}>
+              M
+            </text>
+            <text x={0} y={13} textAnchor="middle" fontSize={8} fontFamily="IBM Plex Mono, monospace" fill={mutedInk}>
+              1~
+            </text>
+          </g>
+        );
+      }
+
+      case 'heater_1ph': {
+        const temp = Math.round(runtime?.temperature ?? 25);
+        return (
+          <g>
+            <line x1={0} y1={-40} x2={0} y2={-20} stroke={ink} strokeWidth={1.8} />
+            <line x1={0} y1={20} x2={0} y2={40} stroke={ink} strokeWidth={1.8} />
+            <rect
+              x={-16}
+              y={-20}
+              width={32}
+              height={40}
+              rx={3}
+              fill={energized ? 'rgba(245,158,11,0.22)' : isExport ? '#ffffff' : 'transparent'}
+              stroke={energized ? '#ea580c' : ink}
+              strokeWidth={2}
+            />
+            <polyline
+              points="-8,-14 8,-8 -8,-2 8,4 -8,10 8,16"
+              fill="none"
+              stroke={energized ? '#ea580c' : ink}
+              strokeWidth={1.8}
+            />
+            {simRunning && (
+              <text x={24} y={4} fontSize={9} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={energized ? '#ea580c' : mutedInk}>
+                {temp}°C
+              </text>
+            )}
+          </g>
+        );
+      }
+
+      case 'heater_3ph': {
+        const temp = Math.round(runtime?.temperature ?? 25);
+        const xs = [-40, 0, 40];
+        return (
+          <g>
+            {xs.map((x, idx) => (
+              <g key={idx}>
+                <line x1={x} y1={-40} x2={x} y2={-16} stroke={ink} strokeWidth={1.8} />
+                <rect
+                  x={x - 10}
+                  y={-16}
+                  width={20}
+                  height={36}
+                  rx={2}
+                  fill={energized ? 'rgba(234,88,12,0.22)' : isExport ? '#ffffff' : 'transparent'}
+                  stroke={energized ? '#ea580c' : ink}
+                  strokeWidth={1.8}
+                />
+                <polyline
+                  points={`${x - 5},-10 ${x + 5},-4 ${x - 5},2 ${x + 5},8 ${x - 5},14`}
+                  fill="none"
+                  stroke={energized ? '#ea580c' : ink}
+                  strokeWidth={1.5}
+                />
+              </g>
+            ))}
+            <line x1={-40} y1={20} x2={-40} y2={28} stroke={ink} strokeWidth={1.6} />
+            <line x1={0} y1={20} x2={0} y2={28} stroke={ink} strokeWidth={1.6} />
+            <line x1={40} y1={20} x2={40} y2={28} stroke={ink} strokeWidth={1.6} />
+            <line x1={-40} y1={28} x2={40} y2={28} stroke={ink} strokeWidth={1.8} />
+            {simRunning && (
+              <text x={0} y={40} textAnchor="middle" fontSize={9} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={energized ? '#ea580c' : mutedInk}>
+                {temp}°C
+              </text>
+            )}
+          </g>
+        );
+      }
+
+      case 'pilot_lamp': {
+        const colorKey = component.props.lampColor ?? 'green';
+        const palette = LAMP_FILL[colorKey] ?? LAMP_FILL.green;
+        return (
+          <g>
+            <line x1={0} y1={-40} x2={0} y2={-18} stroke={ink} strokeWidth={1.8} />
+            <line x1={0} y1={18} x2={0} y2={40} stroke={ink} strokeWidth={1.8} />
+            <circle
+              cx={0}
+              cy={0}
+              r={18}
+              fill={energized ? palette.on : isExport ? '#ffffff' : 'transparent'}
+              fillOpacity={energized ? 0.35 : 1}
+              stroke={energized ? palette.stroke : ink}
+              strokeWidth={2}
+            />
+            {energized && <circle cx={0} cy={0} r={10} fill={palette.on} opacity={0.65} />}
+            <line x1={-12.5} y1={-12.5} x2={12.5} y2={12.5} stroke={energized ? palette.stroke : ink} strokeWidth={1.6} />
+            <line x1={12.5} y1={-12.5} x2={-12.5} y2={12.5} stroke={energized ? palette.stroke : ink} strokeWidth={1.6} />
+          </g>
+        );
+      }
+
+      case 'buzzer': {
+        return (
+          <g>
+            <line x1={0} y1={-40} x2={0} y2={-16} stroke={ink} strokeWidth={1.8} />
+            <line x1={0} y1={16} x2={0} y2={40} stroke={ink} strokeWidth={1.8} />
+            <polygon
+              points="-12,-14 14,-18 14,18 -12,14"
+              fill={energized ? 'rgba(239,68,68,0.2)' : isExport ? '#ffffff' : 'transparent'}
+              stroke={energized ? dangerRed : ink}
+              strokeWidth={2}
+            />
+            {energized && (
+              <>
+                <path d="M 20 -8 A 10 10 0 0 1 20 8" fill="none" stroke={dangerRed} strokeWidth={1.8} />
+                <path d="M 26 -14 A 16 16 0 0 1 26 14" fill="none" stroke={dangerRed} strokeWidth={1.6} />
+              </>
+            )}
+          </g>
+        );
+      }
+
+      case 'pushbutton_no': {
+        const pressed = simRunning && Boolean(interactive?.pressedButtons[component.id]);
+        return (
+          <g>
+            <line x1={0} y1={-40} x2={0} y2={-14} stroke={ink} strokeWidth={1.8} />
+            <line x1={0} y1={14} x2={0} y2={40} stroke={ink} strokeWidth={1.8} />
+            <circle cx={0} cy={14} r={2.2} fill={ink} />
+            <line
+              x1={0}
+              y1={14}
+              x2={pressed ? 0 : -13}
+              y2={-14}
+              stroke={pressed ? okEmerald : ink}
+              strokeWidth={2.2}
+            />
+            {/* Pushbutton stem */}
+            <line x1={pressed ? -2 : -7} y1={0} x2={-22} y2={0} stroke={ink} strokeWidth={1.2} strokeDasharray="2 2" />
+            <polyline points="-22,-9 -22,9" fill="none" stroke={pressed ? okEmerald : ink} strokeWidth={2.2} />
+          </g>
+        );
+      }
+
+      case 'pushbutton_nc': {
+        const pressed = simRunning && Boolean(interactive?.pressedButtons[component.id]);
+        return (
+          <g>
+            <line x1={0} y1={-40} x2={0} y2={-14} stroke={ink} strokeWidth={1.8} />
+            <line x1={0} y1={14} x2={0} y2={40} stroke={ink} strokeWidth={1.8} />
+            <line x1={0} y1={-14} x2={9} y2={-14} stroke={ink} strokeWidth={1.6} />
+            <circle cx={0} cy={14} r={2.2} fill={ink} />
+            <line
+              x1={0}
+              y1={14}
+              x2={pressed ? -13 : 5}
+              y2={-14}
+              stroke={pressed ? dangerRed : ink}
+              strokeWidth={2.2}
+            />
+            <line x1={pressed ? -12 : -4} y1={0} x2={-22} y2={0} stroke={ink} strokeWidth={1.2} strokeDasharray="2 2" />
+            <polyline points="-22,-9 -22,9" fill="none" stroke={pressed ? dangerRed : ink} strokeWidth={2.2} />
+          </g>
+        );
+      }
+
+      case 'estop_nc': {
+        const latched = simRunning && Boolean(interactive?.pressedButtons[component.id]);
+        return (
+          <g>
+            <line x1={0} y1={-40} x2={0} y2={-14} stroke={ink} strokeWidth={1.8} />
+            <line x1={0} y1={14} x2={0} y2={40} stroke={ink} strokeWidth={1.8} />
+            <line x1={0} y1={-14} x2={9} y2={-14} stroke={ink} strokeWidth={1.6} />
+            <circle cx={0} cy={14} r={2.2} fill={ink} />
+            <line
+              x1={0}
+              y1={14}
+              x2={latched ? -13 : 5}
+              y2={-14}
+              stroke={latched ? dangerRed : ink}
+              strokeWidth={2.2}
+            />
+            <line x1={-4} y1={0} x2={-20} y2={0} stroke={ink} strokeWidth={1.2} strokeDasharray="2 2" />
+            {/* Mushroom cap */}
+            <path d="M -20 -10 A 10 10 0 0 0 -20 10 Z" fill={latched ? dangerRed : 'rgba(220,38,38,0.2)'} stroke={dangerRed} strokeWidth={1.8} />
+          </g>
+        );
+      }
+
+      case 'selector_switch': {
+        const pos = simRunning ? (interactive?.selectorPositions[component.id] ?? 0) : 0;
+        const targetX = pos === 1 ? -20 : pos === 2 ? 20 : 0;
+        return (
+          <g>
+            <line x1={0} y1={-40} x2={0} y2={-16} stroke={ink} strokeWidth={1.8} />
+            <line x1={-20} y1={16} x2={-20} y2={40} stroke={ink} strokeWidth={1.8} />
+            <line x1={20} y1={16} x2={20} y2={40} stroke={ink} strokeWidth={1.8} />
+            <circle cx={0} cy={-16} r={2.5} fill={ink} />
+            <circle cx={-20} cy={16} r={2.2} fill={ink} />
+            <circle cx={20} cy={16} r={2.2} fill={ink} />
+            <line
+              x1={0}
+              y1={-16}
+              x2={pos === 0 ? -8 : targetX}
+              y2={pos === 0 ? 12 : 16}
+              stroke={pos !== 0 ? activeStroke : ink}
+              strokeWidth={2.2}
+            />
+            <text x={-26} y={-2} fontSize={8.5} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={mutedInk}>
+              {pos === 0 ? '0' : pos === 1 ? '1' : '2'}
+            </text>
+          </g>
+        );
+      }
+
+      case 'limit_switch_no': {
+        const closed = simRunning && Boolean(interactive?.switches[component.id]);
+        return (
+          <g>
+            <line x1={0} y1={-40} x2={0} y2={-14} stroke={ink} strokeWidth={1.8} />
+            <line x1={0} y1={14} x2={0} y2={40} stroke={ink} strokeWidth={1.8} />
+            <circle cx={0} cy={14} r={2.2} fill={ink} />
+            <line x1={0} y1={14} x2={closed ? 0 : -13} y2={-14} stroke={closed ? okEmerald : ink} strokeWidth={2.2} />
+            {/* Roller */}
+            <line x1={-6} y1={0} x2={-18} y2={0} stroke={ink} strokeWidth={1.2} strokeDasharray="2 2" />
+            <circle cx={-22} cy={0} r={4.5} fill={closed ? okEmerald : 'none'} stroke={ink} strokeWidth={1.6} />
+          </g>
+        );
+      }
+
+      case 'limit_switch_nc': {
+        const triggered = simRunning && Boolean(interactive?.switches[component.id]);
+        return (
+          <g>
+            <line x1={0} y1={-40} x2={0} y2={-14} stroke={ink} strokeWidth={1.8} />
+            <line x1={0} y1={14} x2={0} y2={40} stroke={ink} strokeWidth={1.8} />
+            <line x1={0} y1={-14} x2={9} y2={-14} stroke={ink} strokeWidth={1.6} />
+            <circle cx={0} cy={14} r={2.2} fill={ink} />
+            <line x1={0} y1={14} x2={triggered ? -13 : 5} y2={-14} stroke={triggered ? liveAmber : ink} strokeWidth={2.2} />
+            <line x1={-6} y1={0} x2={-18} y2={0} stroke={ink} strokeWidth={1.2} strokeDasharray="2 2" />
+            <circle cx={-22} cy={0} r={4.5} fill={triggered ? liveAmber : 'none'} stroke={ink} strokeWidth={1.6} />
+          </g>
+        );
+      }
+
+      case 'proximity_sensor': {
+        const triggered = simRunning && Boolean(interactive?.switches[component.id]);
+        return (
+          <g>
+            <line x1={-20} y1={-40} x2={-20} y2={-20} stroke={ink} strokeWidth={1.8} />
+            <line x1={20} y1={-40} x2={20} y2={-20} stroke={ink} strokeWidth={1.8} />
+            <line x1={0} y1={20} x2={0} y2={40} stroke={ink} strokeWidth={1.8} />
+            <polygon
+              points="0,-24 26,0 0,24 -26,0"
+              fill={active ? 'rgba(16,185,129,0.2)' : energized ? 'rgba(2,132,199,0.12)' : isExport ? '#ffffff' : 'transparent'}
+              stroke={active ? okEmerald : energized ? activeStroke : ink}
+              strokeWidth={1.8}
+            />
+            <rect x={-10} y={-6} width={20} height={12} fill="none" stroke={ink} strokeWidth={1.4} />
+            {simRunning && (
+              <circle cx={0} cy={0} r={3} fill={active ? okEmerald : energized ? liveAmber : '#94a3b8'} />
+            )}
+            {triggered && simRunning && (
+              <text x={30} y={4} fontSize={8.5} fontWeight={700} fill={okEmerald}>
+                DETECT
+              </text>
+            )}
+          </g>
+        );
+      }
+
+      case 'thermostat': {
+        const closed = simRunning ? Boolean(runtime?.active) : true;
+        const temp = runtime?.temperature ?? 25;
+        const sp = component.props.setpointTemp ?? 75;
+        return (
+          <g>
+            <line x1={0} y1={-40} x2={0} y2={-14} stroke={ink} strokeWidth={1.8} />
+            <line x1={0} y1={14} x2={0} y2={40} stroke={ink} strokeWidth={1.8} />
+            <line x1={0} y1={-14} x2={9} y2={-14} stroke={ink} strokeWidth={1.6} />
+            <circle cx={0} cy={14} r={2.2} fill={ink} />
+            <line x1={0} y1={14} x2={closed ? 5 : -13} y2={-14} stroke={closed ? ink : dangerRed} strokeWidth={2.2} />
+            <text x={-16} y={4} textAnchor="middle" fontSize={10} fontWeight={700} fill={closed ? activeStroke : dangerRed}>
+              θ
+            </text>
+            {simRunning && (
+              <text x={24} y={4} fontSize={8.5} fontFamily="IBM Plex Mono, monospace" fill={closed ? mutedInk : dangerRed}>
+                {temp}/{sp}°C
+              </text>
+            )}
+          </g>
+        );
+      }
+
+      case 'float_switch': {
+        const closed = simRunning && Boolean(interactive?.switches[component.id]);
+        return (
+          <g>
+            <line x1={0} y1={-40} x2={0} y2={-14} stroke={ink} strokeWidth={1.8} />
+            <line x1={0} y1={14} x2={0} y2={40} stroke={ink} strokeWidth={1.8} />
+            <circle cx={0} cy={14} r={2.2} fill={ink} />
+            <line x1={0} y1={14} x2={closed ? 0 : -13} y2={-14} stroke={closed ? okEmerald : ink} strokeWidth={2.2} />
+            <line x1={-6} y1={0} x2={-16} y2={0} stroke={ink} strokeWidth={1.2} strokeDasharray="2 2" />
+            <rect x={-26} y={-5} width={10} height={10} rx={2} fill={closed ? activeStroke : 'none'} stroke={ink} strokeWidth={1.5} />
+          </g>
+        );
+      }
+
+      case 'counter': {
+        const count = runtime?.count ?? 0;
+        const preset = component.props.presetCount ?? 5;
+        return (
+          <g>
+            <line x1={-20} y1={-40} x2={-20} y2={-22} stroke={ink} strokeWidth={1.8} />
+            <line x1={20} y1={-40} x2={20} y2={-22} stroke={ink} strokeWidth={1.8} />
+            <line x1={-20} y1={22} x2={-20} y2={40} stroke={ink} strokeWidth={1.8} />
+            <line x1={20} y1={22} x2={20} y2={40} stroke={ink} strokeWidth={1.8} />
+            <rect
+              x={-30}
+              y={-22}
+              width={60}
+              height={44}
+              rx={3}
+              fill={active ? 'rgba(16,185,129,0.2)' : energized ? 'rgba(2,132,199,0.12)' : isExport ? '#ffffff' : 'transparent'}
+              stroke={active ? okEmerald : energized ? activeStroke : ink}
+              strokeWidth={2}
+            />
+            <text x={0} y={-5} textAnchor="middle" fontSize={8.5} fontFamily="IBM Plex Mono, monospace" fontWeight={600} fill={mutedInk}>
+              CNT
+            </text>
+            <text x={0} y={11} textAnchor="middle" fontSize={12} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={active ? okEmerald : ink}>
+              {String(count).padStart(2, '0')}/{String(preset).padStart(2, '0')}
+            </text>
+          </g>
+        );
+      }
+
+      case 'voltmeter': {
+        const v = runtime?.voltageReadout ?? 0;
+        return (
+          <g>
+            <line x1={0} y1={-40} x2={0} y2={-18} stroke={ink} strokeWidth={1.8} />
+            <line x1={0} y1={18} x2={0} y2={40} stroke={ink} strokeWidth={1.8} />
+            <circle
+              cx={0}
+              cy={0}
+              r={18}
+              fill={energized ? 'rgba(2,132,199,0.14)' : isExport ? '#ffffff' : 'transparent'}
+              stroke={energized ? activeStroke : ink}
+              strokeWidth={2}
+            />
+            <text x={0} y={4} textAnchor="middle" fontSize={11} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={energized ? activeStroke : ink}>
+              {simRunning ? `${v}V` : 'V'}
+            </text>
+          </g>
+        );
+      }
+
+      case 'ammeter': {
+        const a = runtime?.currentAmps ?? 0;
+        return (
+          <g>
+            <line x1={0} y1={-40} x2={0} y2={-18} stroke={ink} strokeWidth={1.8} />
+            <line x1={0} y1={18} x2={0} y2={40} stroke={ink} strokeWidth={1.8} />
+            <circle
+              cx={0}
+              cy={0}
+              r={18}
+              fill={energized && a > 0 ? 'rgba(245,158,11,0.14)' : isExport ? '#ffffff' : 'transparent'}
+              stroke={energized && a > 0 ? liveAmber : ink}
+              strokeWidth={2}
+            />
+            <text x={0} y={4} textAnchor="middle" fontSize={10.5} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={energized && a > 0 ? liveAmber : ink}>
+              {simRunning ? `${a}A` : 'A'}
+            </text>
+          </g>
+        );
+      }
+
+      case 'compressor_1ph':
+      case 'compressor_3ph':
+      case 'compressor_inverter': {
+        const is3 = component.type === 'compressor_3ph';
+        const isInv = component.type === 'compressor_inverter';
+        const fault = simRunning && Boolean(runtime?.fault);
+        const rpm = simRunning ? runtime?.rpm ?? 0 : 0;
+        return (
+          <g>
+            <line x1={-40} y1={-40} x2={-18} y2={-18} stroke={ink} strokeWidth={1.8} />
+            <line x1={0} y1={-40} x2={0} y2={-22} stroke={ink} strokeWidth={1.8} />
+            <line x1={40} y1={-40} x2={18} y2={-18} stroke={ink} strokeWidth={1.8} />
+            <circle
+              cx={0}
+              cy={4}
+              r={26}
+              fill={active ? 'rgba(16,185,129,0.14)' : fault ? 'rgba(239,68,68,0.16)' : isExport ? '#ffffff' : 'rgba(148,163,184,0.08)'}
+              stroke={fault ? dangerRed : active ? okEmerald : ink}
+              strokeWidth={2}
+            />
+            {/* Compressor wedge triangle inside circle (ASHRAE/IEC compressor symbol) */}
+            <polygon points="-14,-12 14,-12 0,20" fill="none" stroke={fault ? dangerRed : active ? okEmerald : mutedInk} strokeWidth={1.3} />
+            <text x={0} y={2} textAnchor="middle" fontSize={10} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={active ? okEmerald : ink}>
+              {is3 ? 'C3~' : isInv ? 'INV' : 'C1~'}
+            </text>
+            {simRunning && (energized || rpm > 0) && (
+              <text x={0} y={40} textAnchor="middle" fontSize={8} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={fault ? dangerRed : okEmerald}>
+                {fault ? 'FAULT!' : `${rpm}RPM·${runtime?.currentAmps ?? 0}A`}
+              </text>
+            )}
+          </g>
+        );
+      }
+
+      case 'condenser_fan':
+      case 'evaporator_fan': {
+        const rpm = simRunning ? runtime?.rpm ?? 0 : 0;
+        return (
+          <g>
+            <line x1={0} y1={-40} x2={0} y2={-20} stroke={ink} strokeWidth={1.8} />
+            <line x1={0} y1={20} x2={0} y2={40} stroke={ink} strokeWidth={1.8} />
+            <circle
+              cx={0}
+              cy={0}
+              r={20}
+              fill={active ? 'rgba(2,132,199,0.14)' : isExport ? '#ffffff' : 'transparent'}
+              stroke={active ? activeStroke : ink}
+              strokeWidth={2}
+            />
+            <g style={{ transformOrigin: '0px 0px' }} className={simRunning && rpm > 15 && !isExport ? 'animate-motor-cw' : ''}>
+              <ellipse cx={0} cy={-8} rx={4} ry={7} fill="none" stroke={active ? activeStroke : ink} strokeWidth={1.4} />
+              <ellipse cx={0} cy={8} rx={4} ry={7} fill="none" stroke={active ? activeStroke : ink} strokeWidth={1.4} />
+              <ellipse cx={-8} cy={0} rx={7} ry={4} fill="none" stroke={active ? activeStroke : ink} strokeWidth={1.4} />
+              <ellipse cx={8} cy={0} rx={7} ry={4} fill="none" stroke={active ? activeStroke : ink} strokeWidth={1.4} />
+            </g>
+          </g>
+        );
+      }
+
+      case 'run_capacitor':
+      case 'start_capacitor': {
+        const isStart = component.type === 'start_capacitor';
+        const uf = component.props.capacitanceUf ?? (isStart ? 120 : 35);
+        return (
+          <g>
+            <line x1={-20} y1={-40} x2={-20} y2={0} stroke={ink} strokeWidth={1.8} />
+            <line x1={20} y1={-40} x2={20} y2={0} stroke={ink} strokeWidth={1.8} />
+            <line x1={-20} y1={0} x2={-5} y2={0} stroke={ink} strokeWidth={1.8} />
+            <line x1={5} y1={0} x2={20} y2={0} stroke={ink} strokeWidth={1.8} />
+            <line x1={-5} y1={-16} x2={-5} y2={16} stroke={energized ? activeStroke : ink} strokeWidth={2.8} />
+            {isStart ? (
+              <path d="M 8 -16 A 14 22 0 0 0 8 16" fill="none" stroke={energized ? activeStroke : ink} strokeWidth={2.4} />
+            ) : (
+              <line x1={5} y1={-16} x2={5} y2={16} stroke={energized ? activeStroke : ink} strokeWidth={2.8} />
+            )}
+            <text x={0} y={30} textAnchor="middle" fontSize={9} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={mutedInk}>
+              {uf}µF
+            </text>
+          </g>
+        );
+      }
+
+      case 'ptc_relay': {
+        return (
+          <g>
+            <line x1={-20} y1={16} x2={-20} y2={40} stroke={ink} strokeWidth={1.8} />
+            <line x1={20} y1={16} x2={20} y2={40} stroke={ink} strokeWidth={1.8} />
+            <rect
+              x={-26}
+              y={-18}
+              width={52}
+              height={34}
+              rx={3}
+              fill={active ? 'rgba(245,158,11,0.18)' : isExport ? '#ffffff' : 'transparent'}
+              stroke={active ? liveAmber : ink}
+              strokeWidth={1.8}
+            />
+            <line x1={-18} y1={14} x2={18} y2={-14} stroke={active ? liveAmber : ink} strokeWidth={1.6} />
+            <text x={0} y={4} textAnchor="middle" fontSize={9.5} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={active ? liveAmber : ink}>
+              PTC
+            </text>
+          </g>
+        );
+      }
+
+      case 'defrost_timer': {
+        const isDef = runtime?.defrostMode === 'defrost';
+        return (
+          <g>
+            <line x1={-40} y1={-40} x2={-40} y2={-18} stroke={ink} strokeWidth={1.8} />
+            <line x1={0} y1={-40} x2={0} y2={-18} stroke={ink} strokeWidth={1.8} />
+            <line x1={-20} y1={18} x2={-20} y2={40} stroke={ink} strokeWidth={1.8} />
+            <line x1={20} y1={18} x2={20} y2={40} stroke={ink} strokeWidth={1.8} />
+            <rect
+              x={-48}
+              y={-18}
+              width={96}
+              height={36}
+              rx={3}
+              fill={isDef ? 'rgba(234,88,12,0.14)' : energized ? 'rgba(2,132,199,0.12)' : isExport ? '#ffffff' : 'transparent'}
+              stroke={isDef ? '#ea580c' : energized ? activeStroke : ink}
+              strokeWidth={1.8}
+            />
+            <circle cx={-32} cy={0} r={8} fill="none" stroke={ink} strokeWidth={1.4} />
+            <text x={-32} y={3} textAnchor="middle" fontSize={8} fontWeight={700} fill={ink}>
+              M
+            </text>
+            <line
+              x1={0}
+              y1={-12}
+              x2={isDef ? 20 : -20}
+              y2={18}
+              stroke={isDef ? '#ea580c' : okEmerald}
+              strokeWidth={2.2}
+            />
+            <text x={22} y={-2} textAnchor="middle" fontSize={8.5} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={isDef ? '#ea580c' : activeStroke}>
+              {isDef ? 'DEFR' : 'COOL'}
+            </text>
+          </g>
+        );
+      }
+
+      case 'defrost_heater': {
+        const temp = Math.round(runtime?.temperature ?? -6);
+        return (
+          <g>
+            <line x1={0} y1={-40} x2={0} y2={-18} stroke={ink} strokeWidth={1.8} />
+            <line x1={0} y1={18} x2={0} y2={40} stroke={ink} strokeWidth={1.8} />
+            <rect x={-14} y={-18} width={28} height={36} rx={2} fill={energized ? 'rgba(234,88,12,0.18)' : isExport ? '#ffffff' : 'transparent'} stroke={energized ? '#ea580c' : ink} strokeWidth={1.8} />
+            <polyline points="-7,-12 7,-6 -7,0 7,6 -7,12" fill="none" stroke={energized ? '#ea580c' : ink} strokeWidth={1.7} />
+            {simRunning && (
+              <text x={22} y={4} fontSize={8.5} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={energized ? '#ea580c' : activeStroke}>
+                {temp}°C
+              </text>
+            )}
+          </g>
+        );
+      }
+
+      case 'bimetal_thermostat': {
+        const closed = simRunning ? Boolean(runtime?.active) : true;
+        return (
+          <g>
+            <line x1={0} y1={-40} x2={0} y2={-14} stroke={ink} strokeWidth={1.8} />
+            <line x1={0} y1={14} x2={0} y2={40} stroke={ink} strokeWidth={1.8} />
+            <line x1={0} y1={-14} x2={9} y2={-14} stroke={ink} strokeWidth={1.6} />
+            <circle cx={0} cy={14} r={2.2} fill={ink} />
+            <line x1={0} y1={14} x2={closed ? 5 : -13} y2={-14} stroke={closed ? activeStroke : dangerRed} strokeWidth={2.2} />
+            <text x={-16} y={4} textAnchor="middle" fontSize={8.5} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={closed ? activeStroke : dangerRed}>
+              BT
+            </text>
+          </g>
+        );
+      }
+
+      case 'hp_lp_switch': {
+        const closed = simRunning ? Boolean(runtime?.active) : true;
+        return (
+          <g>
+            <line x1={0} y1={-40} x2={0} y2={-14} stroke={ink} strokeWidth={1.8} />
+            <line x1={0} y1={14} x2={0} y2={40} stroke={ink} strokeWidth={1.8} />
+            <line x1={0} y1={-14} x2={9} y2={-14} stroke={ink} strokeWidth={1.6} />
+            <circle cx={0} cy={14} r={2.2} fill={ink} />
+            <line x1={0} y1={14} x2={closed ? 5 : -13} y2={-14} stroke={closed ? okEmerald : dangerRed} strokeWidth={2.2} />
+            <rect x={-26} y={-8} width={16} height={16} fill="none" stroke={closed ? ink : dangerRed} strokeWidth={1.4} />
+            <text x={-18} y={3} textAnchor="middle" fontSize={7.5} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={closed ? ink : dangerRed}>
+              P
+            </text>
+          </g>
+        );
+      }
+
+      case 'solenoid_valve':
+      case 'four_way_valve': {
+        const is4 = component.type === 'four_way_valve';
+        return (
+          <g>
+            <line x1={0} y1={-40} x2={0} y2={-16} stroke={ink} strokeWidth={1.8} />
+            <line x1={0} y1={16} x2={0} y2={40} stroke={ink} strokeWidth={1.8} />
+            <rect
+              x={-20}
+              y={-16}
+              width={40}
+              height={32}
+              rx={2}
+              fill={energized ? 'rgba(2,132,199,0.22)' : isExport ? '#ffffff' : 'transparent'}
+              stroke={energized ? activeStroke : ink}
+              strokeWidth={2}
+            />
+            <polygon points="-12,24 0,16 0,28 -12,20" fill="none" stroke={energized ? activeStroke : mutedInk} strokeWidth={1.2} />
+            <polygon points="12,24 0,16 0,28 12,20" fill="none" stroke={energized ? activeStroke : mutedInk} strokeWidth={1.2} />
+            <text x={0} y={4} textAnchor="middle" fontSize={9} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={energized ? activeStroke : mutedInk}>
+              {is4 ? '4W' : 'YV'}
+            </text>
+          </g>
+        );
+      }
+
+      case 'ac_split_unit':
+      case 'fridge_unit': {
+        const isAc = component.type === 'ac_split_unit';
+        const temp = Math.round(runtime?.temperature ?? (isAc ? 30 : 8));
+        return (
+          <g>
+            <line x1={-40} y1={-40} x2={-40} y2={-20} stroke={ink} strokeWidth={1.8} />
+            <line x1={0} y1={-40} x2={0} y2={-20} stroke={ink} strokeWidth={1.8} />
+            <line x1={40} y1={-40} x2={40} y2={-20} stroke={ink} strokeWidth={1.8} />
+            <rect
+              x={-50}
+              y={-20}
+              width={100}
+              height={44}
+              rx={4}
+              fill={active ? 'rgba(2,132,199,0.14)' : isExport ? '#ffffff' : 'rgba(148,163,184,0.08)'}
+              stroke={active ? activeStroke : ink}
+              strokeWidth={2}
+            />
+            <text x={0} y={-2} textAnchor="middle" fontSize={10} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={active ? activeStroke : ink}>
+              {isAc ? 'SPLIT AC' : 'FRIDGE'}
+            </text>
+            <text x={0} y={14} textAnchor="middle" fontSize={9} fontFamily="IBM Plex Mono, monospace" fill={mutedInk}>
+              {simRunning ? `${temp}°C · ${runtime?.currentAmps ?? 0}A` : isAc ? '220V AC' : 'NO-FROST'}
+            </text>
+          </g>
+        );
+      }
+    }
+  };
+
+  return (
+    <g>
+      <g transform={`rotate(${component.rotation})`}>{renderBody()}</g>
+
+      {/* Terminal markers and tiny IEC terminal numbers */}
+      {def.terminals.map((t) => {
+        const angle = (component.rotation * Math.PI) / 180;
+        const rx = Math.round(t.dx * Math.cos(angle) - t.dy * Math.sin(angle));
+        const ry = Math.round(t.dx * Math.sin(angle) + t.dy * Math.cos(angle));
+        // Offset label slightly inside from terminal
+        const lx = rx === 0 ? 9 : rx + (rx < 0 ? 7 : -7);
+        const ly = ry === 0 ? -6 : ry + (ry < 0 ? 11 : -5);
+        return (
+          <g key={t.id} pointerEvents="none">
+            <circle cx={rx} cy={ry} r={2.3} fill={mutedInk} opacity={0.75} />
+            {component.type !== 'supply_3ph' &&
+              component.type !== 'supply_1ph' &&
+              component.type !== 'supply_dc24' &&
+              component.type !== 'supply_dc12' && (
+                <text
+                  x={lx}
+                  y={ly}
+                  textAnchor="middle"
+                  fontSize={7.5}
+                  fontFamily="IBM Plex Mono, monospace"
+                  fill={mutedInk}
+                >
+                  {t.label}
+                </text>
+              )}
+          </g>
+        );
+      })}
+
+      {/* Component Tag & Arabic Label */}
+      {component.tag && (
+        <text
+          x={def.width / 2 + 6}
+          y={-4}
+          textAnchor="start"
+          fontSize={11}
+          fontFamily="IBM Plex Mono, monospace"
+          fontWeight={700}
+          fill={energized || active ? activeStroke : ink}
+          pointerEvents="none"
+        >
+          {component.tag}
+        </text>
+      )}
+      {component.label && (
+        <text
+          x={def.width / 2 + 6}
+          y={9}
+          textAnchor="start"
+          fontSize={9}
+          fill={mutedInk}
+          pointerEvents="none"
+        >
+          {component.label}
+        </text>
+      )}
+    </g>
+  );
+};
