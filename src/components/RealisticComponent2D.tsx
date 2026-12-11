@@ -59,6 +59,35 @@ export const RealisticComponent2D: React.FC<RealisticComponent2DProps> = ({
                 </text>
               </g>
             ))}
+      case 'supply_dc48': {
+        return (
+          <g>
+            {/* Battery Steel Tray Drop Shadow */}
+            <rect x={-62} y={-28} width={124} height={56} rx={5} fill="#0f172a" opacity={0.2} />
+            {/* Toyota Industrial Steel Tray (Orange/Anthracite) */}
+            <rect x={-64} y={-32} width={128} height={54} rx={5} fill="#1e293b" stroke="#ea580c" strokeWidth={2} />
+            <rect x={-60} y={-28} width={120} height={18} rx={2} fill="#ea580c" />
+            <text x={0} y={-16} textAnchor="middle" fontSize={8} fontWeight={700} fill="#ffffff">
+              TOYOTA 48V TRACTION BATTERY
+            </text>
+            {/* 6 cell interlinks representing 24 industrial cells in series */}
+            {[-44, -26, -8, 10, 28, 46].map((cx) => (
+              <g key={cx}>
+                <rect x={cx - 7} y={-6} width={14} height={14} rx={2} fill="#334155" stroke="#64748b" strokeWidth={0.8} />
+                <circle cx={cx} cy={1} r={3.5} fill="#94a3b8" />
+              </g>
+            ))}
+            {/* Lead busbar connectors */}
+            <line x1={-37} y1={1} x2={-33} y2={1} stroke="#cbd5e1" strokeWidth={2} />
+            <line x1={-1} y1={1} x2={3} y2={1} stroke="#cbd5e1" strokeWidth={2} />
+            <line x1={35} y1={1} x2={39} y2={1} stroke="#cbd5e1" strokeWidth={2} />
+            {/* REMA High Current 48V Quick Disconnect Terminals */}
+            <line x1={-35} y1={12} x2={-35} y2={40} stroke="#dc2626" strokeWidth={3.5} />
+            <line x1={35} y1={12} x2={35} y2={40} stroke="#18181b" strokeWidth={3.5} />
+            <circle cx={-35} cy={14} r={5} fill="#dc2626" />
+            <circle cx={35} cy={14} r={5} fill="#18181b" />
+            <text x={-35} y={17} textAnchor="middle" fontSize={6} fontWeight={700} fill="#ffffff">+</text>
+            <text x={35} y={17} textAnchor="middle" fontSize={6} fontWeight={700} fill="#ffffff">-</text>
           </g>
         );
       }
@@ -1483,6 +1512,385 @@ export const RealisticComponent2D: React.FC<RealisticComponent2DProps> = ({
           </g>
         );
       }
+
+      case 'plc_cpu': {
+        const run = simRunning && !runtime?.fault;
+        return (
+          <g>
+            {/* PLC Body (DIN-Rail mounted industrial CPU) */}
+            <rect x={-88} y={-58} width={176} height={116} rx={5} fill="#1e293b" stroke="#0f172a" strokeWidth={1.8} />
+            <rect x={-84} y={-54} width={168} height={18} rx={2} fill="#334155" />
+            <rect x={-84} y={36} width={168} height={18} rx={2} fill="#334155" />
+            {/* Top Terminals strip (Power + Inputs) */}
+            {[-70, -50, -30, -10, 10, 30, 50, 70].map((tx) => (
+              <g key={tx}>
+                <line x1={tx} y1={-60} x2={tx} y2={-44} stroke="#64748b" strokeWidth={2} />
+                <circle cx={tx} cy={-44} r={3} fill="#d97706" />
+              </g>
+            ))}
+            {/* Bottom Terminals strip (1L + Outputs) */}
+            {[-60, -30, 0, 30, 60].map((tx) => (
+              <g key={tx}>
+                <line x1={tx} y1={44} x2={tx} y2={60} stroke="#64748b" strokeWidth={2} />
+                <circle cx={tx} cy={44} r={3} fill="#d97706" />
+              </g>
+            ))}
+            {/* Status Brand and CPU Type */}
+            <rect x={-80} y={-32} width={160} height={64} rx={3} fill="#0f172a" stroke="#334155" strokeWidth={1} />
+            <text x={-72} y={-18} fontSize={9} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill="#38bdf8">
+              AQ-PLC 1200 CPU
+            </text>
+            <text x={-72} y={-6} fontSize={7} fill="#94a3b8">
+              DI 6x24V / DO 4xRelay
+            </text>
+            {/* RUN / STOP / ERROR LEDs */}
+            <circle cx={40} cy={-22} r={3.5} fill={run ? '#22c55e' : '#64748b'} />
+            <text x={47} y={-20} fontSize={6.5} fill="#94a3b8">RUN</text>
+            <circle cx={40} cy={-12} r={3.5} fill={run ? '#64748b' : '#f59e0b'} />
+            <text x={47} y={-10} fontSize={6.5} fill="#94a3b8">STOP</text>
+            <circle cx={40} cy={-2} r={3.5} fill={runtime?.fault ? '#ef4444' : '#64748b'} />
+            <text x={47} y={0} fontSize={6.5} fill="#94a3b8">ERR</text>
+            {/* Digital Inputs LED Indicators */}
+            <g transform="translate(-72, 8)">
+              {['I0', 'I1', 'I2', 'I3', 'I4', 'I5'].map((name, i) => (
+                <g key={name} transform={`translate(${i * 14}, 0)`}>
+                  <circle cx={4} cy={0} r={2.5} fill={active ? '#22c55e' : '#475569'} />
+                  <text x={4} y={9} textAnchor="middle" fontSize={5.5} fill="#cbd5e1">{name}</text>
+                </g>
+              ))}
+            </g>
+            {/* Digital Outputs LED Indicators */}
+            <g transform="translate(14, 8)">
+              {['Q0', 'Q1', 'Q2', 'Q3'].map((name, i) => (
+                <g key={name} transform={`translate(${i * 14}, 0)`}>
+                  <circle cx={4} cy={0} r={2.5} fill={energized ? '#38bdf8' : '#475569'} />
+                  <text x={4} y={9} textAnchor="middle" fontSize={5.5} fill="#cbd5e1">{name}</text>
+                </g>
+              ))}
+            </g>
+            {/* RJ45 Ethernet Port */}
+            <rect x={-74} y={20} width={20} height={10} rx={1} fill="#1e293b" stroke="#64748b" strokeWidth={0.8} />
+            <text x={-64} y={27} textAnchor="middle" fontSize={5.5} fill="#38bdf8">LAN</text>
+          </g>
+        );
+      }
+
+      case 'hmi_touch': {
+        return (
+          <g>
+            {/* HMI Bezel */}
+            <rect x={-72} y={-48} width={144} height={96} rx={6} fill="#1e293b" stroke="#334155" strokeWidth={2} />
+            {/* Glass Screen */}
+            <rect x={-62} y={-38} width={124} height={72} rx={3} fill="#030712" stroke="#0ea5e9" strokeWidth={0.8} />
+            {/* Screen Content Graphics */}
+            <rect x={-58} y={-34} width={116} height={12} fill="#0f172a" />
+            <text x={-54} y={-25} fontSize={7} fontWeight={700} fill="#38bdf8">AQ SMART HMI 7.0"</text>
+            <circle cx={50} cy={-28} r={3} fill={simRunning ? '#22c55e' : '#64748b'} />
+            {/* Live Process Gauge Bar */}
+            <rect x={-56} y={-14} width={80} height={8} rx={2} fill="#1e293b" stroke="#475569" strokeWidth={0.6} />
+            <rect x={-55} y={-13} width={active ? 60 : 25} height={6} rx={1.5} fill="#06b6d4" />
+            <text x={-56} y={3} fontSize={6.5} fill="#94a3b8">TEMP: {active ? '88.5°C' : '24.0°C'}</text>
+            <text x={-56} y={13} fontSize={6.5} fill="#94a3b8">PRESSURE: {active ? '6.2 Bar' : '0.0 Bar'}</text>
+            {/* Soft Buttons */}
+            <rect x={32} y={-14} width={22} height={14} rx={2} fill="#16a34a" />
+            <text x={43} y={-5} textAnchor="middle" fontSize={6} fontWeight={700} fill="#ffffff">START</text>
+            <rect x={32} y={4} width={22} height={14} rx={2} fill="#dc2626" />
+            <text x={43} y={13} textAnchor="middle" fontSize={6} fontWeight={700} fill="#ffffff">STOP</text>
+            {/* Bottom Terminals connection */}
+            <line x1={-45} y1={48} x2={-45} y2={50} stroke="#ef4444" strokeWidth={2} />
+            <line x1={0} y1={48} x2={0} y2={50} stroke="#3b82f6" strokeWidth={2} />
+            <line x1={45} y1={48} x2={45} y2={50} stroke="#10b981" strokeWidth={2} />
+          </g>
+        );
+      }
+
+      case 'programming_pc': {
+        return (
+          <g>
+            {/* Laptop Base */}
+            <polygon points="-55,30 55,30 45,42 -45,42" fill="#334155" stroke="#1e293b" strokeWidth={1} />
+            <rect x={-20} y={34} width={40} height={5} rx={1} fill="#475569" />
+            {/* Laptop Open Screen */}
+            <rect x={-50} y={-38} width={100} height={66} rx={4} fill="#0f172a" stroke="#475569" strokeWidth={1.5} />
+            <rect x={-45} y={-33} width={90} height={56} rx={2} fill="#020617" />
+            {/* Ladder logic diagram on screen */}
+            <line x1={-38} y1={-26} x2={-38} y2={16} stroke="#38bdf8" strokeWidth={1.5} />
+            <line x1={38} y1={-26} x2={38} y2={16} stroke="#38bdf8" strokeWidth={1.5} />
+            {/* Ladder Rung 1 */}
+            <line x1={-38} y1={-16} x2={-20} y2={-16} stroke="#22c55e" strokeWidth={1.2} />
+            <line x1={-20} y1={-20} x2={-20} y2={-12} stroke="#22c55e" strokeWidth={1.5} />
+            <line x1={-14} y1={-20} x2={-14} y2={-12} stroke="#22c55e" strokeWidth={1.5} />
+            <line x1={-14} y1={-16} x2={16} y2={-16} stroke="#22c55e" strokeWidth={1.2} />
+            <circle cx={24} cy={-16} r={5} fill="none" stroke="#eab308" strokeWidth={1.2} />
+            <line x1={29} y1={-16} x2={38} y2={-16} stroke="#22c55e" strokeWidth={1.2} />
+            {/* Ladder Rung 2 */}
+            <line x1={-38} y1={4} x2={-10} y2={4} stroke="#38bdf8" strokeWidth={1.2} />
+            <line x1={-10} y1={4} x2={16} y2={4} stroke="#38bdf8" strokeWidth={1.2} />
+            <circle cx={24} cy={4} r={5} fill="none" stroke="#38bdf8" strokeWidth={1.2} />
+            <line x1={29} y1={4} x2={38} y2={4} stroke="#38bdf8" strokeWidth={1.2} />
+            <text x={0} y={-24} textAnchor="middle" fontSize={5.5} fill="#94a3b8">TIA PORTAL / STEP 7</text>
+          </g>
+        );
+      }
+
+      case 'burner_flame': {
+        const flameFiring = Boolean(simRunning && (active || energized));
+        return (
+          <g>
+            {/* Burner main cast casing */}
+            <rect x={-74} y={-48} width={90} height={96} rx={6} fill="#dc2626" stroke="#991b1b" strokeWidth={1.8} />
+            {/* Combustion blast tube extending to the right */}
+            <rect x={16} y={-26} width={58} height={52} rx={2} fill="#334155" stroke="#1e293b" strokeWidth={1.5} />
+            <line x1={74} y1={-26} x2={74} y2={26} stroke="#94a3b8" strokeWidth={2} />
+            {/* Burner inspection port glass */}
+            <circle cx={-30} cy={0} r={14} fill="#1e293b" stroke="#f59e0b" strokeWidth={2} />
+            {/* Dynamic Flame */}
+            {flameFiring ? (
+              <g transform="translate(48, 0)">
+                {/* Flame glow behind */}
+                <ellipse cx={20} cy={0} rx={24} ry={16} fill="#f97316" opacity={0.35} />
+                <path d="M 0,-14 Q 25,-8 40,0 Q 25,8 0,14 Q 10,0 0,-14 Z" fill="#ea580c" />
+                <path d="M 6,-9 Q 22,-5 32,0 Q 22,5 6,9 Q 14,0 6,-9 Z" fill="#facc15" />
+                <path d="M 12,-4 Q 20,0 24,0 Q 20,0 12,4 Z" fill="#38bdf8" />
+              </g>
+            ) : (
+              <circle cx={-30} cy={0} r={6} fill="#334155" />
+            )}
+            {flameFiring && <circle cx={-30} cy={0} r={9} fill="#facc15" opacity={0.8} />}
+            {/* Control & transformer box on top */}
+            <rect x={-64} y={-42} width={50} height={16} rx={2} fill="#1e293b" />
+            <text x={-39} y={-31} textAnchor="middle" fontSize={6.5} fontWeight={700} fill="#f8fafc">
+              RIELLO / WEISHAUPT
+            </text>
+            <text x={-39} y={24} textAnchor="middle" fontSize={6.5} fill="#fef2f2">
+              {flameFiring ? 'شعلة نشطة 🔥' : 'جاهز للتشغيل'}
+            </text>
+          </g>
+        );
+      }
+
+      case 'flame_sensor': {
+        const flameDetected = Boolean(simRunning && (active || energized));
+        return (
+          <g>
+            {/* Sensor tube */}
+            <rect x={-14} y={-28} width={28} height={56} rx={4} fill="#475569" stroke="#1e293b" strokeWidth={1.5} />
+            {/* Optical quartz lens on top */}
+            <path d="M -10,-28 A 10 7 0 0 1 10,-28 Z" fill={flameDetected ? '#38bdf8' : '#94a3b8'} stroke="#0284c7" strokeWidth={1} />
+            {/* Mounting flange */}
+            <rect x={-20} y={0} width={40} height={6} rx={1} fill="#334155" />
+            {/* Status Indicator LED */}
+            <circle cx={0} cy={16} r={4} fill={flameDetected ? '#3b82f6' : '#64748b'} />
+            <text x={0} y={-8} textAnchor="middle" fontSize={5.5} fontWeight={700} fill="#f8fafc">
+              UV FLAME
+            </text>
+          </g>
+        );
+      }
+
+      case 'diesel_pump': {
+        const pumping = simRunning && active;
+        const angle = pumping ? (Date.now() / 8) % 360 : 0;
+        return (
+          <g>
+            {/* Electric Motor casing */}
+            <rect x={-52} y={-36} width={54} height={72} rx={6} fill="#0284c7" stroke="#0369a1" strokeWidth={1.6} />
+            {/* Motor cooling fins */}
+            {[-24, -12, 0, 12, 24].map((y) => (
+              <line key={y} x1={-52} y1={y} x2={2} y2={y} stroke="#0369a1" strokeWidth={1.2} />
+            ))}
+            {/* Gear Pump Head */}
+            <rect x={6} y={-28} width={46} height={56} rx={4} fill="#334155" stroke="#1e293b" strokeWidth={1.5} />
+            {/* Spinning pump gears visual */}
+            <g transform={`translate(29, 0) rotate(${angle})`}>
+              <circle cx={0} cy={0} r={12} fill="#475569" stroke="#94a3b8" strokeWidth={1.5} />
+              <line x1={-10} y1={0} x2={10} y2={0} stroke="#f59e0b" strokeWidth={2} />
+              <line x1={0} y1={-10} x2={0} y2={10} stroke="#f59e0b" strokeWidth={2} />
+            </g>
+            {/* Fuel flow arrows */}
+            <text x={29} y={22} textAnchor="middle" fontSize={6} fontWeight={700} fill="#f59e0b">
+              {pumping ? '25 BAR' : 'DIESEL PUMP'}
+            </text>
+          </g>
+        );
+      }
+
+      case 'air_blower': {
+        const blowing = simRunning && active;
+        const angle = blowing ? (Date.now() / 6) % 360 : 0;
+        return (
+          <g>
+            {/* Centrifugal Fan Spiral Housing */}
+            <path
+              d="M -30,-30 C 10,-45 45,-15 45,15 C 45,40 10,42 -15,40 L -15,45 L -45,45 L -45,0 C -45,-20 -40,-25 -30,-30 Z"
+              fill="#059669"
+              stroke="#047857"
+              strokeWidth={1.8}
+            />
+            {/* Center Air Inlet */}
+            <circle cx={10} cy={6} r={20} fill="#1e293b" stroke="#10b981" strokeWidth={1.5} />
+            {/* Spinning Fan Blades */}
+            <g transform={`translate(10, 6) rotate(${angle})`}>
+              {[0, 45, 90, 135, 180, 225, 270, 315].map((a) => (
+                <line
+                  key={a}
+                  x1={0}
+                  y1={0}
+                  x2={16 * Math.cos((a * Math.PI) / 180)}
+                  y2={16 * Math.sin((a * Math.PI) / 180)}
+                  stroke="#34d399"
+                  strokeWidth={2}
+                />
+              ))}
+            </g>
+            <text x={-20} y={-10} fontSize={6} fontWeight={700} fill="#f8fafc">
+              FORCED DRAFT
+            </text>
+          </g>
+        );
+      }
+
+      case 'fuel_tank': {
+        return (
+          <g>
+            {/* Main Diesel Storage Tank */}
+            <rect x={-52} y={-42} width={104} height={84} rx={10} fill="#475569" stroke="#1e293b" strokeWidth={2} />
+            {/* Sight Glass tube on the right */}
+            <rect x={28} y={-30} width={12} height={60} rx={2} fill="#0f172a" stroke="#64748b" strokeWidth={1} />
+            {/* Diesel fluid inside sight glass */}
+            <rect x={30} y={-15} width={8} height={43} rx={1} fill="#d97706" />
+            {/* Tank Label and Capacity */}
+            <text x={-6} y={-12} textAnchor="middle" fontSize={8} fontWeight={700} fill="#f8fafc">
+              خزان ديزل 2000L
+            </text>
+            <text x={-6} y={4} textAnchor="middle" fontSize={6.5} fill="#fde68a">
+              DIESEL FUEL TANK
+            </text>
+            {/* High / Low level float markers */}
+            <circle cx={-30} cy={-24} r={3.5} fill="#22c55e" />
+            <text x={-22} y={-22} fontSize={6} fill="#e2e8f0">HI</text>
+            <circle cx={-30} cy={16} r={3.5} fill="#ef4444" />
+            <text x={-22} y={18} fontSize={6} fill="#e2e8f0">LO</text>
+          </g>
+        );
+      }
+
+      case 'electric_hoist': {
+        const hoisting = simRunning && active;
+        return (
+          <g>
+            {/* Hoist Trolley / Motor Assembly */}
+            <rect x={-70} y={-48} width={80} height={96} rx={6} fill="#eab308" stroke="#ca8a04" strokeWidth={2} />
+            {/* Motor cooling fins */}
+            {[-24, -8, 8, 24].map((y) => (
+              <line key={y} x1={-70} y1={y} x2={10} y2={y} stroke="#ca8a04" strokeWidth={1.5} />
+            ))}
+            {/* Wire Cable Drum on Right */}
+            <rect x={14} y={-36} width={54} height={72} rx={4} fill="#1e293b" stroke="#334155" strokeWidth={1.5} />
+            {/* Wound steel wire grooves */}
+            {[-24, -16, -8, 0, 8, 16, 24].map((y) => (
+              <line key={y} x1={18} y1={y} x2={64} y2={y} stroke="#94a3b8" strokeWidth={2} />
+            ))}
+            {/* Hanging steel cable & Crane Hook */}
+            <line x1={40} y1={36} x2={40} y2={56} stroke="#64748b" strokeWidth={3} />
+            <path
+              d="M 40,56 C 40,64 30,66 30,60 C 30,55 45,55 45,63 C 45,70 34,70 34,64"
+              fill="none"
+              stroke="#475569"
+              strokeWidth={3}
+              strokeLinecap="round"
+            />
+            {/* Capacity text */}
+            <rect x={-62} y={-38} width={64} height={18} rx={2} fill="#1e293b" />
+            <text x={-30} y={-26} textAnchor="middle" fontSize={7.5} fontWeight={700} fill="#facc15">
+              CRANE 5 TON
+            </text>
+            <text x={-30} y={-14} textAnchor="middle" fontSize={6} fill="#ffffff">
+              {hoisting ? 'تشغيل الرفع ⚡' : 'فرامل أوتوماتيكية'}
+            </text>
+          </g>
+        );
+      }
+
+      case 'forklift_controller_48v': {
+        const sasActive = simRunning && !runtime?.fault;
+        const pumpFiring = simRunning && Boolean(active || energized);
+        return (
+          <g>
+            {/* Curtis/Toyota Heavy Cast Aluminum Inverter Base */}
+            <rect x={-88} y={-58} width={176} height={116} rx={6} fill="#18181b" stroke="#3f3f46" strokeWidth={2} />
+            {/* Extruded cooling fins along top & bottom */}
+            {[-82, -68, -54, -40, -26, -12, 2, 16, 30, 44, 58, 72].map((fx) => (
+              <line key={fx} x1={fx} y1={-58} x2={fx} y2={-46} stroke="#71717a" strokeWidth={1.5} />
+            ))}
+            {/* Top high-current busbars & control inputs */}
+            {[-70, -45, -15, 15, 45, 70].map((tx) => (
+              <g key={tx}>
+                <line x1={tx} y1={-60} x2={tx} y2={-46} stroke="#e4e4e7" strokeWidth={2.2} />
+                <circle cx={tx} cy={-46} r={3} fill="#d97706" />
+              </g>
+            ))}
+            {/* Bottom power outputs */}
+            {[-50, -15, 20, 55].map((tx) => (
+              <g key={tx}>
+                <line x1={tx} y1={46} x2={tx} y2={60} stroke="#e4e4e7" strokeWidth={2.2} />
+                <circle cx={tx} cy={46} r={3} fill="#d97706" />
+              </g>
+            ))}
+            {/* Center Toyota SAS Badge */}
+            <rect x={-78} y={-32} width={156} height={64} rx={4} fill="#09090b" stroke="#27272a" strokeWidth={1} />
+            <rect x={-74} y={-28} width={80} height={18} rx={2} fill="#ea580c" />
+            <text x={-34} y={-16} textAnchor="middle" fontSize={8} fontWeight={700} fill="#ffffff">
+              TOYOTA SAS 48V
+            </text>
+            <text x={-72} y={3} fontSize={6.5} fill="#a1a1aa">
+              HYDRAULIC PUMP & MAST ECU
+            </text>
+            <text x={-72} y={15} fontSize={6} fill="#71717a">
+              MOSFET CHOPPER 48V / 400A
+            </text>
+            {/* System Status Indicators */}
+            <circle cx={42} cy={-20} r={4} fill={sasActive ? '#22c55e' : '#71717a'} />
+            <text x={50} y={-17} fontSize={6.5} fontWeight={700} fill="#22c55e">SAS OK</text>
+            <circle cx={42} cy={-8} r={4} fill={pumpFiring ? '#f59e0b' : '#71717a'} />
+            <text x={50} y={-5} fontSize={6.5} fontWeight={700} fill="#f59e0b">PUMP</text>
+            <circle cx={42} cy={4} r={4} fill={runtime?.fault ? '#ef4444' : '#71717a'} />
+            <text x={50} y={7} fontSize={6.5} fontWeight={700} fill="#ef4444">FAULT</text>
+            <rect x={38} y={14} width={34} height={12} rx={2} fill="#27272a" />
+            <text x={55} y={22} textAnchor="middle" fontSize={6} fontFamily="IBM Plex Mono, monospace" fill="#38bdf8">
+              48.2 V
+            </text>
+          </g>
+        );
+      }
+
+      case 'hydraulic_tilt_cyl': {
+        const ext = simRunning && Boolean(active || energized);
+        return (
+          <g>
+            {/* Base mounting clevis ear (pivots on chassis) */}
+            <circle cx={-68} cy={0} r={10} fill="#334155" stroke="#1e293b" strokeWidth={1.5} />
+            <circle cx={-68} cy={0} r={4.5} fill="#0f172a" />
+            {/* Heavy-duty Cylinder Barrel (Toyota industrial black/orange) */}
+            <rect x={-58} y={-18} width={76} height={36} rx={4} fill="#1e293b" stroke="#334155" strokeWidth={1.8} />
+            {/* Hydraulic Ports FWD(A) & BCK(B) at bottom */}
+            <line x1={-50} y1={18} x2={-50} y2={40} stroke="#ea580c" strokeWidth={3.5} />
+            <line x1={50} y1={18} x2={50} y2={40} stroke="#ea580c" strokeWidth={3.5} />
+            {/* Chrome Piston Rod extending towards mast */}
+            <rect x={18} y={-8} width={42 + (ext ? 12 : 0)} height={16} rx={2} fill="#e2e8f0" stroke="#94a3b8" strokeWidth={1} />
+            {/* Rod end clevis mounting eye (attaches to mast) */}
+            <circle cx={60 + (ext ? 12 : 0)} cy={0} r={10} fill="#334155" stroke="#1e293b" strokeWidth={1.5} />
+            <circle cx={60 + (ext ? 12 : 0)} cy={0} r={4.5} fill="#0f172a" />
+            {/* Label */}
+            <text x={-20} y={-4} textAnchor="middle" fontSize={6.5} fontWeight={700} fill="#f8fafc">
+              MAST TILT
+            </text>
+            <text x={-20} y={6} textAnchor="middle" fontSize={5.5} fill="#fb923c">
+              {ext ? 'إمالة +6° ◀' : 'وضع عمودي 0°'}
+            </text>
+          </g>
+        );
+      }
     }
   };
 
@@ -1508,6 +1916,7 @@ export const RealisticComponent2D: React.FC<RealisticComponent2DProps> = ({
             {isExport &&
               component.type !== 'supply_3ph' &&
               component.type !== 'supply_1ph' &&
+              component.type !== 'supply_dc48' &&
               component.type !== 'supply_dc24' &&
               component.type !== 'supply_dc12' && (
                 <text

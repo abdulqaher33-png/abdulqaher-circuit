@@ -187,6 +187,39 @@ export const SchematicSymbol: React.FC<SchematicSymbolProps> = ({
         );
       }
 
+      case 'supply_dc48': {
+        return (
+          <g>
+            <rect
+              x={-60}
+              y={-28}
+              width={120}
+              height={44}
+              rx={4}
+              fill={isExport ? '#f8fafc' : 'rgba(234,88,12,0.08)'}
+              stroke={ink}
+              strokeWidth={1.8}
+            />
+            {/* Battery IEC cell lines in middle */}
+            <line x1={-12} y1={-12} x2={-12} y2={12} stroke={ink} strokeWidth={2.5} />
+            <line x1={-4} y1={-6} x2={-4} y2={6} stroke={ink} strokeWidth={1.2} />
+            <line x1={4} y1={-12} x2={4} y2={12} stroke={ink} strokeWidth={2.5} />
+            <line x1={12} y1={-6} x2={12} y2={6} stroke={ink} strokeWidth={1.2} />
+            <text x={0} y={-16} textAnchor="middle" fontSize={8} fontWeight={700} fill={ink}>
+              48V DC BATTERY
+            </text>
+            <line x1={-35} y1={16} x2={-35} y2={40} stroke="#dc2626" strokeWidth={2} />
+            <text x={-35} y={6} textAnchor="middle" fontSize={8.5} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill="#dc2626">
+              +48V
+            </text>
+            <line x1={35} y1={16} x2={35} y2={40} stroke="#18181b" strokeWidth={2} />
+            <text x={35} y={6} textAnchor="middle" fontSize={8.5} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={ink}>
+              -0V
+            </text>
+          </g>
+        );
+      }
+
       case 'mcb_3p': {
         const autoTripped = simRunning && Boolean(interactive?.trippedAuto?.[component.id]);
         const isClosed = simRunning
@@ -1800,6 +1833,255 @@ export const SchematicSymbol: React.FC<SchematicSymbolProps> = ({
           </g>
         );
       }
+
+      case 'plc_cpu': {
+        const run = simRunning && !runtime?.fault;
+        return (
+          <g>
+            <rect
+              x={-88}
+              y={-56}
+              width={176}
+              height={112}
+              rx={3}
+              fill={isExport ? '#ffffff' : 'rgba(14, 165, 233, 0.05)'}
+              stroke={run ? activeStroke : ink}
+              strokeWidth={1.8}
+            />
+            {/* Dividing bar between inputs & outputs */}
+            <line x1={-88} y1={0} x2={88} y2={0} stroke={mutedInk} strokeWidth={1} strokeDasharray="3 3" />
+            <text x={0} y={-10} textAnchor="middle" fontSize={10} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={run ? activeStroke : ink}>
+              PLC CPU 1200
+            </text>
+            <text x={0} y={16} textAnchor="middle" fontSize={7.5} fill={mutedInk}>
+              INPUTS (24V DC) / OUTPUTS (RELAY)
+            </text>
+            {/* Terminal lead stubs */}
+            {[-70, -50, -30, -10, 10, 30, 50, 70].map((tx) => (
+              <line key={tx} x1={tx} y1={-60} x2={tx} y2={-56} stroke={ink} strokeWidth={1.5} />
+            ))}
+            {[-60, -30, 0, 30, 60].map((tx) => (
+              <line key={tx} x1={tx} y1={56} x2={tx} y2={60} stroke={ink} strokeWidth={1.5} />
+            ))}
+          </g>
+        );
+      }
+
+      case 'hmi_touch': {
+        return (
+          <g>
+            <rect
+              x={-70}
+              y={-46}
+              width={140}
+              height={92}
+              rx={4}
+              fill={isExport ? '#ffffff' : 'rgba(148, 163, 184, 0.08)'}
+              stroke={simRunning ? activeStroke : ink}
+              strokeWidth={1.6}
+            />
+            <rect x={-58} y={-34} width={116} height={68} rx={2} fill="none" stroke={mutedInk} strokeWidth={1} />
+            <text x={0} y={0} textAnchor="middle" fontSize={9.5} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={ink}>
+              [ HMI PANEL ]
+            </text>
+            <line x1={-45} y1={46} x2={-45} y2={50} stroke={ink} strokeWidth={1.5} />
+            <line x1={0} y1={46} x2={0} y2={50} stroke={ink} strokeWidth={1.5} />
+            <line x1={45} y1={46} x2={45} y2={50} stroke={ink} strokeWidth={1.5} />
+          </g>
+        );
+      }
+
+      case 'programming_pc': {
+        return (
+          <g>
+            <rect x={-48} y={-36} width={96} height={60} rx={3} fill="none" stroke={ink} strokeWidth={1.5} />
+            <polygon points="-56,24 56,24 46,38 -46,38" fill="none" stroke={ink} strokeWidth={1.5} />
+            <text x={0} y={-4} textAnchor="middle" fontSize={8} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={ink}>
+              PG / PC
+            </text>
+            <line x1={0} y1={38} x2={0} y2={45} stroke={ink} strokeWidth={1.5} />
+            <line x1={40} y1={38} x2={40} y2={45} stroke={ink} strokeWidth={1.5} />
+          </g>
+        );
+      }
+
+      case 'burner_flame': {
+        const firing = Boolean(simRunning && (active || energized));
+        return (
+          <g>
+            <rect
+              x={-72}
+              y={-46}
+              width={144}
+              height={92}
+              rx={4}
+              fill={firing ? 'rgba(239, 68, 68, 0.12)' : isExport ? '#ffffff' : 'transparent'}
+              stroke={firing ? dangerRed : ink}
+              strokeWidth={1.8}
+            />
+            {/* Burner Flame IEC graphic */}
+            <path d="M 0,-14 Q 16,-6 24,0 Q 16,6 0,14 Q 8,0 0,-14 Z" fill={firing ? dangerRed : 'none'} stroke={firing ? dangerRed : ink} strokeWidth={1.5} />
+            <text x={0} y={24} textAnchor="middle" fontSize={8} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={firing ? dangerRed : ink}>
+              BOILER BURNER
+            </text>
+            {/* Terminal lead stubs */}
+            {[-50, -20, 15, 50].map((tx) => (
+              <line key={tx} x1={tx} y1={-55} x2={tx} y2={-46} stroke={ink} strokeWidth={1.5} />
+            ))}
+            {[-50, 50].map((tx) => (
+              <line key={tx} x1={tx} y1={46} x2={tx} y2={55} stroke={ink} strokeWidth={1.5} />
+            ))}
+          </g>
+        );
+      }
+
+      case 'flame_sensor': {
+        const detected = Boolean(simRunning && (active || energized));
+        return (
+          <g>
+            <circle cx={0} cy={-2} r={22} fill="none" stroke={detected ? activeStroke : ink} strokeWidth={1.6} />
+            {/* Photocell symbol */}
+            <line x1={-12} y1={-2} x2={12} y2={-2} stroke={ink} strokeWidth={1.5} />
+            <line x1={-6} y1={-16} x2={-2} y2={-8} stroke={detected ? liveAmber : ink} strokeWidth={1.5} />
+            <line x1={2} y1={-18} x2={6} y2={-10} stroke={detected ? liveAmber : ink} strokeWidth={1.5} />
+            <polygon points="-4,-7 -1,-8 -3,-11" fill={detected ? liveAmber : ink} />
+            <polygon points="4,-9 7,-10 5,-13" fill={detected ? liveAmber : ink} />
+            <text x={0} y={12} textAnchor="middle" fontSize={7} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={ink}>
+              UV
+            </text>
+            <line x1={-25} y1={20} x2={-25} y2={35} stroke={ink} strokeWidth={1.5} />
+            <line x1={0} y1={20} x2={0} y2={35} stroke={ink} strokeWidth={1.5} />
+            <line x1={25} y1={20} x2={25} y2={35} stroke={ink} strokeWidth={1.5} />
+          </g>
+        );
+      }
+
+      case 'diesel_pump': {
+        const pumping = Boolean(simRunning && active);
+        return (
+          <g>
+            {/* Pump circle */}
+            <circle cx={20} cy={0} r={20} fill="none" stroke={pumping ? okEmerald : ink} strokeWidth={1.8} />
+            <polygon points="12,-12 36,0 12,12" fill={pumping ? okEmerald : ink} />
+            {/* Motor circle */}
+            <circle cx={-24} cy={0} r={18} fill="none" stroke={pumping ? okEmerald : ink} strokeWidth={1.6} />
+            <text x={-24} y={3} textAnchor="middle" fontSize={9} fontWeight={700} fill={ink}>M</text>
+            <line x1={-6} y1={0} x2={0} y2={0} stroke={ink} strokeWidth={2} />
+            {/* Stubs */}
+            {[-35, 0, 35].map((tx) => (
+              <line key={tx} x1={tx} y1={-45} x2={tx} y2={-25} stroke={ink} strokeWidth={1.5} />
+            ))}
+            <line x1={-45} y1={25} x2={-45} y2={45} stroke={ink} strokeWidth={1.5} />
+            <line x1={45} y1={25} x2={45} y2={45} stroke={ink} strokeWidth={1.5} />
+          </g>
+        );
+      }
+
+      case 'air_blower': {
+        const blowing = Boolean(simRunning && active);
+        return (
+          <g>
+            <circle cx={0} cy={0} r={24} fill="none" stroke={blowing ? okEmerald : ink} strokeWidth={1.8} />
+            <path d="M -12,-8 C 0,-16 12,-8 16,0 C 12,8 0,16 -12,8" fill="none" stroke={blowing ? okEmerald : ink} strokeWidth={1.8} />
+            <text x={0} y={15} textAnchor="middle" fontSize={7} fontWeight={700} fill={ink}>BLOWER</text>
+            {[-30, 0, 30].map((tx) => (
+              <line key={tx} x1={tx} y1={-45} x2={tx} y2={-24} stroke={ink} strokeWidth={1.5} />
+            ))}
+            <line x1={0} y1={24} x2={0} y2={45} stroke={ink} strokeWidth={1.5} />
+          </g>
+        );
+      }
+
+      case 'fuel_tank': {
+        return (
+          <g>
+            <rect x={-46} y={-38} width={92} height={76} rx={6} fill="none" stroke={ink} strokeWidth={1.8} />
+            <line x1={-46} y1={10} x2={46} y2={10} stroke={liveAmber} strokeWidth={1.5} strokeDasharray="4 2" />
+            <text x={0} y={-8} textAnchor="middle" fontSize={8} fontWeight={700} fill={ink}>FUEL TANK</text>
+            <text x={0} y={24} textAnchor="middle" fontSize={6.5} fill={liveAmber}>DIESEL</text>
+            {/* Stubs */}
+            <line x1={-30} y1={-50} x2={-30} y2={-38} stroke={ink} strokeWidth={1.5} />
+            <line x1={30} y1={-50} x2={30} y2={-38} stroke={ink} strokeWidth={1.5} />
+            <line x1={-40} y1={38} x2={-40} y2={50} stroke={ink} strokeWidth={1.5} />
+            <line x1={40} y1={38} x2={40} y2={50} stroke={ink} strokeWidth={1.5} />
+          </g>
+        );
+      }
+
+      case 'electric_hoist': {
+        const hoisting = Boolean(simRunning && active);
+        return (
+          <g>
+            {/* Motor Circle with M and Brake Symbol */}
+            <circle cx={-24} cy={0} r={22} fill="none" stroke={hoisting ? liveAmber : ink} strokeWidth={1.8} />
+            <text x={-24} y={3} textAnchor="middle" fontSize={11} fontWeight={700} fill={ink}>M</text>
+            <text x={-24} y={13} textAnchor="middle" fontSize={6.5} fontWeight={700} fill={mutedInk}>3~</text>
+            {/* Drum & Hook */}
+            <rect x={6} y={-16} width={36} height={32} rx={2} fill="none" stroke={ink} strokeWidth={1.5} />
+            <line x1={24} y1={16} x2={24} y2={36} stroke={ink} strokeWidth={2} />
+            <path d="M 24,36 C 24,42 16,44 16,40 C 16,36 28,36 28,42" fill="none" stroke={ink} strokeWidth={2} />
+            {/* Brake shoe symbol */}
+            <path d="M -44,-8 C -40,-16 -40,16 -44,8" fill="none" stroke={dangerRed} strokeWidth={2} />
+            {/* Stubs */}
+            {[-50, -20, 10, 45].map((tx) => (
+              <line key={tx} x1={tx} y1={-60} x2={tx} y2={-30} stroke={ink} strokeWidth={1.5} />
+            ))}
+            <line x1={-35} y1={30} x2={-35} y2={60} stroke={ink} strokeWidth={1.5} />
+            <line x1={35} y1={30} x2={35} y2={60} stroke={ink} strokeWidth={1.5} />
+          </g>
+        );
+      }
+
+      case 'forklift_controller_48v': {
+        const sasActive = simRunning && !runtime?.fault;
+        return (
+          <g>
+            <rect
+              x={-88}
+              y={-56}
+              width={176}
+              height={112}
+              rx={4}
+              fill={isExport ? '#ffffff' : 'rgba(234, 88, 12, 0.05)'}
+              stroke={sasActive ? activeStroke : ink}
+              strokeWidth={1.8}
+            />
+            <text x={0} y={-10} textAnchor="middle" fontSize={9.5} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={sasActive ? activeStroke : ink}>
+              TOYOTA SAS 48V ECU
+            </text>
+            <text x={0} y={6} textAnchor="middle" fontSize={7} fill={mutedInk}>
+              TRACTION & HYDRAULIC MAST CONTROLLER
+            </text>
+            {/* Lead stubs top */}
+            {[-70, -45, -15, 15, 45, 70].map((tx) => (
+              <line key={tx} x1={tx} y1={-60} x2={tx} y2={-56} stroke={ink} strokeWidth={1.5} />
+            ))}
+            {/* Lead stubs bottom */}
+            {[-50, -15, 20, 55].map((tx) => (
+              <line key={tx} x1={tx} y1={56} x2={tx} y2={60} stroke={ink} strokeWidth={1.5} />
+            ))}
+          </g>
+        );
+      }
+
+      case 'hydraulic_tilt_cyl': {
+        const hColor = '#ea580c';
+        return (
+          <g>
+            <line x1={-50} y1={22} x2={-50} y2={40} stroke={hColor} strokeWidth={2.2} />
+            <line x1={50} y1={22} x2={50} y2={40} stroke={hColor} strokeWidth={2.2} />
+            <rect x={-58} y={-18} width={76} height={36} rx={3} fill="none" stroke={ink} strokeWidth={1.8} />
+            <line x1={-20} y1={-18} x2={-20} y2={18} stroke={ink} strokeWidth={2} />
+            <line x1={-20} y1={0} x2={58} y2={0} stroke={ink} strokeWidth={3} />
+            {/* Tilt arrows */}
+            <path d="M 28,-10 L 36,-10 L 32,-16 Z" fill={hColor} />
+            <path d="M 44,10 L 36,10 L 40,16 Z" fill={hColor} />
+            <text x={-24} y={28} textAnchor="middle" fontSize={7} fontWeight={700} fill={hColor}>
+              TILT (A/B)
+            </text>
+          </g>
+        );
+      }
     }
   };
 
@@ -1826,6 +2108,7 @@ export const SchematicSymbol: React.FC<SchematicSymbolProps> = ({
             />
             {component.type !== 'supply_3ph' &&
               component.type !== 'supply_1ph' &&
+              component.type !== 'supply_dc48' &&
               component.type !== 'supply_dc24' &&
               component.type !== 'supply_dc12' && (
                 <text

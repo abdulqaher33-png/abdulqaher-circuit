@@ -25,6 +25,8 @@ const PHASE_UNIT_PHASOR: Record<Potential, Phasor> = {
   L3: { re: -0.5, im: 0.8660254 }, // +120 deg
   N: { re: 0, im: 0 },
   PE: { re: 0, im: 0 },
+  P48: { re: 1, im: 0 },
+  N48: { re: 0, im: 0 },
   P24: { re: 1, im: 0 },
   N24: { re: 0, im: 0 },
   P12: { re: 1, im: 0 },
@@ -54,7 +56,12 @@ const FLUID_PORT_MAP: Partial<Record<ComponentType, Set<string>>> = {
   pressure_gauge: new Set(['P']),
   cylinder_single: new Set(['A']),
   cylinder_double: new Set(['A', 'B']),
+  hydraulic_tilt_cyl: new Set(['A', 'B']),
   hydraulic_motor: new Set(['A', 'B']),
+  burner_flame: new Set(['FUEL_IN', 'AIR_IN']),
+  diesel_pump: new Set(['IN_FUEL', 'OUT_FUEL']),
+  air_blower: new Set(['AIR_OUT']),
+  fuel_tank: new Set(['SUPPLY', 'RETURN']),
 };
 
 function isFluidTerminal(type: ComponentType, termId: string): boolean {
@@ -699,7 +706,14 @@ export function stepSimulation(
           addPot(c.id, 'L', 'L1');
           addPot(c.id, 'N', 'N');
           addPot(c.id, 'PE', 'PE');
-        } else if (c.type === 'supply_dc24') {
+        } else if (c.type === 'supply_dc48') {
+          addPot(c.id, 'P48', 'P48');
+          addPot(c.id, 'N48', 'N48');
+        } else if (c.type === 'supply_dc48') {
+      const k = termKey(c.id, 'P48');
+      distFromSupply.set(k, 0);
+      bfsQueue.push(k);
+    } else if (c.type === 'supply_dc24') {
           addPot(c.id, 'P24', 'P24');
           addPot(c.id, 'N24', 'N24');
         } else if (c.type === 'supply_dc12') {
@@ -2642,7 +2656,8 @@ export function stepSimulation(
         rt.fluidMedium = nA.medium;
         break;
       }
-      case 'cylinder_double': {
+      case 'cylinder_double':
+      case 'hydraulic_tilt_cyl': {
         const nA = getFluidNode(termKey(c.id, 'A'));
         const nB = getFluidNode(termKey(c.id, 'B'));
         const pA = nA.p;
@@ -2694,6 +2709,78 @@ export function stepSimulation(
         }
         rt.pressureBar = Number(Math.max(nA.p, nB.p).toFixed(1));
         rt.fluidMedium = 'oil';
+        break;
+      }
+
+      case 'plc_cpu': {
+        const pL = getTermPots(c.id, 'L+');
+        const pM = getTermPots(c.id, 'M');
+        const hasDc24 = (pL.includes('P24') && pM.includes('N24')) || (pL.length > 0 && pM.length > 0);
+        rt.energized = Boolean(hasDc24);
+        rt.active = Boolean(hasDc24);
+        break;
+      }
+
+      case 'burner_flame': {
+        const pL = getTermPots(c.id, 'L');
+        const pN = getTermPots(c.id, 'N');
+        const hasAc = pL.length > 0 && pN.length > 0;
+        rt.energized = hasAc;
+        rt.active = hasAc;
+        break;
+      }
+
+      case 'flame_sensor': {
+        const pV = getTermPots(c.id, 'V+');
+        const pG = getTermPots(c.id, 'GND');
+        const pSig = getTermPots(c.id, 'SIG');
+        rt.energized = pV.length > 0 || pSig.length > 0;
+        rt.active = rt.energized;
+        break;
+      }
+
+      case 'diesel_pump': {
+        const pU = getPhase(getTermPots(c.id, 'U'));
+        const pV = getPhase(getTermPots(c.id, 'V'));
+        const pW = getPhase(getTermPots(c.id, 'W'));
+        const running = Boolean(pU && pV && pW && pU !== pV && pV !== pW && pU !== pW);
+        rt.energized = running;
+        rt.active = running;
+        rt.rpm = running ? 1450 : 0;
+        rt.currentAmps = running ? 4.2 : 0;
+        break;
+      }
+
+      case 'air_blower': {
+        const pU = getPhase(getTermPots(c.id, 'U'));
+        const pV = getPhase(getTermPots(c.id, 'V'));
+        const pW = getPhase(getTermPots(c.id, 'W'));
+        const running = Boolean(pU && pV && pW && pU !== pV && pV !== pW && pU !== pW);
+        rt.energized = running;
+        rt.active = running;
+        rt.rpm = running ? 2850 : 0;
+        rt.currentAmps = running ? 5.8 : 0;
+        break;
+      }
+
+      case 'electric_hoist': {
+        const pU = getPhase(getTermPots(c.id, 'U'));
+        const pV = getPhase(getTermPots(c.id, 'V'));
+        const pW = getPhase(getTermPots(c.id, 'W'));
+        const running = Boolean(pU && pV && pW && pU !== pV && pV !== pW && pU !== pW);
+        rt.energized = running;
+        rt.active = running;
+        rt.rpm = running ? 960 : 0;
+        rt.currentAmps = running ? 12.5 : 0;
+        break;
+      }
+
+      case 'forklift_controller_48v': {
+        const pPlus = getTermPots(c.id, 'B+');
+        const pMinus = getTermPots(c.id, 'B-');
+        const has48v = (pPlus.includes('P48') && pMinus.includes('N48')) || (pPlus.length > 0 && pMinus.length > 0);
+        rt.energized = Boolean(has48v);
+        rt.active = Boolean(has48v);
         break;
       }
     }

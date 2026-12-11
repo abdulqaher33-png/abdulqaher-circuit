@@ -619,4 +619,456 @@ export const CIRCUIT_TEMPLATES: CircuitTemplate[] = [
       { id: 'w18', fromComponentId: 'hv1', fromTerminalId: 'Y1B', toComponentId: 'hv1', toTerminalId: 'Y2B', wireType: 'N', waypoints: [{ x: 600, y: 440 }, { x: 720, y: 440 }] },
     ],
   },
+
+  // === 11. STEAM BOILER WITH DIESEL BURNER & FLAME SENSOR ===
+  {
+    id: 'steam_boiler_diesel',
+    titleAr: 'غلاية بخار صناعية أوتوماتيكية بنظام الديزل والشعلة',
+    subtitleAr: 'شعلة احتراق + حساس كشف اللهب UV + مضخة ديزل + مروحة هواء قسري + خزان وقود',
+    categoryAr: 'الميكاترونكس والتحكم المتقدم',
+    descriptionAr:
+      'نظام متكامل لغلاية بخار صناعية: شعلة احتراق ديزل أوتوماتيكية مع مراقبة اللهب بحساس الأشعة فوق البنفسجية UV، مضخة تغذية ديزل بضغط عالٍ، مروحة دفع هواء الاحتراق القسري، وخزان ديزل مع حماية المستوى لمنع تشغيل المضخة فارغة.',
+    components: [
+      { id: 'sup', type: 'supply_3ph', tag: 'X1', label: 'مصدر رئيسي 380V', x: 200, y: 70, rotation: 0, props: {} },
+      { id: 'q_pmp', type: 'mcb_3p', tag: 'Q1', label: 'قاطع مضخة الديزل', x: 140, y: 170, rotation: 0, props: { initialOn: true, tripCurrent: 16 } },
+      { id: 'p_dsl', type: 'diesel_pump', tag: 'P_DSL', label: 'مضخة وقود الديزل', x: 140, y: 290, rotation: 0, props: {} },
+      { id: 'q_blw', type: 'mcb_3p', tag: 'Q2', label: 'قاطع مروحة الهواء', x: 320, y: 170, rotation: 0, props: { initialOn: true, tripCurrent: 16 } },
+      { id: 'blow', type: 'air_blower', tag: 'BLOW', label: 'مروحة دفع الهواء', x: 320, y: 290, rotation: 0, props: {} },
+      { id: 'tank', type: 'fuel_tank', tag: 'TANK', label: 'خزان ديزل رئيسي', x: 140, y: 460, rotation: 0, props: {} },
+      { id: 'q_ctl', type: 'mcb_1p', tag: 'Q3', label: 'قاطع تحكم الشعلة', x: 520, y: 140, rotation: 0, props: { initialOn: true, tripCurrent: 6 } },
+      { id: 'burn', type: 'burner_flame', tag: 'BURN', label: 'شعلة الغلاية (Burner)', x: 520, y: 290, rotation: 0, props: {} },
+      { id: 'fs', type: 'flame_sensor', tag: 'FS', label: 'حساس كشف اللهب UV', x: 740, y: 290, rotation: 0, props: {} },
+      { id: 'sb_stop', type: 'pushbutton_nc', tag: 'SB1', label: 'إيقاف الغلاية', x: 520, y: 460, rotation: 0, props: {} },
+      { id: 'sb_start', type: 'pushbutton_no', tag: 'SB2', label: 'تشغيل الشعلة', x: 640, y: 460, rotation: 0, props: {} },
+      { id: 'hl_flm', type: 'pilot_lamp', tag: 'HL1', label: 'بيان اللهب نشط', x: 760, y: 460, rotation: 0, props: { lampColor: 'amber' } },
+    ],
+    wires: [
+      // Diesel Pump Power
+      { id: 'w1', fromComponentId: 'sup', fromTerminalId: 'L1', toComponentId: 'q_pmp', toTerminalId: '1', wireType: 'L1' },
+      { id: 'w2', fromComponentId: 'sup', fromTerminalId: 'L2', toComponentId: 'q_pmp', toTerminalId: '3', wireType: 'L2' },
+      { id: 'w3', fromComponentId: 'sup', fromTerminalId: 'L3', toComponentId: 'q_pmp', toTerminalId: '5', wireType: 'L3' },
+      { id: 'w4', fromComponentId: 'q_pmp', fromTerminalId: '2', toComponentId: 'p_dsl', toTerminalId: 'U', wireType: 'L1' },
+      { id: 'w5', fromComponentId: 'q_pmp', fromTerminalId: '4', toComponentId: 'p_dsl', toTerminalId: 'V', wireType: 'L2' },
+      { id: 'w6', fromComponentId: 'q_pmp', fromTerminalId: '6', toComponentId: 'p_dsl', toTerminalId: 'W', wireType: 'L3' },
+
+      // Blower Fan Power
+      { id: 'w7', fromComponentId: 'sup', fromTerminalId: 'L1', toComponentId: 'q_blw', toTerminalId: '1', wireType: 'L1', waypoints: [{ x: 120, y: 110 }, { x: 300, y: 110 }] },
+      { id: 'w8', fromComponentId: 'sup', fromTerminalId: 'L2', toComponentId: 'q_blw', toTerminalId: '3', wireType: 'L2', waypoints: [{ x: 160, y: 120 }, { x: 320, y: 120 }] },
+      { id: 'w9', fromComponentId: 'sup', fromTerminalId: 'L3', toComponentId: 'q_blw', toTerminalId: '5', wireType: 'L3', waypoints: [{ x: 200, y: 130 }, { x: 340, y: 130 }] },
+      { id: 'w10', fromComponentId: 'q_blw', fromTerminalId: '2', toComponentId: 'blow', toTerminalId: 'U', wireType: 'L1' },
+      { id: 'w11', fromComponentId: 'q_blw', fromTerminalId: '4', toComponentId: 'blow', toTerminalId: 'V', wireType: 'L2' },
+      { id: 'w12', fromComponentId: 'q_blw', fromTerminalId: '6', toComponentId: 'blow', toTerminalId: 'W', wireType: 'L3' },
+
+      // Piping: Fuel Tank -> Pump -> Burner
+      { id: 'w13', fromComponentId: 'tank', fromTerminalId: 'SUPPLY', toComponentId: 'p_dsl', toTerminalId: 'IN_FUEL', wireType: 'hydraulic' },
+      { id: 'w14', fromComponentId: 'p_dsl', fromTerminalId: 'OUT_FUEL', toComponentId: 'burn', toTerminalId: 'FUEL_IN', wireType: 'hydraulic', waypoints: [{ x: 185, y: 350 }, { x: 470, y: 350 }] },
+      // Air Duct: Blower -> Burner
+      { id: 'w15', fromComponentId: 'blow', fromTerminalId: 'AIR_OUT', toComponentId: 'burn', toTerminalId: 'AIR_IN', wireType: 'pneumatic', waypoints: [{ x: 320, y: 370 }, { x: 570, y: 370 }] },
+
+      // Optical Flame Sensor Feedback
+      { id: 'w16', fromComponentId: 'fs', fromTerminalId: 'SIG', toComponentId: 'burn', toTerminalId: 'FLAME_IN', wireType: 'control', waypoints: [{ x: 765, y: 250 }, { x: 570, y: 250 }] },
+
+      // Burner 220V Control Sequence
+      { id: 'w17', fromComponentId: 'sup', fromTerminalId: 'L1', toComponentId: 'q_ctl', toTerminalId: '1', wireType: 'control', waypoints: [{ x: 120, y: 110 }, { x: 520, y: 110 }] },
+      { id: 'w18', fromComponentId: 'q_ctl', fromTerminalId: '2', toComponentId: 'sb_stop', toTerminalId: '1', wireType: 'control', waypoints: [{ x: 520, y: 180 }, { x: 440, y: 180 }, { x: 440, y: 460 }] },
+      { id: 'w19', fromComponentId: 'sb_stop', fromTerminalId: '2', toComponentId: 'sb_start', toTerminalId: '3', wireType: 'control' },
+      { id: 'w20', fromComponentId: 'sb_start', fromTerminalId: '4', toComponentId: 'burn', toTerminalId: 'L', wireType: 'control', waypoints: [{ x: 640, y: 520 }, { x: 470, y: 520 }, { x: 470, y: 235 }] },
+      { id: 'w21', fromComponentId: 'burn', fromTerminalId: 'IGN', toComponentId: 'hl_flm', toTerminalId: 'X1', wireType: 'control', waypoints: [{ x: 535, y: 220 }, { x: 760, y: 220 }, { x: 760, y: 420 }] },
+
+      // Neutral Return
+      { id: 'w22', fromComponentId: 'sup', fromTerminalId: 'N', toComponentId: 'burn', toTerminalId: 'N', wireType: 'N', waypoints: [{ x: 240, y: 90 }, { x: 500, y: 90 }, { x: 500, y: 235 }] },
+      { id: 'w23', fromComponentId: 'burn', fromTerminalId: 'N', toComponentId: 'hl_flm', toTerminalId: 'X2', wireType: 'N', waypoints: [{ x: 500, y: 90 }, { x: 800, y: 90 }, { x: 800, y: 500 }, { x: 760, y: 500 }] },
+      { id: 'w24', fromComponentId: 'burn', fromTerminalId: 'N', toComponentId: 'fs', toTerminalId: 'GND', wireType: 'N', waypoints: [{ x: 500, y: 90 }, { x: 740, y: 90 }, { x: 740, y: 325 }] },
+    ],
+  },
+
+  // === 12. MECHATRONICS SMART PLC & HMI CONVEYOR SORTER ===
+  {
+    id: 'plc_conveyor_sorter',
+    titleAr: 'نظام ميكاترونكس ذكي بـ PLC وشاشة HMI وسير فرز',
+    subtitleAr: 'وحدة PLC S7-1200 + شاشة HMI + حساس تقاربي + أسطوانة نيوماتيك لفرز المنتجات',
+    categoryAr: 'الميكاترونكس والتحكم المتقدم',
+    descriptionAr:
+      'محطة فرز ميكاترونكس صناعية: وحدة PLC مبرمجة تقرأ إشارة حساس التقارب (Proximity Sensor) عند وصول القطعة على خط الإنتاج، وتشغل محرك السير KM1 ثم تطلق أسطوانة النيوماتيك لدفع القطعة، مع ربط كامل مع شاشة لمس HMI وحاسوب برمجة PG/PC.',
+    components: [
+      { id: 'ps24', type: 'supply_dc24', tag: 'G1', label: 'تغذية 24V DC', x: 160, y: 90, rotation: 0, props: {} },
+      { id: 'plc', type: 'plc_cpu', tag: 'PLC1', label: 'وحدة التحكم PLC CPU', x: 440, y: 220, rotation: 0, props: { runMode: true } },
+      { id: 'hmi', type: 'hmi_touch', tag: 'HMI1', label: 'شاشة اللمس الصناعية', x: 740, y: 160, rotation: 0, props: {} },
+      { id: 'pc', type: 'programming_pc', tag: 'PC1', label: 'محطة البرمجة TIA', x: 940, y: 160, rotation: 0, props: {} },
+      { id: 'prox', type: 'proximity_sensor', tag: 'B1', label: 'حساس كشف القطع', x: 160, y: 260, rotation: 0, props: {} },
+      { id: 'sb_run', type: 'pushbutton_no', tag: 'SB1', label: 'تشغيل الخط', x: 160, y: 380, rotation: 0, props: {} },
+      { id: 'estop', type: 'estop_nc', tag: 'ES1', label: 'طوارئ الخط', x: 160, y: 500, rotation: 0, props: {} },
+      { id: 'km_conv', type: 'contactor_coil', tag: 'KM1', label: 'سير النقل', x: 400, y: 460, rotation: 0, props: { coilVoltage: '24V DC' } },
+      { id: 'v_push', type: 'valve_5_2_sol', tag: 'YV1', label: 'صمام فرز القطع', x: 620, y: 460, rotation: 0, props: { coilVoltage: '24V DC' } },
+      { id: 'cyl_sort', type: 'cylinder_double', tag: 'CYL1', label: 'أسطوانة ذراع الفرز', x: 840, y: 460, rotation: 0, props: { strokeMm: 150 } },
+      { id: 'hl_run', type: 'pilot_lamp', tag: 'HL1', label: 'بيان التشغيل', x: 400, y: 590, rotation: 0, props: { lampColor: 'green' } },
+    ],
+    wires: [
+      // 24V Supply to PLC CPU Power
+      { id: 'w1', fromComponentId: 'ps24', fromTerminalId: 'P24', toComponentId: 'plc', toTerminalId: 'L+', wireType: 'control' },
+      { id: 'w2', fromComponentId: 'ps24', fromTerminalId: 'N24', toComponentId: 'plc', toTerminalId: 'M', wireType: 'N' },
+      { id: 'w3', fromComponentId: 'ps24', fromTerminalId: 'P24', toComponentId: 'plc', toTerminalId: '1L', wireType: 'control', waypoints: [{ x: 160, y: 150 }, { x: 320, y: 150 }, { x: 320, y: 320 }, { x: 380, y: 320 }] },
+
+      // Digital Inputs (DI) Wiring
+      { id: 'w4', fromComponentId: 'ps24', fromTerminalId: 'P24', toComponentId: 'sb_run', toTerminalId: '3', wireType: 'control', waypoints: [{ x: 120, y: 130 }, { x: 120, y: 340 }, { x: 160, y: 340 }] },
+      { id: 'w5', fromComponentId: 'sb_run', fromTerminalId: '4', toComponentId: 'plc', toTerminalId: 'I0.0', wireType: 'control', waypoints: [{ x: 160, y: 420 }, { x: 260, y: 420 }, { x: 260, y: 140 }, { x: 410, y: 140 }] },
+      { id: 'w6', fromComponentId: 'ps24', fromTerminalId: 'P24', toComponentId: 'estop', toTerminalId: '1', wireType: 'control', waypoints: [{ x: 120, y: 130 }, { x: 120, y: 460 }, { x: 160, y: 460 }] },
+      { id: 'w7', fromComponentId: 'estop', fromTerminalId: '2', toComponentId: 'plc', toTerminalId: 'I0.1', wireType: 'control', waypoints: [{ x: 160, y: 540 }, { x: 280, y: 540 }, { x: 280, y: 150 }, { x: 430, y: 150 }] },
+
+      // Proximity Sensor Wiring
+      { id: 'w8', fromComponentId: 'ps24', fromTerminalId: 'P24', toComponentId: 'prox', toTerminalId: 'L', wireType: 'control', waypoints: [{ x: 140, y: 130 }, { x: 140, y: 220 }] },
+      { id: 'w9', fromComponentId: 'ps24', fromTerminalId: 'N24', toComponentId: 'prox', toTerminalId: 'N', wireType: 'N', waypoints: [{ x: 180, y: 130 }, { x: 180, y: 220 }] },
+      { id: 'w10', fromComponentId: 'prox', fromTerminalId: 'OUT', toComponentId: 'plc', toTerminalId: 'I0.2', wireType: 'control', waypoints: [{ x: 160, y: 300 }, { x: 300, y: 300 }, { x: 300, y: 160 }, { x: 450, y: 160 }] },
+
+      // Digital Outputs (DO) Wiring
+      { id: 'w11', fromComponentId: 'plc', fromTerminalId: 'Q0.0', toComponentId: 'km_conv', toTerminalId: 'A1', wireType: 'control' },
+      { id: 'w12', fromComponentId: 'plc', fromTerminalId: 'Q0.1', toComponentId: 'v_push', toTerminalId: 'A1', wireType: 'control', waypoints: [{ x: 440, y: 320 }, { x: 580, y: 320 }] },
+      { id: 'w13', fromComponentId: 'km_conv', fromTerminalId: 'A1', toComponentId: 'hl_run', toTerminalId: 'X1', wireType: 'control', waypoints: [{ x: 400, y: 500 }, { x: 400, y: 550 }] },
+
+      // DC 0V Common Return for Coils & Lamp
+      { id: 'w14', fromComponentId: 'ps24', fromTerminalId: 'N24', toComponentId: 'km_conv', toTerminalId: 'A2', wireType: 'N', waypoints: [{ x: 200, y: 130 }, { x: 200, y: 500 }, { x: 400, y: 500 }] },
+      { id: 'w15', fromComponentId: 'km_conv', toComponentId: 'v_push', fromTerminalId: 'A2', toTerminalId: 'A2', wireType: 'N' },
+      { id: 'w16', fromComponentId: 'km_conv', toComponentId: 'hl_run', fromTerminalId: 'A2', toTerminalId: 'X2', wireType: 'N', waypoints: [{ x: 400, y: 500 }, { x: 400, y: 630 }] },
+
+      // Pneumatic Piping to Sorter Cylinder
+      { id: 'w17', fromComponentId: 'v_push', fromTerminalId: 'A', toComponentId: 'cyl_sort', toTerminalId: 'A', wireType: 'pneumatic', waypoints: [{ x: 620, y: 400 }, { x: 780, y: 400 }, { x: 780, y: 500 }] },
+      { id: 'w18', fromComponentId: 'v_push', fromTerminalId: 'B', toComponentId: 'cyl_sort', toTerminalId: 'B', wireType: 'pneumatic', waypoints: [{ x: 660, y: 400 }, { x: 880, y: 400 }, { x: 880, y: 500 }] },
+
+      // HMI and Programming PC Power and Ethernet
+      { id: 'w19', fromComponentId: 'ps24', fromTerminalId: 'P24', toComponentId: 'hmi', toTerminalId: '24V+', wireType: 'control', waypoints: [{ x: 160, y: 50 }, { x: 695, y: 50 }] },
+      { id: 'w20', fromComponentId: 'ps24', fromTerminalId: 'N24', toComponentId: 'hmi', toTerminalId: '0V', wireType: 'N', waypoints: [{ x: 180, y: 40 }, { x: 740, y: 40 }] },
+      { id: 'w21', fromComponentId: 'hmi', fromTerminalId: 'ETH', toComponentId: 'pc', toTerminalId: 'ETH', wireType: 'control', waypoints: [{ x: 785, y: 240 }, { x: 940, y: 240 }] },
+    ],
+  },
+
+  // === 13. ELECTRIC HOIST & CRANE WITH BRAKE & DUAL LIMITS ===
+  {
+    id: 'electric_hoist_crane',
+    titleAr: 'دائرة ونش ورافعة شوكية كهربائية صناعية (Hoist & Crane)',
+    subtitleAr: 'محرك رفع 3 فاز مع فرامل كهرومغناطيسية وإنترلوك حماية رفع/تنزيل ونهايات مشوار',
+    categoryAr: 'دوائر المحركات',
+    descriptionAr:
+      'دائرة تشغيل ونش ورافعة كهربائية صناعية شوكية: تحكم كامل باتجاهي الحركة (رفع UP / خفض DOWN) مع إنترلوك كهربائي يمنع تشغيل الاتجاهين معاً، فرامل كهرومغناطيسية تحرر أوتوماتيكياً عند تدوير المحرك، ومفتاحي نهاية مشوار SQ1/SQ2 لمنع تجاوز السقف أو الأرض.',
+    components: [
+      { id: 'sup', type: 'supply_3ph', tag: 'X1', label: 'مصدر 380V', x: 200, y: 70, rotation: 0, props: {} },
+      { id: 'q_pwr', type: 'mcb_3p', tag: 'Q1', label: 'قاطع القدرة 32A', x: 180, y: 170, rotation: 0, props: { initialOn: true, tripCurrent: 32 } },
+      { id: 'km_up_p', type: 'contactor_poles', tag: 'KM_UP', label: 'كنتاكتور الرفع', x: 120, y: 290, rotation: 0, props: {} },
+      { id: 'km_dn_p', type: 'contactor_poles', tag: 'KM_DN', label: 'كنتاكتور الخفض', x: 260, y: 290, rotation: 0, props: {} },
+      { id: 'fr_hoist', type: 'overload_power', tag: 'FR1', label: 'أوفرلود المحرك', x: 180, y: 420, rotation: 0, props: { tripCurrent: 14 } },
+      { id: 'hoist_m', type: 'electric_hoist', tag: 'HOIST1', label: 'محرك الونش + الفرامل', x: 180, y: 560, rotation: 0, props: {} },
+
+      // Control Branch
+      { id: 'q_ctl', type: 'mcb_1p', tag: 'Q2', label: 'قاطع التحكم', x: 520, y: 140, rotation: 0, props: { initialOn: true, tripCurrent: 6 } },
+      { id: 'es_stop', type: 'estop_nc', tag: 'ES1', label: 'زر طوارئ', x: 520, y: 230, rotation: 0, props: {} },
+      { id: 'ls_up', type: 'limit_switch_nc', tag: 'SQ_UP', label: 'نهاية مشوار الرفع', x: 440, y: 330, rotation: 0, props: {} },
+      { id: 'sb_up', type: 'pushbutton_no', tag: 'SB_UP', label: 'زر الرفع', x: 440, y: 430, rotation: 0, props: {} },
+      { id: 'km_dn_nc', type: 'aux_nc', tag: 'KM_DN', label: 'إنترلوك كهربائي', x: 440, y: 520, rotation: 0, props: {} },
+      { id: 'km_up_c', type: 'contactor_coil', tag: 'KM_UP', label: 'ملف الرفع', x: 440, y: 620, rotation: 0, props: { coilVoltage: '220V AC' } },
+
+      { id: 'ls_dn', type: 'limit_switch_nc', tag: 'SQ_DN', label: 'نهاية مشوار التنزيل', x: 620, y: 330, rotation: 0, props: {} },
+      { id: 'sb_dn', type: 'pushbutton_no', tag: 'SB_DN', label: 'زر التنزيل', x: 620, y: 430, rotation: 0, props: {} },
+      { id: 'km_up_nc', type: 'aux_nc', tag: 'KM_UP', label: 'إنترلوك كهربائي', x: 620, y: 520, rotation: 0, props: {} },
+      { id: 'km_dn_c', type: 'contactor_coil', tag: 'KM_DN', label: 'ملف التنزيل', x: 620, y: 620, rotation: 0, props: { coilVoltage: '220V AC' } },
+    ],
+    wires: [
+      // 3-Phase Main Power
+      { id: 'w1', fromComponentId: 'sup', fromTerminalId: 'L1', toComponentId: 'q_pwr', toTerminalId: '1', wireType: 'L1' },
+      { id: 'w2', fromComponentId: 'sup', fromTerminalId: 'L2', toComponentId: 'q_pwr', toTerminalId: '3', wireType: 'L2' },
+      { id: 'w3', fromComponentId: 'sup', fromTerminalId: 'L3', toComponentId: 'q_pwr', toTerminalId: '5', wireType: 'L3' },
+
+      // Split to KM_UP
+      { id: 'w4', fromComponentId: 'q_pwr', fromTerminalId: '2', toComponentId: 'km_up_p', toTerminalId: '1', wireType: 'L1', waypoints: [{ x: 140, y: 220 }, { x: 80, y: 220 }] },
+      { id: 'w5', fromComponentId: 'q_pwr', fromTerminalId: '4', toComponentId: 'km_up_p', toTerminalId: '3', wireType: 'L2', waypoints: [{ x: 180, y: 230 }, { x: 120, y: 230 }] },
+      { id: 'w6', fromComponentId: 'q_pwr', fromTerminalId: '6', toComponentId: 'km_up_p', toTerminalId: '5', wireType: 'L3', waypoints: [{ x: 220, y: 240 }, { x: 160, y: 240 }] },
+
+      // Split to KM_DN (Phase Reversal: L1->5, L3->1)
+      { id: 'w7', fromComponentId: 'q_pwr', fromTerminalId: '2', toComponentId: 'km_dn_p', toTerminalId: '5', wireType: 'L1', waypoints: [{ x: 140, y: 220 }, { x: 300, y: 220 }] },
+      { id: 'w8', fromComponentId: 'q_pwr', fromTerminalId: '4', toComponentId: 'km_dn_p', toTerminalId: '3', wireType: 'L2', waypoints: [{ x: 180, y: 230 }, { x: 260, y: 230 }] },
+      { id: 'w9', fromComponentId: 'q_pwr', fromTerminalId: '6', toComponentId: 'km_dn_p', toTerminalId: '1', wireType: 'L3', waypoints: [{ x: 220, y: 240 }, { x: 220, y: 240 }] },
+
+      // Contactor outputs to Overload
+      { id: 'w10', fromComponentId: 'km_up_p', fromTerminalId: '2', toComponentId: 'fr_hoist', toTerminalId: '1', wireType: 'L1' },
+      { id: 'w11', fromComponentId: 'km_up_p', fromTerminalId: '4', toComponentId: 'fr_hoist', toTerminalId: '3', wireType: 'L2' },
+      { id: 'w12', fromComponentId: 'km_up_p', fromTerminalId: '6', toComponentId: 'fr_hoist', toTerminalId: '5', wireType: 'L3' },
+      { id: 'w13', fromComponentId: 'km_dn_p', fromTerminalId: '2', toComponentId: 'fr_hoist', toTerminalId: '1', wireType: 'L1', waypoints: [{ x: 220, y: 350 }, { x: 140, y: 350 }] },
+      { id: 'w14', fromComponentId: 'km_dn_p', fromTerminalId: '4', toComponentId: 'fr_hoist', toTerminalId: '3', wireType: 'L2', waypoints: [{ x: 260, y: 360 }, { x: 180, y: 360 }] },
+      { id: 'w15', fromComponentId: 'km_dn_p', fromTerminalId: '6', toComponentId: 'fr_hoist', toTerminalId: '5', wireType: 'L3', waypoints: [{ x: 300, y: 370 }, { x: 220, y: 370 }] },
+
+      // Overload to Hoist Motor
+      { id: 'w16', fromComponentId: 'fr_hoist', fromTerminalId: '2', toComponentId: 'hoist_m', toTerminalId: 'U', wireType: 'L1' },
+      { id: 'w17', fromComponentId: 'fr_hoist', fromTerminalId: '4', toComponentId: 'hoist_m', toTerminalId: 'V', wireType: 'L2' },
+      { id: 'w18', fromComponentId: 'fr_hoist', fromTerminalId: '6', toComponentId: 'hoist_m', toTerminalId: 'W', wireType: 'L3' },
+
+      // Control Circuit
+      { id: 'w19', fromComponentId: 'sup', fromTerminalId: 'L1', toComponentId: 'q_ctl', toTerminalId: '1', wireType: 'control', waypoints: [{ x: 120, y: 100 }, { x: 520, y: 100 }] },
+      { id: 'w20', fromComponentId: 'q_ctl', fromTerminalId: '2', toComponentId: 'es_stop', toTerminalId: '1', wireType: 'control' },
+      { id: 'w21', fromComponentId: 'es_stop', fromTerminalId: '2', toComponentId: 'ls_up', toTerminalId: '21', wireType: 'control', waypoints: [{ x: 520, y: 280 }, { x: 440, y: 280 }] },
+      { id: 'w22', fromComponentId: 'es_stop', fromTerminalId: '2', toComponentId: 'ls_dn', toTerminalId: '21', wireType: 'control', waypoints: [{ x: 520, y: 280 }, { x: 620, y: 280 }] },
+
+      // UP branch
+      { id: 'w23', fromComponentId: 'ls_up', fromTerminalId: '22', toComponentId: 'sb_up', toTerminalId: '3', wireType: 'control' },
+      { id: 'w24', fromComponentId: 'sb_up', fromTerminalId: '4', toComponentId: 'km_dn_nc', toTerminalId: '21', wireType: 'control' },
+      { id: 'w25', fromComponentId: 'km_dn_nc', fromTerminalId: '22', toComponentId: 'km_up_c', toTerminalId: 'A1', wireType: 'control' },
+
+      // DOWN branch
+      { id: 'w26', fromComponentId: 'ls_dn', fromTerminalId: '22', toComponentId: 'sb_dn', toTerminalId: '3', wireType: 'control' },
+      { id: 'w27', fromComponentId: 'sb_dn', fromTerminalId: '4', toComponentId: 'km_up_nc', toTerminalId: '21', wireType: 'control' },
+      { id: 'w28', fromComponentId: 'km_up_nc', fromTerminalId: '22', toComponentId: 'km_dn_c', toTerminalId: 'A1', wireType: 'control' },
+
+      // Neutral Common
+      { id: 'w29', fromComponentId: 'sup', fromTerminalId: 'N', toComponentId: 'km_up_c', toTerminalId: 'A2', wireType: 'N', waypoints: [{ x: 240, y: 100 }, { x: 380, y: 100 }, { x: 380, y: 680 }, { x: 440, y: 680 }] },
+      { id: 'w30', fromComponentId: 'km_up_c', fromTerminalId: 'A2', toComponentId: 'km_dn_c', toTerminalId: 'A2', wireType: 'N', waypoints: [{ x: 440, y: 680 }, { x: 620, y: 680 }] },
+    ],
+  },
+
+  // === 14. CHILLER HVAC WATER SYSTEM ===
+  {
+    id: 'chiller_hvac_system',
+    titleAr: 'شلر تكييف وتبريد مركزي (Water Chiller System)',
+    subtitleAr: 'ضاغط حلزوني سكرول 3 فاز + مروحة مكثف + صمام سائل سولينويد + حماية ضغط عالي/منخفض',
+    categoryAr: 'التكييف والتبريد والضواغط',
+    descriptionAr:
+      'دائرة شلر مياه مركزي لأنظمة التكييف والمصانع: تشغيل ضاغط سكرول صناعي ثلاثي الطور مع حماية حرارية، مفتاح ضغط مزدوج HP/LP لحماية خط السحب والطرد، صمام سولينويد خط السائل، ومروحة تبريد المكثف.',
+    components: [
+      { id: 'sup', type: 'supply_3ph', tag: 'X1', label: 'مصدر 380V', x: 180, y: 70, rotation: 0, props: {} },
+      { id: 'q_comp', type: 'mcb_3p', tag: 'Q1', label: 'قاطع الضاغط 25A', x: 160, y: 180, rotation: 0, props: { initialOn: true, tripCurrent: 25 } },
+      { id: 'km_comp_p', type: 'contactor_poles', tag: 'KM1', label: 'كنتاكتور الضاغط', x: 160, y: 300, rotation: 0, props: {} },
+      { id: 'fr_comp', type: 'overload_power', tag: 'FR1', label: 'أوفرلود الضاغط', x: 160, y: 420, rotation: 0, props: { tripCurrent: 14 } },
+      { id: 'comp_3p', type: 'compressor_3ph', tag: 'COMP1', label: 'ضاغط سكرول 380V', x: 160, y: 560, rotation: 0, props: { ratedPowerKw: 7.5 } },
+      { id: 'q_fan', type: 'mcb_1p', tag: 'Q2', label: 'قاطع مروحة المكثف', x: 360, y: 180, rotation: 0, props: { initialOn: true, tripCurrent: 6 } },
+      { id: 'fan_cond', type: 'condenser_fan', tag: 'FM1', label: 'مروحة المكثف', x: 360, y: 360, rotation: 0, props: {} },
+      { id: 'q_ctl', type: 'mcb_1p', tag: 'Q3', label: 'قاطع التحكم', x: 560, y: 120, rotation: 0, props: { initialOn: true, tripCurrent: 6 } },
+      { id: 'th_stat', type: 'thermostat', tag: 'ST1', label: 'ثرموستات حرارة الماء 7°C', x: 560, y: 220, rotation: 0, props: { setpointTemp: 7 } },
+      { id: 'hp_lp', type: 'hp_lp_switch', tag: 'KP1', label: 'قاطع ضغط مزدوج HP/LP', x: 560, y: 330, rotation: 0, props: {} },
+      { id: 'sol_liq', type: 'solenoid_valve', tag: 'YV1', label: 'صمام سائل التبريد', x: 560, y: 450, rotation: 0, props: {} },
+      { id: 'km_comp_c', type: 'contactor_coil', tag: 'KM1', label: 'ملف كنتاكتور الشلر', x: 740, y: 450, rotation: 0, props: { coilVoltage: '220V AC' } },
+      { id: 'hl_run', type: 'pilot_lamp', tag: 'HL1', label: 'بيان تشغيل الشلر', x: 740, y: 580, rotation: 0, props: { lampColor: 'green' } },
+    ],
+    wires: [
+      // 3ph Compressor Power
+      { id: 'w1', fromComponentId: 'sup', fromTerminalId: 'L1', toComponentId: 'q_comp', toTerminalId: '1', wireType: 'L1' },
+      { id: 'w2', fromComponentId: 'sup', fromTerminalId: 'L2', toComponentId: 'q_comp', toTerminalId: '3', wireType: 'L2' },
+      { id: 'w3', fromComponentId: 'sup', fromTerminalId: 'L3', toComponentId: 'q_comp', toTerminalId: '5', wireType: 'L3' },
+      { id: 'w4', fromComponentId: 'q_comp', fromTerminalId: '2', toComponentId: 'km_comp_p', toTerminalId: '1', wireType: 'L1' },
+      { id: 'w5', fromComponentId: 'q_comp', fromTerminalId: '4', toComponentId: 'km_comp_p', toTerminalId: '3', wireType: 'L2' },
+      { id: 'w6', fromComponentId: 'q_comp', fromTerminalId: '6', toComponentId: 'km_comp_p', toTerminalId: '5', wireType: 'L3' },
+      { id: 'w7', fromComponentId: 'km_comp_p', fromTerminalId: '2', toComponentId: 'fr_comp', toTerminalId: '1', wireType: 'L1' },
+      { id: 'w8', fromComponentId: 'km_comp_p', fromTerminalId: '4', toComponentId: 'fr_comp', toTerminalId: '3', wireType: 'L2' },
+      { id: 'w9', fromComponentId: 'km_comp_p', fromTerminalId: '6', toComponentId: 'fr_comp', toTerminalId: '5', wireType: 'L3' },
+      { id: 'w10', fromComponentId: 'fr_comp', fromTerminalId: '2', toComponentId: 'comp_3p', toTerminalId: 'U1', wireType: 'L1' },
+      { id: 'w11', fromComponentId: 'fr_comp', fromTerminalId: '4', toComponentId: 'comp_3p', toTerminalId: 'V1', wireType: 'L2' },
+      { id: 'w12', fromComponentId: 'fr_comp', fromTerminalId: '6', toComponentId: 'comp_3p', toTerminalId: 'W1', wireType: 'L3' },
+
+      // Condenser Fan Power
+      { id: 'w13', fromComponentId: 'sup', fromTerminalId: 'L1', toComponentId: 'q_fan', toTerminalId: '1', wireType: 'L1', waypoints: [{ x: 100, y: 110 }, { x: 360, y: 110 }] },
+      { id: 'w14', fromComponentId: 'q_fan', fromTerminalId: '2', toComponentId: 'fan_cond', toTerminalId: 'L', wireType: 'L1' },
+      { id: 'w15', fromComponentId: 'sup', fromTerminalId: 'N', toComponentId: 'fan_cond', toTerminalId: 'N', wireType: 'N', waypoints: [{ x: 220, y: 100 }, { x: 300, y: 100 }, { x: 300, y: 400 }, { x: 360, y: 400 }] },
+
+      // Control Circuit Series (Thermostat -> HP/LP -> Solenoid -> Contactor)
+      { id: 'w16', fromComponentId: 'sup', fromTerminalId: 'L1', toComponentId: 'q_ctl', toTerminalId: '1', wireType: 'control', waypoints: [{ x: 100, y: 110 }, { x: 560, y: 110 }] },
+      { id: 'w17', fromComponentId: 'q_ctl', fromTerminalId: '2', toComponentId: 'th_stat', toTerminalId: '1', wireType: 'control' },
+      { id: 'w18', fromComponentId: 'th_stat', fromTerminalId: '2', toComponentId: 'hp_lp', toTerminalId: '1', wireType: 'control' },
+      { id: 'w19', fromComponentId: 'hp_lp', fromTerminalId: '2', toComponentId: 'sol_liq', toTerminalId: 'A1', wireType: 'control' },
+      { id: 'w20', fromComponentId: 'hp_lp', fromTerminalId: '2', toComponentId: 'km_comp_c', toTerminalId: 'A1', wireType: 'control', waypoints: [{ x: 560, y: 390 }, { x: 740, y: 390 }] },
+      { id: 'w21', fromComponentId: 'km_comp_c', fromTerminalId: 'A1', toComponentId: 'hl_run', toTerminalId: 'X1', wireType: 'control', waypoints: [{ x: 740, y: 500 }, { x: 740, y: 540 }] },
+
+      // Neutral Common
+      { id: 'w22', fromComponentId: 'sup', fromTerminalId: 'N', toComponentId: 'sol_liq', toTerminalId: 'A2', wireType: 'N', waypoints: [{ x: 220, y: 100 }, { x: 500, y: 100 }, { x: 500, y: 490 }, { x: 560, y: 490 }] },
+      { id: 'w23', fromComponentId: 'sol_liq', fromTerminalId: 'A2', toComponentId: 'km_comp_c', toTerminalId: 'A2', wireType: 'N', waypoints: [{ x: 560, y: 490 }, { x: 740, y: 490 }] },
+      { id: 'w24', fromComponentId: 'km_comp_c', fromTerminalId: 'A2', toComponentId: 'hl_run', toTerminalId: 'X2', wireType: 'N', waypoints: [{ x: 740, y: 490 }, { x: 740, y: 620 }] },
+    ],
+  },
+
+  // === 15. BLAST CHILLER RAPID SHOCK FREEZER ===
+  {
+    id: 'blast_chiller_rapid',
+    titleAr: 'صاعق تبريد سريع وتجميد فائق (Blast Chiller & Shock Freezer)',
+    subtitleAr: 'ضاغط تجميد سريع + مراوح تبخير قوية + دائرة إذابة الثلج بالغاز الساخن والهيتر',
+    categoryAr: 'التكييف والتبريد والضواغط',
+    descriptionAr:
+      'دائرة صاعق تبريد تجاري وصناعي سريع لحفظ الأطعمة وتجميدها السريع: تبريد مكثف بمراوح تبخير عالية التدفق، تايمر ميكانيكي لإذابة الصقيع Defrost Timer، وسخان مبخر مع صمام غاز ساخن لإذابة الثلج دورياً دون التأثير على كفاءة التجميد.',
+    components: [
+      { id: 'sup', type: 'supply_3ph', tag: 'X1', label: 'مصدر 380V', x: 180, y: 70, rotation: 0, props: {} },
+      { id: 'q1', type: 'mcb_3p', tag: 'Q1', label: 'قاطع الضاغط 32A', x: 160, y: 180, rotation: 0, props: { initialOn: true, tripCurrent: 32 } },
+      { id: 'km1_p', type: 'contactor_poles', tag: 'KM1', label: 'كنتاكتور الضاغط', x: 160, y: 300, rotation: 0, props: {} },
+      { id: 'comp_frz', type: 'compressor_3ph', tag: 'COMP_BLAST', label: 'ضاغط التجميد الفائق', x: 160, y: 450, rotation: 0, props: { ratedPowerKw: 8.0 } },
+      { id: 'q2', type: 'mcb_1p', tag: 'Q2', label: 'قاطع مروحة المبخر', x: 360, y: 180, rotation: 0, props: { initialOn: true, tripCurrent: 10 } },
+      { id: 'fan_evap', type: 'evaporator_fan', tag: 'FM_EVAP', label: 'مروحة المبخر القوية', x: 360, y: 320, rotation: 0, props: {} },
+      { id: 'q3', type: 'mcb_1p', tag: 'Q3', label: 'قاطع سخان الإذابة', x: 540, y: 180, rotation: 0, props: { initialOn: true, tripCurrent: 16 } },
+      { id: 'htr_def', type: 'defrost_heater', tag: 'ED1', label: 'سخان إذابة الثلج', x: 540, y: 320, rotation: 0, props: { ratedPowerKw: 3.5 } },
+      { id: 'dt_timer', type: 'defrost_timer', tag: 'TD1', label: 'تايمر الصاعق الإلكتروني', x: 740, y: 220, rotation: 0, props: { coolSeconds: 12, defrostSeconds: 6 } },
+      { id: 'sol_def', type: 'solenoid_valve', tag: 'YV_HOT', label: 'صمام إذابة الصقيع', x: 740, y: 380, rotation: 0, props: {} },
+      { id: 'hl_chill', type: 'pilot_lamp', tag: 'HL1', label: 'بيان الصعق النشط', x: 360, y: 480, rotation: 0, props: { lampColor: 'blue' } },
+    ],
+    wires: [
+      // Compressor 3ph power
+      { id: 'w1', fromComponentId: 'sup', fromTerminalId: 'L1', toComponentId: 'q1', toTerminalId: '1', wireType: 'L1' },
+      { id: 'w2', fromComponentId: 'sup', fromTerminalId: 'L2', toComponentId: 'q1', toTerminalId: '3', wireType: 'L2' },
+      { id: 'w3', fromComponentId: 'sup', fromTerminalId: 'L3', toComponentId: 'q1', toTerminalId: '5', wireType: 'L3' },
+      { id: 'w4', fromComponentId: 'q1', fromTerminalId: '2', toComponentId: 'km1_p', toTerminalId: '1', wireType: 'L1' },
+      { id: 'w5', fromComponentId: 'q1', fromTerminalId: '4', toComponentId: 'km1_p', toTerminalId: '3', wireType: 'L2' },
+      { id: 'w6', fromComponentId: 'q1', fromTerminalId: '6', toComponentId: 'km1_p', toTerminalId: '5', wireType: 'L3' },
+      { id: 'w7', fromComponentId: 'km1_p', fromTerminalId: '2', toComponentId: 'comp_frz', toTerminalId: 'U1', wireType: 'L1' },
+      { id: 'w8', fromComponentId: 'km1_p', fromTerminalId: '4', toComponentId: 'comp_frz', toTerminalId: 'V1', wireType: 'L2' },
+      { id: 'w9', fromComponentId: 'km1_p', fromTerminalId: '6', toComponentId: 'comp_frz', toTerminalId: 'W1', wireType: 'L3' },
+
+      // Timer Supply
+      { id: 'w10', fromComponentId: 'sup', fromTerminalId: 'L1', toComponentId: 'dt_timer', toTerminalId: '3', wireType: 'control', waypoints: [{ x: 100, y: 110 }, { x: 700, y: 110 }] },
+      { id: 'w11', fromComponentId: 'sup', fromTerminalId: 'N', toComponentId: 'dt_timer', toTerminalId: '1', wireType: 'N', waypoints: [{ x: 220, y: 100 }, { x: 740, y: 100 }] },
+
+      // Cooling Cycle (Pin 4 -> Evaporator Fan + Compressor + Blue Lamp)
+      { id: 'w12', fromComponentId: 'dt_timer', fromTerminalId: '4', toComponentId: 'fan_evap', toTerminalId: 'L', wireType: 'control', waypoints: [{ x: 720, y: 280 }, { x: 360, y: 280 }] },
+      { id: 'w13', fromComponentId: 'fan_evap', fromTerminalId: 'L', toComponentId: 'hl_chill', toTerminalId: 'X1', wireType: 'control' },
+      { id: 'w14', fromComponentId: 'dt_timer', fromTerminalId: '4', toComponentId: 'km1_p', toTerminalId: '1', wireType: 'control', waypoints: [{ x: 720, y: 280 }, { x: 100, y: 280 }, { x: 100, y: 260 }] },
+
+      // Defrost Cycle (Pin 2 -> Defrost Heater + Hot Gas Solenoid)
+      { id: 'w15', fromComponentId: 'dt_timer', fromTerminalId: '2', toComponentId: 'htr_def', toTerminalId: '1', wireType: 'control', waypoints: [{ x: 760, y: 280 }, { x: 540, y: 280 }] },
+      { id: 'w16', fromComponentId: 'dt_timer', fromTerminalId: '2', toComponentId: 'sol_def', toTerminalId: 'A1', wireType: 'control', waypoints: [{ x: 760, y: 280 }, { x: 740, y: 280 }, { x: 740, y: 340 }] },
+
+      // Common Neutral Return
+      { id: 'w17', fromComponentId: 'sup', fromTerminalId: 'N', toComponentId: 'fan_evap', toTerminalId: 'N', wireType: 'N', waypoints: [{ x: 220, y: 100 }, { x: 300, y: 100 }, { x: 300, y: 360 }, { x: 360, y: 360 }] },
+      { id: 'w18', fromComponentId: 'fan_evap', fromTerminalId: 'N', toComponentId: 'hl_chill', toTerminalId: 'X2', wireType: 'N' },
+      { id: 'w19', fromComponentId: 'sup', fromTerminalId: 'N', toComponentId: 'htr_def', toTerminalId: '2', wireType: 'N', waypoints: [{ x: 220, y: 100 }, { x: 540, y: 100 }, { x: 540, y: 360 }] },
+      { id: 'w20', fromComponentId: 'sup', fromTerminalId: 'N', toComponentId: 'sol_def', toTerminalId: 'A2', wireType: 'N', waypoints: [{ x: 220, y: 100 }, { x: 800, y: 100 }, { x: 800, y: 420 }, { x: 740, y: 420 }] },
+    ],
+  },
+
+  // === 16. CENTRAL COLD STORAGE ROOM WITH PUMP DOWN ===
+  {
+    id: 'central_cold_room',
+    titleAr: 'غرفة تبريد مركزية وثلاجة تجارية للمستودعات (Cold Storage Room)',
+    subtitleAr: 'نظام Pump-Down كامل مع ثرموستات رقمي، سولينويد سائل، مراوح مبخر، وهيتر باب',
+    categoryAr: 'التكييف والتبريد والضواغط',
+    descriptionAr:
+      'الدائرة القياسية المعتمدة عالمياً لغرف التبريد التجارية بنظام Pump Down: عندما تصل الغرفة لدرجة الحرارة المطلوبة يفصل الثرموستات صمام السولينويد، ليستمر الضاغط بسحب الفريون حتى ينخفض الضغط ويفصل مفتاح LP أوتوماتيكياً لحماية الضاغط من عودة سائل التبريد.',
+    components: [
+      { id: 'sup', type: 'supply_3ph', tag: 'X1', label: 'مصدر 380V', x: 180, y: 70, rotation: 0, props: {} },
+      { id: 'q_pwr', type: 'mcb_3p', tag: 'Q1', label: 'قاطع الضاغط 25A', x: 160, y: 180, rotation: 0, props: { initialOn: true, tripCurrent: 25 } },
+      { id: 'km_pwr', type: 'contactor_poles', tag: 'KM1', label: 'كنتاكتور الضاغط', x: 160, y: 300, rotation: 0, props: {} },
+      { id: 'comp_unit', type: 'compressor_3ph', tag: 'COMP_COLD', label: 'ضاغط غرفة التبريد', x: 160, y: 450, rotation: 0, props: { ratedPowerKw: 5.5 } },
+      { id: 'q_fan', type: 'mcb_1p', tag: 'Q2', label: 'قاطع مروحة المبخر', x: 360, y: 180, rotation: 0, props: { initialOn: true, tripCurrent: 6 } },
+      { id: 'evap_fan', type: 'evaporator_fan', tag: 'FM_EVAP', label: 'مروحة المبخر الداخلية', x: 360, y: 320, rotation: 0, props: {} },
+      { id: 'q_ctl', type: 'mcb_1p', tag: 'Q3', label: 'قاطع التحكم', x: 540, y: 120, rotation: 0, props: { initialOn: true, tripCurrent: 6 } },
+      { id: 'room_th', type: 'thermostat', tag: 'ST_ROOM', label: 'ثرموستات الغرفة (+2°C)', x: 540, y: 220, rotation: 0, props: { setpointTemp: 2 } },
+      { id: 'sol_pdown', type: 'solenoid_valve', tag: 'YV_LIQ', label: 'صمام السائل Pump Down', x: 540, y: 340, rotation: 0, props: {} },
+      { id: 'lp_sw', type: 'hp_lp_switch', tag: 'KP_LP', label: 'قاطع الضغط المنخفض LP', x: 720, y: 220, rotation: 0, props: {} },
+      { id: 'km_comp_c', type: 'contactor_coil', tag: 'KM1', label: 'ملف الضاغط', x: 720, y: 350, rotation: 0, props: { coilVoltage: '220V AC' } },
+      { id: 'door_htr', type: 'heater_1ph', tag: 'E_DOOR', label: 'سخان إطار الباب مانع التكثف', x: 540, y: 470, rotation: 0, props: { ratedPowerKw: 0.3 } },
+      { id: 'hl_cold', type: 'pilot_lamp', tag: 'HL1', label: 'بيان تشغيل التبريد', x: 720, y: 470, rotation: 0, props: { lampColor: 'green' } },
+    ],
+    wires: [
+      // 3ph Compressor Power
+      { id: 'w1', fromComponentId: 'sup', fromTerminalId: 'L1', toComponentId: 'q_pwr', toTerminalId: '1', wireType: 'L1' },
+      { id: 'w2', fromComponentId: 'sup', fromTerminalId: 'L2', toComponentId: 'q_pwr', toTerminalId: '3', wireType: 'L2' },
+      { id: 'w3', fromComponentId: 'sup', fromTerminalId: 'L3', toComponentId: 'q_pwr', toTerminalId: '5', wireType: 'L3' },
+      { id: 'w4', fromComponentId: 'q_pwr', fromTerminalId: '2', toComponentId: 'km_pwr', toTerminalId: '1', wireType: 'L1' },
+      { id: 'w5', fromComponentId: 'q_pwr', fromTerminalId: '4', toComponentId: 'km_pwr', toTerminalId: '3', wireType: 'L2' },
+      { id: 'w6', fromComponentId: 'q_pwr', fromTerminalId: '6', toComponentId: 'km_pwr', toTerminalId: '5', wireType: 'L3' },
+      { id: 'w7', fromComponentId: 'km_pwr', fromTerminalId: '2', toComponentId: 'comp_unit', toTerminalId: 'U1', wireType: 'L1' },
+      { id: 'w8', fromComponentId: 'km_pwr', fromTerminalId: '4', toComponentId: 'comp_unit', toTerminalId: 'V1', wireType: 'L2' },
+      { id: 'w9', fromComponentId: 'km_pwr', fromTerminalId: '6', toComponentId: 'comp_unit', toTerminalId: 'W1', wireType: 'L3' },
+
+      // Evaporator Fan continuous run
+      { id: 'w10', fromComponentId: 'sup', fromTerminalId: 'L1', toComponentId: 'q_fan', toTerminalId: '1', wireType: 'L1', waypoints: [{ x: 100, y: 110 }, { x: 360, y: 110 }] },
+      { id: 'w11', fromComponentId: 'q_fan', fromTerminalId: '2', toComponentId: 'evap_fan', toTerminalId: 'L', wireType: 'L1' },
+      { id: 'w12', fromComponentId: 'sup', fromTerminalId: 'N', toComponentId: 'evap_fan', toTerminalId: 'N', wireType: 'N', waypoints: [{ x: 220, y: 100 }, { x: 300, y: 100 }, { x: 300, y: 360 }, { x: 360, y: 360 }] },
+
+      // Pump-Down Logic: Room Thermostat directly controls Solenoid Valve
+      { id: 'w13', fromComponentId: 'sup', fromTerminalId: 'L1', toComponentId: 'q_ctl', toTerminalId: '1', wireType: 'control', waypoints: [{ x: 100, y: 110 }, { x: 540, y: 110 }] },
+      { id: 'w14', fromComponentId: 'q_ctl', fromTerminalId: '2', toComponentId: 'room_th', toTerminalId: '1', wireType: 'control' },
+      { id: 'w15', fromComponentId: 'room_th', fromTerminalId: '2', toComponentId: 'sol_pdown', toTerminalId: 'A1', wireType: 'control' },
+
+      // LP Switch directly controls Compressor Contactor KM1 and Indicator
+      { id: 'w16', fromComponentId: 'q_ctl', fromTerminalId: '2', toComponentId: 'lp_sw', toTerminalId: '1', wireType: 'control', waypoints: [{ x: 540, y: 160 }, { x: 720, y: 160 }] },
+      { id: 'w17', fromComponentId: 'lp_sw', fromTerminalId: '2', toComponentId: 'km_comp_c', toTerminalId: 'A1', wireType: 'control' },
+      { id: 'w18', fromComponentId: 'km_comp_c', fromTerminalId: 'A1', toComponentId: 'hl_cold', toTerminalId: 'X1', wireType: 'control' },
+
+      // Door Frame Anti-Sweat Heater
+      { id: 'w19', fromComponentId: 'q_ctl', fromTerminalId: '2', toComponentId: 'door_htr', toTerminalId: '1', wireType: 'control', waypoints: [{ x: 540, y: 160 }, { x: 480, y: 160 }, { x: 480, y: 430 }, { x: 540, y: 430 }] },
+
+      // Neutral Common Returns
+      { id: 'w20', fromComponentId: 'sup', fromTerminalId: 'N', toComponentId: 'sol_pdown', toTerminalId: 'A2', wireType: 'N', waypoints: [{ x: 220, y: 100 }, { x: 600, y: 100 }, { x: 600, y: 380 }, { x: 540, y: 380 }] },
+      { id: 'w21', fromComponentId: 'sup', fromTerminalId: 'N', toComponentId: 'km_comp_c', toTerminalId: 'A2', wireType: 'N', waypoints: [{ x: 220, y: 100 }, { x: 780, y: 100 }, { x: 780, y: 390 }, { x: 720, y: 390 }] },
+      { id: 'w22', fromComponentId: 'km_comp_c', fromTerminalId: 'A2', toComponentId: 'hl_cold', toTerminalId: 'X2', wireType: 'N' },
+      { id: 'w23', fromComponentId: 'sup', fromTerminalId: 'N', toComponentId: 'door_htr', toTerminalId: '2', wireType: 'N', waypoints: [{ x: 220, y: 100 }, { x: 600, y: 100 }, { x: 600, y: 510 }, { x: 540, y: 510 }] },
+    ],
+  },
+
+  // === 17. TOYOTA 48V BATTERY ELECTRIC HYDRAULIC FORKLIFT ===
+  {
+    id: 'toyota_forklift_48v',
+    titleAr: 'رافعة هيدروليكية تويوتا شوكية على بطاريات 48 فولت',
+    subtitleAr: 'حزمة بطاريات جر 48V + كمبيوتر Toyota SAS + مضخة رفع هيدروليكية 180 Bar + صاري رفع وإمالة',
+    categoryAr: 'الميكاترونكس والتحكم المتقدم',
+    descriptionAr:
+      'الدائرة الهيدروليكية والكهربائية الشاملة لرافعة شوكية تويوتا الكهربائية الأصلية (Toyota 8FB Series 48V): تغذية من بطارية جر 48V، حماية فيوز 250A، زر فصل طوارئ ميكانيكي، كمبيوتر الأمان الفعال Toyota SAS، مضخة هيدروليك الرفع، صمام توجيه هيدروليكي 4/3 بمركز مغلق، أسطوانة الرفع الرئيسية للصاري وأسطوانة إمالة الصاري للأمام والخلف.',
+    components: [
+      { id: 'gb1', type: 'supply_dc48', tag: 'GB1', label: 'بطارية تويوتا 48V (600Ah)', x: 160, y: 80, rotation: 0, props: {} },
+      { id: 'es_main', type: 'estop_nc', tag: 'EMG', label: 'مفتاح فصل طوارئ البطارية', x: 160, y: 190, rotation: 0, props: {} },
+      { id: 'f1', type: 'fuse', tag: 'FU1', label: 'فيوز رئيسي 250A', x: 160, y: 300, rotation: 0, props: { tripCurrent: 250 } },
+
+      // ECU & Control
+      { id: 'ecu1', type: 'forklift_controller_48v', tag: 'ECU1', label: 'كمبيوتر Toyota SAS', x: 440, y: 220, rotation: 0, props: { runMode: true } },
+      { id: 'sw_key', type: 'selector_switch', tag: 'KEY', label: 'سويتش مفتاح التشغيل', x: 440, y: 80, rotation: 0, props: {} },
+      { id: 'sb_seat', type: 'pushbutton_no', tag: 'SEAT', label: 'حساس مقعد السائق (Deadman)', x: 620, y: 80, rotation: 0, props: {} },
+      { id: 'hl_sas', type: 'pilot_lamp', tag: 'HL_SAS', label: 'بيان نظام SAS نشط', x: 780, y: 80, rotation: 0, props: { lampColor: 'green' } },
+      { id: 'hl_lift', type: 'pilot_lamp', tag: 'HL_PMP', label: 'بيان تشغيل مضخة الرفع', x: 440, y: 390, rotation: 0, props: { lampColor: 'amber' } },
+
+      // Hydraulic System
+      { id: 'tank_hyd', type: 'hydraulic_tank', tag: 'HTK1', label: 'خزان الزيت الهيدروليكي', x: 100, y: 460, rotation: 0, props: {} },
+      { id: 'pmp_hyd', type: 'hydraulic_pump', tag: 'PMP1', label: 'مضخة هيدروليك الرفع 48V', x: 260, y: 460, rotation: 0, props: { maxPressureBar: 180 } },
+      { id: 'prv1', type: 'pressure_relief_valve', tag: 'PRV1', label: 'صمام أمان 175 Bar', x: 260, y: 590, rotation: 0, props: { setPressureBar: 175 } },
+      { id: 'pg_mast', type: 'pressure_gauge', tag: 'PG1', label: 'ساعة ضغط هيدروليك الصاري', x: 420, y: 590, rotation: 0, props: { maxPressureBar: 250 } },
+      { id: 'hv_mast', type: 'valve_4_3_hyd', tag: 'HV1', label: 'صمام هيدروليكي توجيه الصاري', x: 600, y: 460, rotation: 0, props: { coilVoltage: '48V DC' } },
+
+      // Mast Actuators
+      { id: 'cyl_lift', type: 'cylinder_double', tag: 'CYL_LIFT', label: 'أسطوانة صاري الرفع الرئيسي', x: 840, y: 400, rotation: 0, props: { boreMm: 70, strokeMm: 450 } },
+      { id: 'cyl_tilt', type: 'hydraulic_tilt_cyl', tag: 'CYL_TILT', label: 'أسطوانة إمالة الصاري للأمام/الخلف', x: 840, y: 560, rotation: 0, props: { boreMm: 63, strokeMm: 200 } },
+    ],
+    wires: [
+      // 48V Battery Power Line -> Estop -> Fuse -> ECU B+
+      { id: 'w1', fromComponentId: 'gb1', fromTerminalId: 'P48', toComponentId: 'es_main', toTerminalId: '1', wireType: 'control' },
+      { id: 'w2', fromComponentId: 'es_main', fromTerminalId: '2', toComponentId: 'f1', toTerminalId: '1', wireType: 'control' },
+      { id: 'w3', fromComponentId: 'f1', fromTerminalId: '2', toComponentId: 'ecu1', toTerminalId: 'B+', wireType: 'control', waypoints: [{ x: 160, y: 350 }, { x: 370, y: 350 }, { x: 370, y: 160 }] },
+      { id: 'w4', fromComponentId: 'gb1', fromTerminalId: 'N48', toComponentId: 'ecu1', toTerminalId: 'B-', wireType: 'N', waypoints: [{ x: 195, y: 120 }, { x: 395, y: 120 }, { x: 395, y: 160 }] },
+
+      // Key Switch Ignition & Seat Sensor
+      { id: 'w5', fromComponentId: 'f1', fromTerminalId: '2', toComponentId: 'sw_key', toTerminalId: 'COM', wireType: 'control', waypoints: [{ x: 160, y: 330 }, { x: 340, y: 330 }, { x: 340, y: 40 }, { x: 440, y: 40 }] },
+      { id: 'w6', fromComponentId: 'sw_key', fromTerminalId: 'P1', toComponentId: 'ecu1', toTerminalId: 'KEY', wireType: 'control' },
+      { id: 'w7', fromComponentId: 'sw_key', fromTerminalId: 'P1', toComponentId: 'sb_seat', toTerminalId: '3', wireType: 'control', waypoints: [{ x: 420, y: 130 }, { x: 580, y: 130 }, { x: 580, y: 40 }, { x: 620, y: 40 }] },
+      { id: 'w8', fromComponentId: 'sb_seat', fromTerminalId: '4', toComponentId: 'ecu1', toTerminalId: 'DEADMAN', wireType: 'control', waypoints: [{ x: 620, y: 130 }, { x: 485, y: 130 }, { x: 485, y: 160 }] },
+
+      // SAS Indicator Lamp
+      { id: 'w9', fromComponentId: 'sw_key', fromTerminalId: 'P1', toComponentId: 'hl_sas', toTerminalId: 'X1', wireType: 'control', waypoints: [{ x: 420, y: 130 }, { x: 740, y: 130 }, { x: 740, y: 40 }, { x: 780, y: 40 }] },
+      { id: 'w10', fromComponentId: 'hl_sas', fromTerminalId: 'X2', toComponentId: 'ecu1', toTerminalId: 'B-', wireType: 'N', waypoints: [{ x: 780, y: 120 }, { x: 395, y: 120 }] },
+
+      // Hydraulic Pump Motor Output from ECU
+      { id: 'w11', fromComponentId: 'ecu1', fromTerminalId: 'PUMP_OUT', toComponentId: 'pmp_hyd', toTerminalId: 'L', wireType: 'control', waypoints: [{ x: 390, y: 300 }, { x: 260, y: 300 }, { x: 260, y: 420 }] },
+      { id: 'w12', fromComponentId: 'ecu1', fromTerminalId: 'B-', toComponentId: 'pmp_hyd', toTerminalId: 'N', wireType: 'N', waypoints: [{ x: 395, y: 120 }, { x: 300, y: 120 }, { x: 300, y: 420 }] },
+      { id: 'w13', fromComponentId: 'ecu1', fromTerminalId: 'PUMP_OUT', toComponentId: 'hl_lift', toTerminalId: 'X1', wireType: 'control', waypoints: [{ x: 390, y: 300 }, { x: 440, y: 300 }, { x: 440, y: 350 }] },
+      { id: 'w14', fromComponentId: 'hl_lift', fromTerminalId: 'X2', toComponentId: 'ecu1', toTerminalId: 'B-', wireType: 'N', waypoints: [{ x: 440, y: 430 }, { x: 395, y: 430 }, { x: 395, y: 160 }] },
+
+      // Hydraulic Piping: Tank -> Pump -> PRV -> Valve
+      { id: 'w15', fromComponentId: 'tank_hyd', fromTerminalId: 'OUT', toComponentId: 'pmp_hyd', toTerminalId: 'T', wireType: 'hydraulic' },
+      { id: 'w16', fromComponentId: 'pmp_hyd', fromTerminalId: 'P', toComponentId: 'prv1', toTerminalId: 'P', wireType: 'hydraulic', waypoints: [{ x: 260, y: 520 }, { x: 240, y: 520 }, { x: 240, y: 630 }, { x: 260, y: 630 }] },
+      { id: 'w17', fromComponentId: 'prv1', fromTerminalId: 'T', toComponentId: 'tank_hyd', toTerminalId: 'RET', wireType: 'hydraulic', waypoints: [{ x: 280, y: 630 }, { x: 100, y: 630 }] },
+      { id: 'w18', fromComponentId: 'pmp_hyd', fromTerminalId: 'P', toComponentId: 'pg_mast', toTerminalId: 'P', wireType: 'hydraulic', waypoints: [{ x: 260, y: 520 }, { x: 420, y: 520 }] },
+      { id: 'w19', fromComponentId: 'pmp_hyd', fromTerminalId: 'P', toComponentId: 'hv_mast', toTerminalId: 'P', wireType: 'hydraulic', waypoints: [{ x: 260, y: 520 }, { x: 580, y: 520 }] },
+      { id: 'w20', fromComponentId: 'hv_mast', fromTerminalId: 'T', toComponentId: 'tank_hyd', toTerminalId: 'RET', wireType: 'hydraulic', waypoints: [{ x: 620, y: 520 }, { x: 620, y: 640 }, { x: 100, y: 640 }] },
+
+      // Hydraulic Lines to Mast Lift Cylinder
+      { id: 'w21', fromComponentId: 'hv_mast', fromTerminalId: 'A', toComponentId: 'cyl_lift', toTerminalId: 'A', wireType: 'hydraulic', waypoints: [{ x: 580, y: 400 }, { x: 780, y: 400 }, { x: 780, y: 440 }] },
+      { id: 'w22', fromComponentId: 'hv_mast', fromTerminalId: 'B', toComponentId: 'cyl_lift', toTerminalId: 'B', wireType: 'hydraulic', waypoints: [{ x: 620, y: 400 }, { x: 880, y: 400 }, { x: 880, y: 440 }] },
+
+      // Hydraulic Lines to Mast Tilt Cylinder
+      { id: 'w23', fromComponentId: 'hv_mast', fromTerminalId: 'A', toComponentId: 'cyl_tilt', toTerminalId: 'A', wireType: 'hydraulic', waypoints: [{ x: 580, y: 400 }, { x: 740, y: 400 }, { x: 740, y: 600 }, { x: 790, y: 600 }] },
+      { id: 'w24', fromComponentId: 'hv_mast', fromTerminalId: 'B', toComponentId: 'cyl_tilt', toTerminalId: 'B', wireType: 'hydraulic', waypoints: [{ x: 620, y: 400 }, { x: 760, y: 400 }, { x: 760, y: 600 }, { x: 890, y: 600 }] },
+
+      // ECU Solenoid Pilot Control
+      { id: 'w25', fromComponentId: 'ecu1', fromTerminalId: 'LIFT_VALVE', toComponentId: 'hv_mast', toTerminalId: 'Y1A', wireType: 'control', waypoints: [{ x: 425, y: 280 }, { x: 540, y: 280 }, { x: 540, y: 420 }] },
+      { id: 'w26', fromComponentId: 'ecu1', fromTerminalId: 'TILT_FWD', toComponentId: 'hv_mast', toTerminalId: 'Y2A', wireType: 'control', waypoints: [{ x: 460, y: 280 }, { x: 660, y: 280 }, { x: 660, y: 420 }] },
+      { id: 'w27', fromComponentId: 'ecu1', fromTerminalId: 'B-', toComponentId: 'hv_mast', toTerminalId: 'Y1B', wireType: 'N', waypoints: [{ x: 395, y: 120 }, { x: 540, y: 120 }, { x: 540, y: 500 }] },
+      { id: 'w28', fromComponentId: 'hv_mast', fromTerminalId: 'Y1B', toComponentId: 'hv_mast', toTerminalId: 'Y2B', wireType: 'N', waypoints: [{ x: 540, y: 500 }, { x: 660, y: 500 }] },
+    ],
+  },
 ];

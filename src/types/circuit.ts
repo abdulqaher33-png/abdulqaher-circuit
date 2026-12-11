@@ -7,12 +7,14 @@ export type ComponentCategory =
   | 'hvac_refrigeration'
   | 'pneumatics'
   | 'hydraulics'
+  | 'mechatronics_plc'
   | 'switches_sensors'
   | 'counters_meters';
 
 export type ComponentType =
   | 'supply_3ph'
   | 'supply_1ph'
+  | 'supply_dc48'
   | 'supply_dc24'
   | 'supply_dc12'
   | 'mcb_3p'
@@ -73,6 +75,18 @@ export type ComponentType =
   | 'cylinder_single'
   | 'cylinder_double'
   | 'hydraulic_motor'
+  // Mechatronics, PLC, Boilers & Cranes
+  | 'plc_cpu'
+  | 'hmi_touch'
+  | 'programming_pc'
+  | 'burner_flame'
+  | 'flame_sensor'
+  | 'diesel_pump'
+  | 'air_blower'
+  | 'fuel_tank'
+  | 'electric_hoist'
+  | 'forklift_controller_48v'
+  | 'hydraulic_tilt_cyl'
   // Switches, Sensors & Meters
   | 'pushbutton_no'
   | 'pushbutton_nc'
@@ -95,6 +109,8 @@ export type Potential =
   | 'L3'
   | 'N'
   | 'PE'
+  | 'P48'
+  | 'N48'
   | 'P24'
   | 'N24'
   | 'P12'
@@ -125,7 +141,7 @@ export interface ComponentDefinition {
 }
 
 export interface ComponentProps {
-  coilVoltage?: '220V AC' | '380V AC' | '24V DC' | '12V DC';
+  coilVoltage?: '220V AC' | '380V AC' | '48V DC' | '24V DC' | '12V DC';
   delaySeconds?: number;
   presetCount?: number;
   tripCurrent?: number;
@@ -152,6 +168,10 @@ export interface ComponentProps {
   switchMode?: 'nc_high' | 'no_high'; // Pressure switch contact logic
   linkedCylinderTag?: string; // Auto-trigger limit switch/proximity sensor from cylinder stroke
   triggerAt?: 'extended' | 'retracted';
+  // Mechatronics & Boiler properties
+  runMode?: boolean;
+  flameOn?: boolean;
+  detected?: boolean;
 }
 
 export interface CircuitComponent {

@@ -150,13 +150,14 @@ export function buildComponent3D(
   switch (comp.type) {
     case 'supply_3ph':
     case 'supply_1ph':
+    case 'supply_dc48':
     case 'supply_dc24':
     case 'supply_dc12': {
-      const w = comp.type === 'supply_3ph' ? 2.1 : comp.type === 'supply_1ph' ? 1.3 : 0.9;
+      const w = comp.type === 'supply_3ph' ? 2.1 : comp.type === 'supply_1ph' ? 1.3 : comp.type === 'supply_dc48' ? 1.6 : 0.9;
       addDinBase(w, 0.65, 0.38);
       const hood = new THREE.Mesh(
         trackGeo(new THREE.BoxGeometry(w - 0.1, 0.32, 0.16)),
-        comp.type === 'supply_dc12' ? mats.amberCap : mats.slateAccent
+        comp.type === 'supply_dc48' ? mats.hydraulicOrange : comp.type === 'supply_dc12' ? mats.amberCap : mats.slateAccent
       );
       hood.position.set(0, 0.1, 0.46);
       hood.castShadow = true;
@@ -166,6 +167,8 @@ export function buildComponent3D(
           ? '380V 50Hz'
           : comp.type === 'supply_1ph'
           ? '220V 50Hz'
+          : comp.type === 'supply_dc48'
+          ? '48V TRACTION'
           : comp.type === 'supply_dc12'
           ? '12V DC'
           : '24V DC';
@@ -1527,7 +1530,8 @@ export function buildComponent3D(
     }
 
     case 'cylinder_single':
-    case 'cylinder_double': {
+    case 'cylinder_double':
+    case 'hydraulic_tilt_cyl': {
       const isSingle = comp.type === 'cylinder_single';
       const barrelLen = isSingle ? 1.15 : 1.45;
       const barrel = new THREE.Mesh(
@@ -1602,6 +1606,87 @@ export function buildComponent3D(
 
       addTagPlate(-0.36, 0.62);
       addTerminals(0.24);
+      break;
+    }
+
+    case 'plc_cpu': {
+      addDinBase(1.8, 1.1, 0.45);
+      const face = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.65, 0.95, 0.18)), mats.darkPolymer);
+      face.position.set(0, 0, 0.52);
+      face.castShadow = true;
+      group.add(face);
+      const stripe = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.65, 0.08, 0.04)), mats.pneumaticCyan);
+      stripe.position.set(0, 0.32, 0.62);
+      group.add(stripe);
+      const ledMat = trackMat(
+        new THREE.MeshStandardMaterial({ color: 0x22c55e, emissive: 0x15803d, roughness: 0.3 })
+      );
+      const runLed = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.12, 0.08, 0.04)), ledMat);
+      runLed.position.set(0.45, 0.15, 0.62);
+      group.add(runLed);
+      result.ledMat = ledMat;
+      addTagPlate(-0.25, 0.62, 'PLC-1200');
+      addTerminals(0.38);
+      break;
+    }
+
+    case 'hmi_touch': {
+      const bezel = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.5, 1.0, 0.15)), mats.darkPolymer);
+      bezel.position.set(0, 0, 0.3);
+      group.add(bezel);
+      const screen = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.3, 0.8, 0.05)), mats.pneumaticCyan);
+      screen.position.set(0, 0, 0.38);
+      group.add(screen);
+      addTagPlate(0, 0.42, 'HMI 7"');
+      addTerminals(0.25);
+      break;
+    }
+
+    case 'burner_flame': {
+      const casing = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.4, 0.9, 0.6)), mats.redCap);
+      casing.position.set(-0.2, 0, 0.3);
+      group.add(casing);
+      const nozzle = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.2, 0.2, 0.6, 16)), mats.chromeMetal);
+      nozzle.rotation.z = Math.PI / 2;
+      nozzle.position.set(0.6, 0, 0.3);
+      group.add(nozzle);
+      addTagPlate(-0.2, 0.62, 'BURNER');
+      addTerminals(0.35);
+      break;
+    }
+
+    case 'electric_hoist': {
+      const motorBody = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.35, 0.35, 0.9, 16)), mats.amberCap);
+      motorBody.rotation.z = Math.PI / 2;
+      motorBody.position.set(-0.35, 0, 0.35);
+      group.add(motorBody);
+      const drum = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.28, 0.28, 0.6, 16)), mats.darkPolymer);
+      drum.rotation.z = Math.PI / 2;
+      drum.position.set(0.35, 0, 0.35);
+      group.add(drum);
+      addTagPlate(0, 0.62, 'HOIST 5T');
+      addTerminals(0.38);
+      break;
+    }
+
+    case 'forklift_controller_48v': {
+      addDinBase(1.8, 1.1, 0.45);
+      const face = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.65, 0.95, 0.18)), mats.darkPolymer);
+      face.position.set(0, 0, 0.52);
+      face.castShadow = true;
+      group.add(face);
+      const stripe = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.65, 0.08, 0.04)), mats.hydraulicOrange);
+      stripe.position.set(0, 0.32, 0.62);
+      group.add(stripe);
+      const ledMat = trackMat(
+        new THREE.MeshStandardMaterial({ color: 0x22c55e, emissive: 0x15803d, roughness: 0.3 })
+      );
+      const runLed = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.12, 0.08, 0.04)), ledMat);
+      runLed.position.set(0.45, 0.15, 0.62);
+      group.add(runLed);
+      result.ledMat = ledMat;
+      addTagPlate(-0.25, 0.62, 'TOYOTA SAS 48V');
+      addTerminals(0.38);
       break;
     }
 
