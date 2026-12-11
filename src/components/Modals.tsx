@@ -8,6 +8,7 @@ import {
   Upload,
   Check,
   Download,
+  Film,
 } from 'lucide-react';
 import { COMPONENT_CATALOG } from '../data/componentCatalog';
 import { CIRCUIT_TEMPLATES } from '../data/templates';
@@ -117,6 +118,8 @@ interface ExportModalProps {
   components: CircuitComponent[];
   wires: CircuitWire[];
   componentStyle?: 'realistic' | 'iec';
+  onChangeComponentStyle?: (style: 'realistic' | 'iec') => void;
+  onOpenVideoRecord?: () => void;
   onImportProject: (proj: CircuitProject) => void;
 }
 
@@ -128,24 +131,33 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   components,
   wires,
   componentStyle = 'realistic',
+  onChangeComponentStyle,
+  onOpenVideoRecord,
   onImportProject,
 }) => {
+  const [exportStyle, setExportStyle] = useState<'realistic' | 'iec'>(componentStyle);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   if (!open) return null;
 
+  const activeExportStyle = onChangeComponentStyle ? componentStyle : exportStyle;
+  const setActiveExportStyle = (next: 'realistic' | 'iec') => {
+    setExportStyle(next);
+    onChangeComponentStyle?.(next);
+  };
+
   const handleSvg = () => {
-    downloadSvg(projectName, authorName, components, wires, componentStyle);
-    setStatusMsg('تم تنزيل المخطط بصيغة SVG بنجاح.');
+    downloadSvg(projectName, authorName, components, wires, activeExportStyle);
+    setStatusMsg('تم تنزيل المخطط بصيغة SVG عالية الوضوح بنجاح.');
     setErrorMsg(null);
   };
 
   const handlePng = async () => {
     try {
-      await downloadPng(projectName, authorName, components, wires, componentStyle);
-      setStatusMsg('تم تصدير صورة المخطط عالية الدقة PNG بنجاح.');
+      await downloadPng(projectName, authorName, components, wires, activeExportStyle);
+      setStatusMsg('تم تصدير صورة المخطط فائقة الوضوح PNG بنجاح.');
       setErrorMsg(null);
     } catch {
       setErrorMsg('تعذر تصدير الصورة؛ يرجى المحاولة بصيغة SVG أو الطباعة.');
@@ -233,11 +245,42 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             </div>
           )}
 
+          {/* Symbol Clarity Mode Selector for Print & Export */}
+          <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40">
+            <span className="text-xs font-medium text-slate-700 dark:text-slate-200">
+              وضوح رموز القطع عند الطباعة والتصدير:
+            </span>
+            <div className="flex items-center gap-1 p-0.5 rounded-md bg-slate-200/70 dark:bg-slate-800">
+              <button
+                type="button"
+                onClick={() => setActiveExportStyle('iec')}
+                className={`px-2.5 py-1 rounded text-[11px] font-medium transition-colors cursor-pointer ${
+                  activeExportStyle === 'iec'
+                    ? 'bg-white dark:bg-slate-900 text-sky-700 dark:text-sky-300 shadow-xs font-semibold'
+                    : 'text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                رموز IEC واضحة للطباعة
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveExportStyle('realistic')}
+                className={`px-2.5 py-1 rounded text-[11px] font-medium transition-colors cursor-pointer ${
+                  activeExportStyle === 'realistic'
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs font-semibold'
+                    : 'text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                الشكل الواقعي
+              </button>
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <button
               type="button"
               onClick={handleSvg}
-              className="flex items-start gap-3 p-3.5 rounded-lg border border-slate-200 dark:border-slate-800 hover:border-sky-500 hover:bg-sky-50/40 dark:hover:bg-sky-950/20 text-right transition-colors"
+              className="flex items-start gap-3 p-3.5 rounded-lg border border-slate-200 dark:border-slate-800 hover:border-sky-500 hover:bg-sky-50/40 dark:hover:bg-sky-950/20 text-right transition-colors cursor-pointer"
             >
               <FileCode2 className="w-5 h-5 text-sky-600 shrink-0 mt-0.5" />
               <div>
@@ -245,7 +288,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   تصدير مخطط SVG
                 </div>
                 <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                  رسم متجهي هندسي مع جدول العنوان يقبل التكبير دون فقدان الجودة.
+                  رسم متجهي هندسي واضح الرموز والأطراف يقبل التكبير دون فقدان الجودة.
                 </div>
               </div>
             </button>
@@ -253,7 +296,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             <button
               type="button"
               onClick={handlePng}
-              className="flex items-start gap-3 p-3.5 rounded-lg border border-slate-200 dark:border-slate-800 hover:border-sky-500 hover:bg-sky-50/40 dark:hover:bg-sky-950/20 text-right transition-colors"
+              className="flex items-start gap-3 p-3.5 rounded-lg border border-slate-200 dark:border-slate-800 hover:border-sky-500 hover:bg-sky-50/40 dark:hover:bg-sky-950/20 text-right transition-colors cursor-pointer"
             >
               <ImageIcon className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
               <div>
@@ -261,7 +304,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   تصدير صورة PNG
                 </div>
                 <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                  صورة عالية الدقة (2x) جاهزة للمشاركة والتقارير.
+                  صورة فائقة الدقة (3x) برموز وأرقام أطراف واضحة للمشاركة والتقارير.
                 </div>
               </div>
             </button>
@@ -269,7 +312,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             <button
               type="button"
               onClick={handlePrint}
-              className="flex items-start gap-3 p-3.5 rounded-lg border border-slate-200 dark:border-slate-800 hover:border-sky-500 hover:bg-sky-50/40 dark:hover:bg-sky-950/20 text-right transition-colors"
+              className="flex items-start gap-3 p-3.5 rounded-lg border border-slate-200 dark:border-slate-800 hover:border-sky-500 hover:bg-sky-50/40 dark:hover:bg-sky-950/20 text-right transition-colors cursor-pointer"
             >
               <Printer className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
               <div>
@@ -277,7 +320,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   طباعة / حفظ كملف PDF
                 </div>
                 <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                  نسخة ورقية نظيفة تشمل المخطط وجدول القطع الكامل.
+                  نسخة ورقية واضحة تشمل المخطط وجدول القطع والرموز الكامل.
                 </div>
               </div>
             </button>
@@ -285,7 +328,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             <button
               type="button"
               onClick={handleJsonExport}
-              className="flex items-start gap-3 p-3.5 rounded-lg border border-slate-200 dark:border-slate-800 hover:border-sky-500 hover:bg-sky-50/40 dark:hover:bg-sky-950/20 text-right transition-colors"
+              className="flex items-start gap-3 p-3.5 rounded-lg border border-slate-200 dark:border-slate-800 hover:border-sky-500 hover:bg-sky-50/40 dark:hover:bg-sky-950/20 text-right transition-colors cursor-pointer"
             >
               <FileJson className="w-5 h-5 text-violet-600 shrink-0 mt-0.5" />
               <div>
@@ -298,6 +341,27 @@ export const ExportModal: React.FC<ExportModalProps> = ({
               </div>
             </button>
           </div>
+
+          {onOpenVideoRecord && (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenVideoRecord();
+              }}
+              className="w-full flex items-start gap-3 p-3.5 rounded-lg border border-red-200 dark:border-red-900/60 bg-red-50/60 dark:bg-red-950/25 hover:border-red-500 hover:bg-red-50 dark:hover:bg-red-950/40 text-right transition-colors cursor-pointer"
+            >
+              <Film className="w-5 h-5 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
+              <div>
+                <div className="text-xs font-semibold text-red-800 dark:text-red-200">
+                  تصدير فيديو للمحاكاة مع تسجيل الصوت الخارجي
+                </div>
+                <div className="text-[11px] text-red-700/80 dark:text-red-300/80 mt-0.5">
+                  تسجيل عملية المحاكاة كاملة حتى إيقافها مع صوتك عبر الميكروفون لشرح الدائرة.
+                </div>
+              </div>
+            </button>
+          )}
 
           <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between">
             <input

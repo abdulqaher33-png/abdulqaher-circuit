@@ -23,6 +23,15 @@
     touch-action: manipulation;
   }
 
+  [data-schematic-svg],
+  [data-schematic-svg] * {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    outline: none;
+  }
+
   input::selection, textarea::selection {
     background-color: #0284c7;
     color: #ffffff;
@@ -102,9 +111,15 @@
 }
 
 @media print {
+  @page {
+    size: auto;
+    margin: 10mm;
+  }
   body {
     background: #ffffff !important;
     color: #0f172a !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
   .no-print {
     display: none !important;

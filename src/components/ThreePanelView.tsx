@@ -151,6 +151,7 @@ export const ThreePanelView: React.FC<ThreePanelViewProps> = ({
       renderer = new THREE.WebGLRenderer({
         antialias: !isSoftwareGl,
         powerPreference: 'high-performance',
+        preserveDrawingBuffer: true,
       });
     } catch {
       setWebglError('تعذر تشغيل محرك الرسوم ثلاثية الأبعاد WebGL في هذا المتصفح.');
@@ -164,6 +165,7 @@ export const ThreePanelView: React.FC<ThreePanelViewProps> = ({
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.setSize(container.clientWidth, container.clientHeight);
+    renderer.domElement.dataset.threeCanvas = 'true';
     container.appendChild(renderer.domElement);
 
     const onContextLost = (e: Event) => {
@@ -439,8 +441,12 @@ export const ThreePanelView: React.FC<ThreePanelViewProps> = ({
       raycaster.setFromCamera(pointer, camera);
       const hits = raycaster.intersectObjects(circuitRoot.children, true);
       for (const h of hits) {
-        if (h.object.userData?.componentId) {
-          return String(h.object.userData.componentId);
+        let obj: THREE.Object3D | null = h.object;
+        while (obj && obj !== circuitRoot) {
+          if (obj.userData?.componentId) {
+            return String(obj.userData.componentId);
+          }
+          obj = obj.parent;
         }
       }
       return null;
@@ -451,6 +457,7 @@ export const ThreePanelView: React.FC<ThreePanelViewProps> = ({
       if (!simStateRef.current.running) return;
       const cid = getHitComponentId(e);
       if (cid) {
+        callbacksRef.current.onSelectComponent(cid);
         const c = compObjMap.get(cid);
         if (c && (c.type === 'pushbutton_no' || c.type === 'pushbutton_nc')) {
           activePressCompId = cid;

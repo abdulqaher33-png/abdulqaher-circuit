@@ -7,6 +7,7 @@ interface RealisticComponent2DProps {
   runtime?: ComponentSimRuntime;
   interactive?: InteractiveStates;
   simRunning?: boolean;
+  isExport?: boolean;
 }
 
 const LAMP_COLORS: Record<string, { main: string; glow: string; dark: string }> = {
@@ -21,6 +22,7 @@ export const RealisticComponent2D: React.FC<RealisticComponent2DProps> = ({
   runtime,
   interactive,
   simRunning = false,
+  isExport = false,
 }) => {
   const def = COMPONENT_CATALOG[component.type];
   const energized = simRunning && Boolean(runtime?.energized);
@@ -1488,20 +1490,42 @@ export const RealisticComponent2D: React.FC<RealisticComponent2DProps> = ({
     <g>
       <g transform={`rotate(${component.rotation})`}>{renderHardware()}</g>
 
-      {/* Terminal screw dots */}
+      {/* Terminal screw dots & clear export terminal numbers */}
       {def.terminals.map((t) => {
         const r = rotateOffset(t.dx, t.dy, component.rotation);
+        const lx = r.dx === 0 ? 10 : r.dx + (r.dx < 0 ? 8 : -8);
+        const ly = r.dy === 0 ? -7 : r.dy + (r.dy < 0 ? 12 : -6);
         return (
-          <circle
-            key={t.id}
-            cx={r.dx}
-            cy={r.dy}
-            r={2.5}
-            fill="#d97706"
-            stroke="#451a03"
-            strokeWidth={0.7}
-            pointerEvents="none"
-          />
+          <g key={t.id} pointerEvents="none">
+            <circle
+              cx={r.dx}
+              cy={r.dy}
+              r={isExport ? 2.9 : 2.5}
+              fill={isExport ? '#b45309' : '#d97706'}
+              stroke="#0f172a"
+              strokeWidth={isExport ? 1 : 0.7}
+            />
+            {isExport &&
+              component.type !== 'supply_3ph' &&
+              component.type !== 'supply_1ph' &&
+              component.type !== 'supply_dc24' &&
+              component.type !== 'supply_dc12' && (
+                <text
+                  x={lx}
+                  y={ly}
+                  textAnchor="middle"
+                  fontSize={8.5}
+                  fontFamily="IBM Plex Mono, monospace"
+                  fontWeight={700}
+                  fill="#0f172a"
+                  stroke="#ffffff"
+                  strokeWidth={2.6}
+                  style={{ paintOrder: 'stroke' }}
+                >
+                  {t.label}
+                </text>
+              )}
+          </g>
         );
       })}
 
@@ -1511,10 +1535,13 @@ export const RealisticComponent2D: React.FC<RealisticComponent2DProps> = ({
           x={def.width / 2 + 8}
           y={-4}
           textAnchor="start"
-          fontSize={11}
+          fontSize={isExport ? 12 : 11}
           fontFamily="IBM Plex Mono, monospace"
           fontWeight={700}
-          fill={energized || active ? '#0284c7' : 'currentColor'}
+          fill={isExport ? '#000000' : energized || active ? '#0284c7' : 'currentColor'}
+          stroke={isExport ? '#ffffff' : 'none'}
+          strokeWidth={isExport ? 2.8 : 0}
+          style={isExport ? { paintOrder: 'stroke' } : undefined}
           pointerEvents="none"
         >
           {component.tag}
@@ -1523,10 +1550,14 @@ export const RealisticComponent2D: React.FC<RealisticComponent2DProps> = ({
       {component.label && (
         <text
           x={def.width / 2 + 8}
-          y={9}
+          y={isExport ? 10 : 9}
           textAnchor="start"
-          fontSize={9}
-          fill="#64748b"
+          fontSize={isExport ? 10 : 9}
+          fontWeight={isExport ? 600 : 400}
+          fill={isExport ? '#1e293b' : '#64748b'}
+          stroke={isExport ? '#ffffff' : 'none'}
+          strokeWidth={isExport ? 2.4 : 0}
+          style={isExport ? { paintOrder: 'stroke' } : undefined}
           pointerEvents="none"
         >
           {component.label}

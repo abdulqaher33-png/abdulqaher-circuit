@@ -70,7 +70,7 @@ async function createWindow() {
     height: 860,
     minWidth: 960,
     minHeight: 620,
-    title: 'دائرة عبدالقاهر — تصميم ومحاكاة الدوائر الكهربائية والتكييف',
+    title: 'دائرة عبدالقاهر — تصميم ومحاكاة الدوائر الكهربائية والتحكم',
     icon: iconPath,
     backgroundColor: '#0f172a',
     autoHideMenuBar: true,

@@ -40,6 +40,7 @@ export class ElectromechanicalAudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private compressor: DynamicsCompressorNode | null = null;
+  private recordDest: MediaStreamAudioDestinationNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
 
   private enabled = true;
@@ -93,6 +94,18 @@ export class ElectromechanicalAudioEngine {
     if (this.ctx.state === 'suspended') {
       void this.ctx.resume();
     }
+  }
+
+  public getRecordingStream(): MediaStream | null {
+    if (!this.ctx) {
+      this.unlock();
+    }
+    if (!this.ctx || !this.masterGain) return null;
+    if (!this.recordDest) {
+      this.recordDest = this.ctx.createMediaStreamDestination();
+      this.masterGain.connect(this.recordDest);
+    }
+    return this.recordDest.stream;
   }
 
   private createNoiseBuffer(ctx: AudioContext): AudioBuffer {
@@ -918,6 +931,7 @@ export class ElectromechanicalAudioEngine {
     this.motorVoices.clear();
     this.buzzerVoices.clear();
     this.coilHumVoices.clear();
+    this.recordDest = null;
     if (this.ctx) {
       void this.ctx.close();
       this.ctx = null;

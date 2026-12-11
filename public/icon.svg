@@ -1,23 +1,53 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <defs>
-    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+    <linearGradient id="aq-bg" x1="0%" y1="0%" x2="100%" y2="100%">
       <stop offset="0%" stop-color="#0284c7" />
-      <stop offset="100%" stop-color="#0f172a" />
+      <stop offset="52%" stop-color="#0f172a" />
+      <stop offset="100%" stop-color="#020617" />
     </linearGradient>
-    <linearGradient id="bolt" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#fde047" />
-      <stop offset="100%" stop-color="#f59e0b" />
+    <linearGradient id="aq-bolt" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#fef08a" />
+      <stop offset="55%" stop-color="#f59e0b" />
+      <stop offset="100%" stop-color="#d97706" />
+    </linearGradient>
+    <linearGradient id="aq-ring" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38bdf8" />
+      <stop offset="100%" stop-color="#0284c7" />
     </linearGradient>
   </defs>
-  <rect width="512" height="512" rx="112" fill="url(#bg)" />
-  <rect x="34" y="34" width="444" height="444" rx="88" fill="none" stroke="#38bdf8" stroke-opacity="0.35" stroke-width="6" />
-  <!-- Circuit traces -->
-  <path d="M96 168 H168 L196 140 H316 L344 168 H416" fill="none" stroke="#bae6fd" stroke-width="14" stroke-linecap="round" stroke-linejoin="round" />
-  <path d="M96 344 H168 L196 372 H316 L344 344 H416" fill="none" stroke="#bae6fd" stroke-width="14" stroke-linecap="round" stroke-linejoin="round" />
-  <circle cx="96" cy="168" r="16" fill="#38bdf8" />
-  <circle cx="416" cy="168" r="16" fill="#38bdf8" />
-  <circle cx="96" cy="344" r="16" fill="#38bdf8" />
-  <circle cx="416" cy="344" r="16" fill="#38bdf8" />
-  <!-- Central Electrical Bolt -->
-  <polygon points="274,118 178,274 248,274 232,394 334,234 264,234" fill="url(#bolt)" stroke="#ffffff" stroke-width="8" stroke-linejoin="round" />
+
+  <!-- Base Icon Rounded Frame -->
+  <rect width="512" height="512" rx="112" fill="url(#aq-bg)" />
+  <rect x="26" y="26" width="460" height="460" rx="90" fill="none" stroke="#38bdf8" stroke-opacity="0.38" stroke-width="5" />
+
+  <!-- Subtle Technical Circuit Traces -->
+  <path d="M74 148 H138 L166 120 H346 L374 148 H438" fill="none" stroke="#38bdf8" stroke-opacity="0.55" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M74 284 H142 L168 310 H344 L370 284 H438" fill="none" stroke="#38bdf8" stroke-opacity="0.55" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" />
+  <circle cx="74" cy="148" r="12" fill="#38bdf8" />
+  <circle cx="438" cy="148" r="12" fill="#38bdf8" />
+  <circle cx="74" cy="284" r="12" fill="#38bdf8" />
+  <circle cx="438" cy="284" r="12" fill="#38bdf8" />
+
+  <!-- Central Geometric Circle & Bolt Emblem -->
+  <circle cx="256" cy="214" r="102" fill="#0f172a" stroke="url(#aq-ring)" stroke-width="8" />
+  <polygon
+    points="268,136 202,226 250,226 238,294 310,202 262,202"
+    fill="url(#aq-bolt)"
+    stroke="#ffffff"
+    stroke-width="5"
+    stroke-linejoin="round"
+  />
+
+  <!-- Brand Divider & Nameplate -->
+  <line x1="80" y1="356" x2="432" y2="356" stroke="#38bdf8" stroke-opacity="0.55" stroke-width="3" stroke-linecap="round" />
+  <text
+    x="256"
+    y="424"
+    text-anchor="middle"
+    fill="#ffffff"
+    font-family="DejaVu Sans, Arial, sans-serif"
+    font-size="56"
+    font-weight="700"
+    letter-spacing="1"
+  >Abdulqaher</text>
 </svg>

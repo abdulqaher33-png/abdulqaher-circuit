@@ -1,7 +1,7 @@
 {
   "appId": "com.abdulqaher.circuit",
   "productName": "دائرة عبدالقاهر",
-  "copyright": "Copyright © عبدالقاهر",
+  "copyright": "Copyright © Abdulqaher Ahmed Ali Mohammed",
   "directories": {
     "output": "../release-desktop"
   },

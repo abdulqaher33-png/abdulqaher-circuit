@@ -9,8 +9,10 @@ import {
   Thermometer,
   Gauge,
   ChevronLeft,
+  RotateCcw,
 } from 'lucide-react';
 import { COMPONENT_CATALOG } from '../data/componentCatalog';
+import { DISTINCT_WIRE_OPTIONS } from '../data/wireColors';
 import { computeHeaterNominalAmps, computeMotorNominalSpecs } from '../engine/simulator';
 import { CircuitComponent, CircuitProject, CircuitWire, SimulationState } from '../types/circuit';
 import { SmartNumberInput } from './SmartNumberInput';
@@ -29,6 +31,7 @@ interface PropertiesPanelProps {
   selectedComponent: CircuitComponent | null;
   selectedWire: CircuitWire | null;
   onUpdateComponent: (id: string, patch: Partial<CircuitComponent>) => void;
+  onUpdateWire?: (id: string, patch: Partial<CircuitWire>) => void;
   onRotateComponent: (id: string) => void;
   onDeleteSelected: () => void;
   simState: SimulationState;
@@ -50,6 +53,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
   selectedComponent,
   selectedWire,
   onUpdateComponent,
+  onUpdateWire,
   onRotateComponent,
   onDeleteSelected,
   simState,
@@ -1567,7 +1571,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
           </div>
         </div>
       ) : selectedWire ? (
-        <div className="p-3.5 space-y-3">
+        <div className="p-3.5 space-y-3.5">
           <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-100 border-b border-slate-200 dark:border-slate-800 pb-2">
             خصائص السلك المحدد
           </h3>
@@ -1575,16 +1579,67 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
             <div>
               نوع الخط: <span className="font-mono font-semibold">{selectedWire.wireType}</span>
             </div>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed pt-1">
+              اضغط على أي مقطع من السلك أو زواياه في المخطط واسحبه للأعلى أو الأسفل أو اليمين أو اليسار لإزاحته ومنع تداخل الأسلاك.
+            </p>
           </div>
+
+          {!simState.running && onUpdateWire && (
+            <div className="space-y-2 pt-1">
+              <div className="text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                لون السلك:
+              </div>
+              <div className="grid grid-cols-4 gap-1.5">
+                {DISTINCT_WIRE_OPTIONS.map((opt) => {
+                  const isActive =
+                    (selectedWire.color ?? '').toLowerCase() === opt.color.toLowerCase();
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() =>
+                        onUpdateWire(selectedWire.id, {
+                          color: opt.color,
+                          wireType: opt.wireType,
+                        })
+                      }
+                      title={opt.label}
+                      className={`flex items-center justify-center gap-1 py-1.5 px-1.5 rounded border text-[10px] transition-colors cursor-pointer ${
+                        isActive
+                          ? 'border-sky-600 bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 font-semibold'
+                          : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${opt.dotClass}`} />
+                      <span className="truncate">{opt.label.split(' ')[0]}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {!simState.running && (
-            <button
-              type="button"
-              onClick={onDeleteSelected}
-              className="w-full flex items-center justify-center gap-1.5 py-1.5 px-3 text-xs font-medium rounded border border-red-200 dark:border-red-900/60 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-              حذف السلك
-            </button>
+            <div className="space-y-2 pt-1">
+              {selectedWire.waypoints && selectedWire.waypoints.length > 0 && onUpdateWire && (
+                <button
+                  type="button"
+                  onClick={() => onUpdateWire(selectedWire.id, { waypoints: undefined })}
+                  className="w-full flex items-center justify-center gap-1.5 py-1.5 px-3 text-xs font-medium rounded border border-sky-200 dark:border-sky-800 text-sky-700 dark:text-sky-300 hover:bg-sky-50 dark:hover:bg-sky-950/40 cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  إعادة ضبط مسار السلك (تلقائي)
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onDeleteSelected}
+                className="w-full flex items-center justify-center gap-1.5 py-1.5 px-3 text-xs font-medium rounded border border-red-200 dark:border-red-900/60 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                حذف السلك
+              </button>
+            </div>
           )}
         </div>
       ) : (

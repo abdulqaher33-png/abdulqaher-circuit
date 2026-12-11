@@ -17,6 +17,17 @@ const EXPORT_WIRE_COLORS: Record<WireType, string> = {
   hydraulic: '#c2410c',
 };
 
+const EXPORT_WIRE_LABELS: Record<WireType, string> = {
+  L1: 'طور L1',
+  L2: 'طور L2',
+  L3: 'طور L3',
+  N: 'محايد N',
+  PE: 'أرضي PE',
+  control: 'تحكم',
+  pneumatic: 'هواء مضغوط',
+  hydraulic: 'هيدروليك',
+};
+
 export function computeSchematicBounds(
   components: CircuitComponent[],
   wires: CircuitWire[]
@@ -34,27 +45,31 @@ export function computeSchematicBounds(
   for (const c of components) {
     compMap.set(c.id, c);
     const def = COMPONENT_CATALOG[c.type];
-    const hw = def.width / 2 + 55;
-    const hh = def.height / 2 + 30;
-    minX = Math.min(minX, c.x - hw);
-    minY = Math.min(minY, c.y - hh);
-    maxX = Math.max(maxX, c.x + hw);
-    maxY = Math.max(maxY, c.y + hh);
+    const isRot = c.rotation === 90 || c.rotation === 270;
+    const baseW = isRot ? def.height : def.width;
+    const baseH = isRot ? def.width : def.height;
+    const leftPad = baseW / 2 + 45;
+    const rightPad = Math.max(baseW / 2, def.width / 2) + 135; // ensure Arabic tag & label fit cleanly
+    const vertPad = baseH / 2 + 40;
+    minX = Math.min(minX, c.x - leftPad);
+    minY = Math.min(minY, c.y - vertPad);
+    maxX = Math.max(maxX, c.x + rightPad);
+    maxY = Math.max(maxY, c.y + vertPad);
   }
 
   for (const w of wires) {
     const pts = getWirePoints(w, compMap);
     for (const p of pts) {
-      minX = Math.min(minX, p.x - 20);
-      minY = Math.min(minY, p.y - 20);
-      maxX = Math.max(maxX, p.x + 20);
-      maxY = Math.max(maxY, p.y + 20);
+      minX = Math.min(minX, p.x - 24);
+      minY = Math.min(minY, p.y - 24);
+      maxX = Math.max(maxX, p.x + 24);
+      maxY = Math.max(maxY, p.y + 24);
     }
   }
 
-  const pad = 50;
-  const width = Math.max(820, maxX - minX + pad * 2);
-  const height = Math.max(580, maxY - minY + pad * 2 + 76); // space for title block
+  const pad = 48;
+  const width = Math.max(900, maxX - minX + pad * 2);
+  const height = Math.max(620, maxY - minY + pad * 2 + 86); // space for title block & wire key
   return {
     minX: Math.floor(minX - pad),
     minY: Math.floor(minY - pad),
@@ -79,9 +94,15 @@ export function buildExportSvgString(
       const pts = getWirePoints(w, compMap);
       if (pts.length < 2) return '';
       const d = pointsToSvgPath(pts);
-      const color = EXPORT_WIRE_COLORS[w.wireType] ?? '#1e293b';
-      const dash = w.wireType === 'PE' ? 'stroke-dasharray="5 4"' : '';
-      return `<path d="${d}" fill="none" stroke="${color}" stroke-width="2" ${dash} stroke-linecap="round" stroke-linejoin="round" />`;
+      const color = (w.color || EXPORT_WIRE_COLORS[w.wireType]) ?? '#1e293b';
+      const dash = w.wireType === 'PE' ? 'stroke-dasharray="6 4"' : '';
+      const pStart = pts[0];
+      const pEnd = pts[pts.length - 1];
+      return `<g>
+        <path d="${d}" fill="none" stroke="${color}" stroke-width="2.4" ${dash} stroke-linecap="round" stroke-linejoin="round" />
+        <circle cx="${pStart.x}" cy="${pStart.y}" r="2.8" fill="${color}" stroke="#ffffff" stroke-width="0.9" />
+        <circle cx="${pEnd.x}" cy="${pEnd.y}" r="2.8" fill="${color}" stroke="#ffffff" stroke-width="0.9" />
+      </g>`;
     })
     .join('\n');
 
@@ -89,10 +110,28 @@ export function buildExportSvgString(
     .map((c) => {
       const symbolHtml = renderToStaticMarkup(
         componentStyle === 'realistic'
-          ? React.createElement(RealisticComponent2D, { component: c })
+          ? React.createElement(RealisticComponent2D, { component: c, isExport: true })
           : React.createElement(SchematicSymbol, { component: c, isExport: true })
       );
-      return `<g transform="translate(${c.x}, ${c.y})">${symbolHtml}</g>`;
+      return `<g transform="translate(${c.x}, ${c.y})" style="color: #0f172a;">${symbolHtml}</g>`;
+    })
+    .join('\n');
+
+  const usedTypes = Array.from(new Set(wires.map((w) => w.wireType)));
+  const legendTypes = usedTypes.length > 0 ? usedTypes.slice(0, 5) : (['L1', 'N', 'PE', 'control'] as WireType[]);
+  const legW = Math.min(360, Math.max(190, legendTypes.length * 74 + 24));
+  const legH = 42;
+  const legX = bounds.minX + 20;
+  const legY = bounds.minY + bounds.height - legH - 18;
+  const legendItemsMarkup = legendTypes
+    .map((wt, idx) => {
+      const ix = legX + 16 + idx * 72;
+      const iy = legY + 26;
+      const color = EXPORT_WIRE_COLORS[wt];
+      return `<g>
+        <line x1="${ix}" y1="${iy}" x2="${ix + 16}" y2="${iy}" stroke="${color}" stroke-width="2.6" ${wt === 'PE' ? 'stroke-dasharray="4 3"' : ''} stroke-linecap="round" />
+        <text x="${ix + 21}" y="${iy + 3.5}" font-family="IBM Plex Sans Arabic, Segoe UI, Arial, sans-serif" font-size="9.5" font-weight="600" fill="#0f172a">${EXPORT_WIRE_LABELS[wt]}</text>
+      </g>`;
     })
     .join('\n');
 
@@ -103,27 +142,37 @@ export function buildExportSvgString(
   const dateStr = new Date().toISOString().slice(0, 10);
 
   return `<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="${bounds.width}" height="${bounds.height}" viewBox="${bounds.minX} ${bounds.minY} ${bounds.width} ${bounds.height}">
+<svg xmlns="http://www.w3.org/2000/svg" width="${bounds.width}" height="${bounds.height}" viewBox="${bounds.minX} ${bounds.minY} ${bounds.width} ${bounds.height}" shape-rendering="geometricPrecision" style="color: #0f172a; background-color: #ffffff;">
   <defs>
     <pattern id="expGrid" width="20" height="20" patternUnits="userSpaceOnUse">
-      <path d="M 20 0 L 0 0 0 20" fill="none" stroke="#f1f5f9" stroke-width="1" />
+      <path d="M 20 0 L 0 0 0 20" fill="none" stroke="#e2e8f0" stroke-width="0.7" stroke-opacity="0.7" />
     </pattern>
+    <style>
+      text { font-family: 'IBM Plex Sans Arabic', 'Segoe UI', Tahoma, Arial, sans-serif; }
+    </style>
   </defs>
   <rect x="${bounds.minX}" y="${bounds.minY}" width="${bounds.width}" height="${bounds.height}" fill="#ffffff" />
-  <rect x="${bounds.minX + 12}" y="${bounds.minY + 12}" width="${bounds.width - 24}" height="${bounds.height - 24}" fill="url(#expGrid)" stroke="#cbd5e1" stroke-width="1.5" />
+  <rect x="${bounds.minX + 12}" y="${bounds.minY + 12}" width="${bounds.width - 24}" height="${bounds.height - 24}" fill="url(#expGrid)" stroke="#64748b" stroke-width="1.6" />
 
   ${wiresMarkup}
   ${componentsMarkup}
 
+  <!-- Wire Type Legend -->
+  <g>
+    <rect x="${legX}" y="${legY}" width="${legW}" height="${legH}" rx="4" fill="#f8fafc" stroke="#94a3b8" stroke-width="1" />
+    <text x="${legX + 12}" y="${legY + 13}" font-size="8.5" font-weight="700" fill="#475569">دليل ألوان الخطوط:</text>
+    ${legendItemsMarkup}
+  </g>
+
   <!-- Engineering Title Block -->
   <g>
-    <rect x="${tbX}" y="${tbY}" width="${tbW}" height="${tbH}" fill="#f8fafc" stroke="#334155" stroke-width="1.4" />
-    <line x1="${tbX + 180}" y1="${tbY}" x2="${tbX + 180}" y2="${tbY + tbH}" stroke="#94a3b8" stroke-width="1" />
-    <line x1="${tbX}" y1="${tbY + 29}" x2="${tbX + tbW}" y2="${tbY + 29}" stroke="#cbd5e1" stroke-width="1" />
-    <text x="${tbX + tbW - 12}" y="${tbY + 19}" text-anchor="end" font-family="IBM Plex Sans Arabic, Arial, sans-serif" font-size="13" font-weight="700" fill="#0f172a">دائرة عبدالقاهر — ${escapeXml(projectName)}</text>
-    <text x="${tbX + tbW - 12}" y="${tbY + 47}" text-anchor="end" font-family="IBM Plex Sans Arabic, Arial, sans-serif" font-size="11" fill="#475569">المصمم: ${escapeXml(authorName || 'غير محدد')}</text>
-    <text x="${tbX + 12}" y="${tbY + 19}" font-family="IBM Plex Mono, monospace" font-size="10.5" fill="#334155">DATE: ${dateStr}</text>
-    <text x="${tbX + 12}" y="${tbY + 47}" font-family="IBM Plex Mono, monospace" font-size="10.5" fill="#475569">ITEMS: ${components.length} · WIRES: ${wires.length}</text>
+    <rect x="${tbX}" y="${tbY}" width="${tbW}" height="${tbH}" fill="#f8fafc" stroke="#0f172a" stroke-width="1.5" />
+    <line x1="${tbX + 180}" y1="${tbY}" x2="${tbX + 180}" y2="${tbY + tbH}" stroke="#64748b" stroke-width="1" />
+    <line x1="${tbX}" y1="${tbY + 29}" x2="${tbX + tbW}" y2="${tbY + 29}" stroke="#94a3b8" stroke-width="1" />
+    <text x="${tbX + tbW - 12}" y="${tbY + 19}" text-anchor="end" font-family="IBM Plex Sans Arabic, Segoe UI, Arial, sans-serif" font-size="13" font-weight="700" fill="#0f172a">دائرة عبدالقاهر — ${escapeXml(projectName)}</text>
+    <text x="${tbX + tbW - 12}" y="${tbY + 47}" text-anchor="end" font-family="IBM Plex Sans Arabic, Segoe UI, Arial, sans-serif" font-size="11" font-weight="600" fill="#334155">المصمم: ${escapeXml(authorName || 'غير محدد')}</text>
+    <text x="${tbX + 12}" y="${tbY + 19}" font-family="IBM Plex Mono, monospace" font-size="10.5" font-weight="600" fill="#0f172a">DATE: ${dateStr}</text>
+    <text x="${tbX + 12}" y="${tbY + 47}" font-family="IBM Plex Mono, monospace" font-size="10.5" font-weight="600" fill="#334155">ITEMS: ${components.length} · WIRES: ${wires.length}</text>
   </g>
 </svg>`;
 }
@@ -157,7 +206,7 @@ export async function downloadPng(
 ): Promise<void> {
   const svgStr = buildExportSvgString(projectName, authorName, components, wires, componentStyle);
   const bounds = computeSchematicBounds(components, wires);
-  const scale = 2;
+  const scale = bounds.width * 3 <= 7600 && bounds.height * 3 <= 7600 ? 3 : 2;
 
   const svgBlob = new Blob([svgStr], { type: 'image/svg+xml;charset=utf-8' });
   const url = URL.createObjectURL(svgBlob);
@@ -174,6 +223,8 @@ export async function downloadPng(
         reject(new Error('Canvas context unavailable'));
         return;
       }
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       ctx.scale(scale, scale);

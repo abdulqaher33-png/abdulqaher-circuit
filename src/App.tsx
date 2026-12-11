@@ -30,6 +30,7 @@ import {
   Camera,
   Eye,
   EyeOff,
+  Film,
 } from 'lucide-react';
 import { COMPONENT_CATALOG, getNextTag } from './data/componentCatalog';
 import type { AnalyzedSchematicResult } from './data/schematicCatalogMeta';
@@ -37,6 +38,7 @@ import { CIRCUIT_TEMPLATES } from './data/templates';
 import { soundEngine } from './engine/audioEngine';
 import { createInitialSimulationState, stepSimulation } from './engine/simulator';
 import { LibraryPanel } from './components/LibraryPanel';
+import { SideMenuPanel } from './components/SideMenuPanel';
 import { PropertiesPanel } from './components/PropertiesPanel';
 import {
   ComponentVisualStyle,
@@ -49,9 +51,20 @@ import { ThreePanelView } from './components/ThreePanelView';
 import { BomModal, ExportModal, GuideModal, TemplatesModal } from './components/Modals';
 import { HvacCalculatorModal } from './components/HvacCalculatorModal';
 import { ElectricianCalculatorModal } from './components/ElectricianCalculatorModal';
+import { UnitConverterModal } from './components/UnitConverterModal';
 import { PhotoScanModal, TracingBackgroundPayload } from './components/PhotoScanModal';
+import { RecordingStatusBar, VideoRecordModal } from './components/VideoRecordModal';
 import { PWAInstallButton, OfflineIndicator } from './components/PWAInstallButton';
 import { SchematicSymbol } from './components/SchematicSymbol';
+import { AppLogo } from './components/AppLogo';
+import { AboutModal } from './components/AboutModal';
+import {
+  ActiveSimulationRecorder,
+  RecordedSimulationVideo,
+  VideoQualityPreset,
+  requestExternalMicStream,
+  startSimulationRecording,
+} from './utils/simulationRecorder';
 import {
   CircuitComponent,
   CircuitProject,
@@ -63,7 +76,13 @@ import {
   WireType,
 } from './types/circuit';
 import { computeSchematicBounds, buildExportSvgString } from './utils/exportSchematic';
-import { findNonOverlappingPosition, snapToGrid } from './utils/geometry';
+import {
+  findNonOverlappingPosition,
+  getWirePoints,
+  shiftWireSegment,
+  snapToGrid,
+  waypointsFromPoints,
+} from './utils/geometry';
 
 const STORAGE_KEY = 'abdulqaher_saved_projects_v1';
 
@@ -114,10 +133,12 @@ export default function App() {
   const [libraryOpen, setLibraryOpen] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
   );
+  const [menuOpen, setMenuOpen] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
+  );
   const [propertiesOpen, setPropertiesOpen] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
   );
-  const [mobileNavOpen, setMobileNavOpen] = useState<boolean>(false);
 
   // Modals
   const [templatesOpen, setTemplatesOpen] = useState(false);
@@ -126,12 +147,22 @@ export default function App() {
   const [guideOpen, setGuideOpen] = useState(false);
   const [hvacCalcOpen, setHvacCalcOpen] = useState(false);
   const [elecCalcOpen, setElecCalcOpen] = useState(false);
+  const [unitConverterOpen, setUnitConverterOpen] = useState(false);
   const [photoScanOpen, setPhotoScanOpen] = useState(false);
   const [tracingBg, setTracingBg] = useState<TracingBackground | null>(null);
   const [tracingVisible, setTracingVisible] = useState<boolean>(true);
   const [saveConfirmOpen, setSaveConfirmOpen] = useState<boolean>(false);
   const [saveAsOpen, setSaveAsOpen] = useState<boolean>(false);
   const [saveAsName, setSaveAsName] = useState<string>('');
+  const [aboutOpen, setAboutOpen] = useState<boolean>(false);
+  const [videoModalOpen, setVideoModalOpen] = useState<boolean>(false);
+  const [isRecordingVideo, setIsRecordingVideo] = useState<boolean>(false);
+  const [recordedVideo, setRecordedVideo] = useState<RecordedSimulationVideo | null>(null);
+  const [recordError, setRecordError] = useState<string | null>(null);
+  const [recElapsedMs, setRecElapsedMs] = useState<number>(0);
+  const [recHasMic, setRecHasMic] = useState<boolean>(false);
+  const [recMicMuted, setRecMicMuted] = useState<boolean>(false);
+  const [recMicLevel, setRecMicLevel] = useState<number>(0);
 
   // Saved Projects
   const [savedProjects, setSavedProjects] = useState<CircuitProject[]>(() => {
@@ -160,6 +191,19 @@ export default function App() {
   componentsRef.current = components;
   const wiresRef = useRef(wires);
   wiresRef.current = wires;
+  const simStateRef = useRef(simState);
+  simStateRef.current = simState;
+  const viewModeRef = useRef(viewMode);
+  viewModeRef.current = viewMode;
+  const darkModeRef = useRef(darkMode);
+  darkModeRef.current = darkMode;
+  const projectNameRef = useRef(projectName);
+  projectNameRef.current = projectName;
+  const selectedCompIdRef = useRef(selectedComponentId);
+  selectedCompIdRef.current = selectedComponentId;
+  const activeRecorderRef = useRef<ActiveSimulationRecorder | null>(null);
+  const recTimerRef = useRef<number | null>(null);
+  const recordedVideoUrlRef = useRef<string | null>(null);
 
   useEffect(() => {
     soundEngine.setEnabled(soundEnabled);
@@ -176,6 +220,16 @@ export default function App() {
 
   useEffect(() => {
     return () => {
+      if (recTimerRef.current !== null) {
+        window.clearInterval(recTimerRef.current);
+      }
+      if (activeRecorderRef.current) {
+        void activeRecorderRef.current.stop().catch(() => {});
+        activeRecorderRef.current = null;
+      }
+      if (recordedVideoUrlRef.current) {
+        URL.revokeObjectURL(recordedVideoUrlRef.current);
+      }
       soundEngine.dispose();
     };
   }, []);
@@ -225,6 +279,41 @@ export default function App() {
     return () => clearInterval(interval);
   }, [simState.running]);
 
+  const clearRecordedVideo = useCallback(() => {
+    if (recordedVideoUrlRef.current) {
+      URL.revokeObjectURL(recordedVideoUrlRef.current);
+      recordedVideoUrlRef.current = null;
+    }
+    setRecordedVideo(null);
+    setRecordError(null);
+  }, []);
+
+  const handleStopVideoRecording = useCallback(async () => {
+    if (recTimerRef.current !== null) {
+      window.clearInterval(recTimerRef.current);
+      recTimerRef.current = null;
+    }
+    const rec = activeRecorderRef.current;
+    activeRecorderRef.current = null;
+    setIsRecordingVideo(false);
+    setRecMicLevel(0);
+    if (!rec) return;
+
+    try {
+      const result = await rec.stop();
+      if (recordedVideoUrlRef.current) {
+        URL.revokeObjectURL(recordedVideoUrlRef.current);
+      }
+      recordedVideoUrlRef.current = result.url;
+      setRecordedVideo(result);
+      setRecordError(null);
+      setVideoModalOpen(true);
+    } catch {
+      setRecordError('تعذر حفظ ملف الفيديو المسجل؛ يرجى المحاولة مرة أخرى.');
+      setVideoModalOpen(true);
+    }
+  }, []);
+
   const startSimulation = () => {
     soundEngine.unlock();
     soundEngine.playSwitchSnap(false);
@@ -237,6 +326,92 @@ export default function App() {
   const stopSimulation = () => {
     soundEngine.playSwitchSnap(false);
     setSimState(createInitialSimulationState(components));
+    if (activeRecorderRef.current) {
+      void handleStopVideoRecording();
+    }
+  };
+
+  const handleStartVideoRecording = async (opts: {
+    recordMic: boolean;
+    includeSimAudio: boolean;
+    quality: VideoQualityPreset;
+  }) => {
+    setRecordError(null);
+    clearRecordedVideo();
+
+    let micStream: MediaStream | null = null;
+    if (opts.recordMic) {
+      try {
+        micStream = await requestExternalMicStream();
+      } catch (err) {
+        const msg =
+          err instanceof Error && err.name === 'NotAllowedError'
+            ? 'تم رفض إذن الميكروفون. يرجى السماح بالوصول إلى الميكروفون من المتصفح أو إلغاء تحديد خيار الميكروفون.'
+            : 'تعذر الوصول إلى الميكروفون. تأكد من توصيل الميكروفون أو إلغاء تحديد خيار الصوت الخارجي.';
+        setRecordError(msg);
+        return;
+      }
+    }
+
+    if (!simStateRef.current.running) {
+      startSimulation();
+      await new Promise((r) => window.setTimeout(r, 90));
+    } else if (opts.includeSimAudio) {
+      soundEngine.unlock();
+    }
+
+    try {
+      const recorder = startSimulationRecording({
+        micStream,
+        includeSimAudio: opts.includeSimAudio && soundEnabled,
+        quality: opts.quality,
+        getSnapshot: () => {
+          const selId = selectedCompIdRef.current;
+          const selComp = selId
+            ? componentsRef.current.find((c) => c.id === selId) ?? null
+            : null;
+          return {
+            projectName: projectNameRef.current,
+            viewMode: viewModeRef.current,
+            darkMode: darkModeRef.current,
+            simState: simStateRef.current,
+            selectedComponent: selComp,
+          };
+        },
+        onError: (msg) => setRecordError(msg),
+      });
+
+      activeRecorderRef.current = recorder;
+      setRecHasMic(Boolean(micStream));
+      setRecMicMuted(false);
+      setRecElapsedMs(0);
+      setIsRecordingVideo(true);
+      setVideoModalOpen(false);
+
+      if (recTimerRef.current !== null) {
+        window.clearInterval(recTimerRef.current);
+      }
+      recTimerRef.current = window.setInterval(() => {
+        if (!activeRecorderRef.current) return;
+        setRecElapsedMs(activeRecorderRef.current.getElapsedMs());
+        setRecMicLevel(activeRecorderRef.current.getMicLevel());
+      }, 120);
+    } catch (err) {
+      if (micStream) {
+        micStream.getTracks().forEach((t) => t.stop());
+      }
+      setRecordError(
+        err instanceof Error ? err.message : 'تعذر بدء تسجيل الفيديو في هذا المتصفح.'
+      );
+    }
+  };
+
+  const handleToggleRecMicMute = () => {
+    setRecMicMuted((prev) => {
+      const next = !prev;
+      activeRecorderRef.current?.setMicMuted(next);
+      return next;
+    });
   };
 
   const resetSimulation = () => {
@@ -426,17 +601,19 @@ export default function App() {
   };
 
   const getCanvasViewportSize = useCallback(
-    (libOpen = libraryOpen, propOpen = propertiesOpen) => {
+    (libOpen = libraryOpen, propOpen = propertiesOpen, navOpen = menuOpen) => {
       const w = typeof window !== 'undefined' ? window.innerWidth : 1280;
       const h = typeof window !== 'undefined' ? window.innerHeight : 800;
       const isDesktop = w >= 1024;
-      const reservedW = isDesktop ? (libOpen ? 288 : 0) + (propOpen ? 320 : 0) : 0;
+      const reservedW = isDesktop
+        ? (libOpen ? 288 : 0) + (navOpen ? 224 : 0) + (propOpen ? 320 : 0)
+        : 0;
       return {
         vw: Math.max(280, w - reservedW),
         vh: Math.max(260, h - 108),
       };
     },
-    [libraryOpen, propertiesOpen]
+    [libraryOpen, propertiesOpen, menuOpen]
   );
 
   const handleAddFromLibrary = (type: ComponentType) => {
@@ -481,6 +658,40 @@ export default function App() {
   const handleUpdateComponent = (id: string, patch: Partial<CircuitComponent>) => {
     setComponents((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c)));
   };
+
+  const wireEditSnapshotRef = useRef<HistorySnapshot | null>(null);
+  const handleUpdateWireWaypoints = useCallback(
+    (wireId: string, waypoints: WirePoint[] | undefined) => {
+      if (!wireEditSnapshotRef.current) {
+        wireEditSnapshotRef.current = {
+          components: structuredClone(components),
+          wires: structuredClone(wires),
+        };
+      }
+      setWires((prev) =>
+        prev.map((w) => (w.id === wireId ? { ...w, waypoints } : w))
+      );
+    },
+    [components, wires]
+  );
+
+  const handleCommitWireEdit = useCallback(() => {
+    if (wireEditSnapshotRef.current) {
+      const snap = wireEditSnapshotRef.current;
+      setHistory((prev) => [...prev.slice(-39), snap]);
+      setRedoStack([]);
+      wireEditSnapshotRef.current = null;
+    }
+  }, []);
+
+  const handleUpdateWire = useCallback(
+    (wireId: string, patch: Partial<CircuitWire>) => {
+      if (simState.running) return;
+      pushHistory(components, wires);
+      setWires((prev) => prev.map((w) => (w.id === wireId ? { ...w, ...patch } : w)));
+    },
+    [components, wires, simState.running, pushHistory]
+  );
 
   const handleRotateComponent = useCallback(
     (id: string) => {
@@ -686,6 +897,51 @@ export default function App() {
         setComponents((prev) =>
           prev.map((c) => (c.id === selectedComponentId ? { ...c, x: c.x + dx, y: c.y + dy } : c))
         );
+      } else if (
+        selectedWireId &&
+        !simState.running &&
+        ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)
+      ) {
+        const targetWire = wires.find((w) => w.id === selectedWireId);
+        if (!targetWire) return;
+        const compMap = new Map(components.map((c) => [c.id, c]));
+        const pts = getWirePoints(targetWire, compMap);
+        if (pts.length < 2) return;
+        e.preventDefault();
+        const step = e.shiftKey ? 10 : 20;
+        const dx = e.key === 'ArrowRight' ? step : e.key === 'ArrowLeft' ? -step : 0;
+        const dy = e.key === 'ArrowDown' ? step : e.key === 'ArrowUp' ? -step : 0;
+        const wantHoriz = dy !== 0;
+
+        let bestIdx = -1;
+        let bestLen = -1;
+        for (let i = 0; i < pts.length - 1; i++) {
+          const a = pts[i];
+          const b = pts[i + 1];
+          const isHoriz = Math.abs(a.y - b.y) <= Math.abs(a.x - b.x);
+          if (isHoriz === wantHoriz) {
+            const len = Math.hypot(b.x - a.x, b.y - a.y);
+            if (len > bestLen) {
+              bestLen = len;
+              bestIdx = i;
+            }
+          }
+        }
+        if (bestIdx === -1) return;
+
+        const segA = pts[bestIdx];
+        const nextPts = shiftWireSegment(
+          pts,
+          bestIdx,
+          { x: segA.x + dx, y: segA.y + dy },
+          !e.shiftKey && snapEnabled
+        );
+        pushHistory(components, wires);
+        setWires((prev) =>
+          prev.map((w) =>
+            w.id === selectedWireId ? { ...w, waypoints: waypointsFromPoints(nextPts) } : w
+          )
+        );
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -697,6 +953,8 @@ export default function App() {
     handleRotateComponent,
     handleDuplicateComponent,
     selectedComponentId,
+    selectedWireId,
+    snapEnabled,
     simState.running,
     components,
     wires,
@@ -885,6 +1143,18 @@ export default function App() {
       const next = !prev;
       if (next && typeof window !== 'undefined' && window.innerWidth < 1024) {
         setPropertiesOpen(false);
+        setMenuOpen(false);
+      }
+      return next;
+    });
+  };
+
+  const toggleMenuDrawer = () => {
+    setMenuOpen((prev) => {
+      const next = !prev;
+      if (next && typeof window !== 'undefined' && window.innerWidth < 1024) {
+        setLibraryOpen(false);
+        setPropertiesOpen(false);
       }
       return next;
     });
@@ -895,6 +1165,7 @@ export default function App() {
       const next = !prev;
       if (next && typeof window !== 'undefined' && window.innerWidth < 1024) {
         setLibraryOpen(false);
+        setMenuOpen(false);
       }
       return next;
     });
@@ -902,71 +1173,18 @@ export default function App() {
 
   return (
     <div className="h-[100dvh] w-full flex flex-col overflow-hidden bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
-      {/* Top Bar Contract: Zone 1 (Wordmark + Mobile Menu Toggle) — Zone 2 (Clean nav links on lg+) — Zone 3 (Install & Export CTAs) */}
+      {/* Top Bar: App Brand on right + File/Export Actions on left */}
       <header className="no-print relative z-40 h-14 shrink-0 px-2.5 sm:px-5 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-between gap-2 lg:gap-6">
-        <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
+        <div className="flex items-center gap-2 min-w-0">
           <button
             type="button"
-            onClick={() => setMobileNavOpen((v) => !v)}
-            aria-label={mobileNavOpen ? 'إغلاق القائمة' : 'فتح القائمة'}
-            className="lg:hidden flex items-center justify-center w-9 h-9 rounded-md border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 shrink-0 cursor-pointer"
+            onClick={() => setAboutOpen(true)}
+            title="دائرة عبدالقاهر — حول التطبيق"
+            className="flex items-center gap-2 shrink-0 cursor-pointer hover:opacity-90 transition-opacity"
           >
-            {mobileNavOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+            <AppLogo size="sm" />
           </button>
-          <a
-            href="#top"
-            onClick={(e) => e.preventDefault()}
-            className="text-base sm:text-lg font-bold tracking-tight text-slate-900 dark:text-slate-50 whitespace-nowrap truncate"
-          >
-            دائرة عبدالقاهر
-          </a>
         </div>
-
-        <nav className="hidden lg:flex items-center gap-3.5 xl:gap-5 text-xs xl:text-sm font-medium text-slate-600 dark:text-slate-300">
-          <button
-            type="button"
-            onClick={() => setPhotoScanOpen(true)}
-            className="flex items-center gap-1 text-emerald-700 dark:text-emerald-400 hover:text-emerald-900 dark:hover:text-emerald-300 hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 font-semibold cursor-pointer"
-          >
-            <Camera className="w-3.5 h-3.5" />
-            تصوير مخطط
-          </button>
-          <button
-            type="button"
-            onClick={() => setTemplatesOpen(true)}
-            className="hover:text-slate-900 dark:hover:text-white hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            الدوائر الجاهزة
-          </button>
-          <button
-            type="button"
-            onClick={() => setElecCalcOpen(true)}
-            className="text-amber-700 dark:text-amber-400 hover:text-amber-900 dark:hover:text-amber-300 hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 font-semibold cursor-pointer"
-          >
-            حاسبة الكهربائي
-          </button>
-          <button
-            type="button"
-            onClick={() => setHvacCalcOpen(true)}
-            className="text-sky-700 dark:text-sky-400 hover:text-sky-900 dark:hover:text-sky-300 hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 font-semibold cursor-pointer"
-          >
-            حاسبة التكييف والتبريد
-          </button>
-          <button
-            type="button"
-            onClick={() => setBomOpen(true)}
-            className="hover:text-slate-900 dark:hover:text-white hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            جدول القطع
-          </button>
-          <button
-            type="button"
-            onClick={() => setGuideOpen(true)}
-            className="hover:text-slate-900 dark:hover:text-white hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            دليل الرموز
-          </button>
-        </nav>
 
         <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
           <button
@@ -1007,91 +1225,6 @@ export default function App() {
           </button>
         </div>
       </header>
-
-      {/* Responsive Mobile & Tablet Navigation Menu Drawer (< lg) */}
-      {mobileNavOpen && (
-        <div
-          className="no-print lg:hidden fixed inset-0 top-14 z-50 bg-slate-950/40"
-          onClick={() => setMobileNavOpen(false)}
-        >
-          <nav
-            className="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 shadow-xl p-3 grid grid-cols-2 sm:grid-cols-3 gap-2"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <button
-              type="button"
-              onClick={() => {
-                setPhotoScanOpen(true);
-                setMobileNavOpen(false);
-              }}
-              className="min-h-[42px] px-3 py-2 rounded-md border border-emerald-300/70 dark:border-emerald-700/60 bg-emerald-50 dark:bg-emerald-950/40 text-xs font-semibold text-emerald-800 dark:text-emerald-300 text-right hover:border-emerald-500 transition-colors flex items-center gap-1.5 cursor-pointer"
-            >
-              <Camera className="w-4 h-4 shrink-0" />
-              تصوير / مسح مخطط
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setTemplatesOpen(true);
-                setMobileNavOpen(false);
-              }}
-              className="min-h-[42px] px-3 py-2 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-xs font-medium text-slate-800 dark:text-slate-100 text-right hover:border-sky-500 transition-colors cursor-pointer"
-            >
-              الدوائر الجاهزة
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setElecCalcOpen(true);
-                setMobileNavOpen(false);
-              }}
-              className="min-h-[42px] px-3 py-2 rounded-md border border-amber-300/70 dark:border-amber-700/60 bg-amber-50 dark:bg-amber-950/40 text-xs font-semibold text-amber-800 dark:text-amber-300 text-right hover:border-amber-500 transition-colors cursor-pointer"
-            >
-              حاسبة الكهربائي
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setHvacCalcOpen(true);
-                setMobileNavOpen(false);
-              }}
-              className="min-h-[42px] px-3 py-2 rounded-md border border-sky-300/70 dark:border-sky-700/60 bg-sky-50 dark:bg-sky-950/40 text-xs font-semibold text-sky-800 dark:text-sky-300 text-right hover:border-sky-500 transition-colors cursor-pointer"
-            >
-              حاسبة التكييف والتبريد
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setBomOpen(true);
-                setMobileNavOpen(false);
-              }}
-              className="min-h-[42px] px-3 py-2 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-xs font-medium text-slate-800 dark:text-slate-100 text-right hover:border-sky-500 transition-colors cursor-pointer"
-            >
-              جدول القطع
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setGuideOpen(true);
-                setMobileNavOpen(false);
-              }}
-              className="min-h-[42px] px-3 py-2 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-xs font-medium text-slate-800 dark:text-slate-100 text-right hover:border-sky-500 transition-colors cursor-pointer"
-            >
-              دليل الرموز
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMobileNavOpen(false);
-                handleNewDiagramClick();
-              }}
-              className="min-h-[42px] px-3 py-2 rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-xs font-medium text-slate-800 dark:text-slate-100 text-right hover:border-sky-500 transition-colors cursor-pointer"
-            >
-              مخطط جديد
-            </button>
-          </nav>
-        </div>
-      )}
 
       {/* Secondary Workspace CAD Toolbar */}
       <div className="no-print no-scrollbar min-h-11 shrink-0 px-2.5 sm:px-3 py-1 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/70 flex items-center justify-between gap-3 sm:gap-4 overflow-x-auto">
@@ -1139,6 +1272,33 @@ export default function App() {
           >
             {soundEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
             {soundEnabled ? 'الصوت' : 'صامت'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (isRecordingVideo) {
+                void handleStopVideoRecording();
+              } else {
+                setRecordError(null);
+                setVideoModalOpen(true);
+              }
+            }}
+            title={
+              isRecordingVideo
+                ? 'إيقاف تسجيل الفيديو ومعاينته'
+                : 'تسجيل فيديو المحاكاة مع الصوت الخارجي (الميكروفون) حتى إيقاف المحاكاة'
+            }
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              isRecordingVideo
+                ? 'border-red-500 bg-red-600 text-white hover:bg-red-700'
+                : 'border-red-200 dark:border-red-900/70 bg-red-50 dark:bg-red-950/35 hover:bg-red-100 dark:hover:bg-red-900/50 text-red-700 dark:text-red-300'
+            }`}
+          >
+            <Film className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">
+              {isRecordingVideo ? 'إيقاف وحفظ الفيديو' : 'تسجيل فيديو'}
+            </span>
           </button>
 
           <button
@@ -1403,6 +1563,18 @@ export default function App() {
               </button>
               <button
                 type="button"
+                onClick={toggleMenuDrawer}
+                title={menuOpen ? 'طيّ القائمة والأدوات (إخفاء)' : 'توسيع القائمة والأدوات (إظهار)'}
+                className={`p-1.5 rounded transition-colors text-xs flex items-center gap-1 cursor-pointer ${
+                  menuOpen
+                    ? 'bg-sky-100 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300'
+                    : 'text-slate-500 hover:bg-slate-200 dark:hover:bg-slate-800'
+                }`}
+              >
+                <Menu className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
                 onClick={togglePropertiesDrawer}
                 title={propertiesOpen ? 'طيّ لوحة الخصائص (إخفاء)' : 'توسيع لوحة الخصائص (إظهار)'}
                 className={`p-1.5 rounded transition-colors text-xs flex items-center gap-1 cursor-pointer ${
@@ -1467,10 +1639,11 @@ export default function App() {
         ) : (
           <>
             {/* Mobile/Tablet Backdrop when a drawer is open (< lg) */}
-            {(libraryOpen || propertiesOpen) && (
+            {(libraryOpen || menuOpen || propertiesOpen) && (
               <div
                 onClick={() => {
                   setLibraryOpen(false);
+                  setMenuOpen(false);
                   setPropertiesOpen(false);
                 }}
                 className="lg:hidden absolute inset-0 z-30 bg-slate-950/35"
@@ -1498,12 +1671,55 @@ export default function App() {
                 />
               </div>
 
-              {/* Edge Arrow Collapse Button (Visible when Library is OPEN) */}
-              {libraryOpen && (
+              {/* Edge Arrow Collapse Button (Visible when Library is OPEN and Side Menu is collapsed) */}
+              {libraryOpen && !menuOpen && (
                 <button
                   type="button"
                   onClick={() => setLibraryOpen(false)}
                   title="طيّ مكتبة القطع (سهم بطرف القائمة)"
+                  className="absolute top-1/3 -translate-y-1/2 left-0 -translate-x-1/2 z-40 w-6 h-12 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-l-md shadow-md flex items-center justify-center hover:bg-sky-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition-all hover:w-7 hover:text-sky-600 dark:hover:text-sky-400 group cursor-pointer"
+                >
+                  <ChevronRight className="w-4 h-4 group-hover:scale-125 transition-transform" />
+                </button>
+              )}
+            </div>
+
+            {/* Side Menu Panel (Directly beside LibraryPanel with matching collapse/expand mechanism) */}
+            <div
+              className={`shrink-0 flex transition-all duration-300 ease-in-out ${
+                menuOpen
+                  ? 'absolute inset-y-0 right-0 z-40 w-[min(86vw,16rem)] shadow-2xl lg:shadow-none lg:static lg:z-auto lg:w-56'
+                  : 'relative w-0'
+              }`}
+            >
+              <div
+                className={`w-[min(86vw,16rem)] lg:w-56 h-full flex flex-col overflow-hidden transition-opacity duration-200 ${
+                  menuOpen ? 'opacity-100' : 'opacity-0 pointer-events-none'
+                }`}
+              >
+                <SideMenuPanel
+                  onCollapse={() => setMenuOpen(false)}
+                  onOpenPhotoScan={() => setPhotoScanOpen(true)}
+                  onOpenVideoRecord={() => {
+                    setRecordError(null);
+                    setVideoModalOpen(true);
+                  }}
+                  onOpenTemplates={() => setTemplatesOpen(true)}
+                  onOpenElecCalc={() => setElecCalcOpen(true)}
+                  onOpenHvacCalc={() => setHvacCalcOpen(true)}
+                  onOpenUnitConverter={() => setUnitConverterOpen(true)}
+                  onOpenBom={() => setBomOpen(true)}
+                  onOpenGuide={() => setGuideOpen(true)}
+                  onOpenAbout={() => setAboutOpen(true)}
+                />
+              </div>
+
+              {/* Edge Arrow Collapse Button (Visible when Side Menu is OPEN) */}
+              {menuOpen && (
+                <button
+                  type="button"
+                  onClick={() => setMenuOpen(false)}
+                  title="طيّ القائمة الجانبية (سهم بطرف القائمة)"
                   className="absolute top-1/2 -translate-y-1/2 left-0 -translate-x-1/2 z-40 w-6 h-12 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-l-md shadow-md flex items-center justify-center hover:bg-sky-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition-all hover:w-7 hover:text-sky-600 dark:hover:text-sky-400 group cursor-pointer"
                 >
                   <ChevronRight className="w-4 h-4 group-hover:scale-125 transition-transform" />
@@ -1511,22 +1727,38 @@ export default function App() {
               )}
             </div>
 
-            {/* Edge Arrow Expand Button (Visible when Library is COLLAPSED) */}
-            {!libraryOpen && (
-              <button
-                type="button"
-                onClick={toggleLibraryDrawer}
-                title="توسيع مكتبة القطع (سهم بطرف القائمة)"
-                className="absolute top-1/2 -translate-y-1/2 right-0 z-20 h-24 w-7 bg-white dark:bg-slate-900 border-l border-y border-slate-300 dark:border-slate-700 rounded-l-md shadow-md flex flex-col items-center justify-center gap-1.5 hover:bg-sky-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 transition-all hover:w-8 group cursor-pointer"
-              >
-                <ChevronLeft className="w-4 h-4 text-sky-600 dark:text-sky-400 group-hover:scale-125 transition-transform" />
-                <span className="[writing-mode:vertical-rl] text-[10px] font-medium tracking-wider text-slate-600 dark:text-slate-300 group-hover:text-sky-600">
-                  مكتبة القطع
-                </span>
-              </button>
-            )}
-
             <div className="relative flex-1 h-full flex overflow-hidden">
+              {/* Edge Arrow Expand Tabs (Visible cleanly stacked on right canvas edge when Library or Menu is collapsed) */}
+              {(!libraryOpen || !menuOpen) && (
+                <div className="no-print absolute top-1/2 -translate-y-1/2 right-0 z-20 flex flex-col gap-2">
+                  {!libraryOpen && (
+                    <button
+                      type="button"
+                      onClick={toggleLibraryDrawer}
+                      title="توسيع مكتبة القطع (سهم بطرف القائمة)"
+                      className="h-24 w-7 bg-white dark:bg-slate-900 border-l border-y border-slate-300 dark:border-slate-700 rounded-l-md shadow-md flex flex-col items-center justify-center gap-1.5 hover:bg-sky-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 transition-all hover:w-8 group cursor-pointer"
+                    >
+                      <ChevronLeft className="w-4 h-4 text-sky-600 dark:text-sky-400 group-hover:scale-125 transition-transform" />
+                      <span className="[writing-mode:vertical-rl] text-[10px] font-medium tracking-wider text-slate-600 dark:text-slate-300 group-hover:text-sky-600">
+                        مكتبة القطع
+                      </span>
+                    </button>
+                  )}
+                  {!menuOpen && (
+                    <button
+                      type="button"
+                      onClick={toggleMenuDrawer}
+                      title="توسيع القائمة والأدوات (سهم بطرف القائمة)"
+                      className="h-24 w-7 bg-white dark:bg-slate-900 border-l border-y border-slate-300 dark:border-slate-700 rounded-l-md shadow-md flex flex-col items-center justify-center gap-1.5 hover:bg-sky-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 transition-all hover:w-8 group cursor-pointer"
+                    >
+                      <ChevronLeft className="w-4 h-4 text-sky-600 dark:text-sky-400 group-hover:scale-125 transition-transform" />
+                      <span className="[writing-mode:vertical-rl] text-[10px] font-medium tracking-wider text-slate-600 dark:text-slate-300 group-hover:text-sky-600">
+                        القائمة
+                      </span>
+                    </button>
+                  )}
+                </div>
+              )}
               <SchematicCanvas
                 components={components}
                 wires={wires}
@@ -1558,6 +1790,8 @@ export default function App() {
                 onDeleteSelected={handleDeleteSelected}
                 onDropNewComponent={addComponentAt}
                 onAddWire={handleAddWire}
+                onUpdateWireWaypoints={handleUpdateWireWaypoints}
+                onCommitWireEdit={handleCommitWireEdit}
                 onInteractivePress={handleInteractivePress}
                 onInteractiveToggle={handleInteractiveToggle}
                 onUpdateComponent={handleUpdateComponent}
@@ -1683,6 +1917,7 @@ export default function App() {
                   selectedComponent={selectedComponent}
                   selectedWire={selectedWire}
                   onUpdateComponent={handleUpdateComponent}
+                  onUpdateWire={handleUpdateWire}
                   onRotateComponent={handleRotateComponent}
                   onDeleteSelected={handleDeleteSelected}
                   simState={simState}
@@ -1749,6 +1984,11 @@ export default function App() {
         components={components}
         wires={wires}
         componentStyle={componentStyle}
+        onChangeComponentStyle={setComponentStyle}
+        onOpenVideoRecord={() => {
+          setRecordError(null);
+          setVideoModalOpen(true);
+        }}
         onImportProject={(proj) =>
           loadCircuit(proj.name, proj.author || authorName, proj.components, proj.wires)
         }
@@ -1764,12 +2004,34 @@ export default function App() {
       <GuideModal open={guideOpen} onClose={() => setGuideOpen(false)} />
       <HvacCalculatorModal open={hvacCalcOpen} onClose={() => setHvacCalcOpen(false)} />
       <ElectricianCalculatorModal open={elecCalcOpen} onClose={() => setElecCalcOpen(false)} />
+      <UnitConverterModal open={unitConverterOpen} onClose={() => setUnitConverterOpen(false)} />
       <PhotoScanModal
         open={photoScanOpen}
         onClose={() => setPhotoScanOpen(false)}
         onApplyAnalyzed={handleApplyAnalyzedPhoto}
         onUseTracingOnly={handleUseTracingOnly}
       />
+      <VideoRecordModal
+        open={videoModalOpen}
+        onClose={() => setVideoModalOpen(false)}
+        projectName={projectName}
+        simRunning={simState.running}
+        recordedVideo={recordedVideo}
+        onClearRecordedVideo={clearRecordedVideo}
+        onStartRecording={handleStartVideoRecording}
+        errorMsg={recordError}
+      />
+      {isRecordingVideo && (
+        <RecordingStatusBar
+          elapsedMs={recElapsedMs}
+          hasMic={recHasMic}
+          micMuted={recMicMuted}
+          micLevel={recMicLevel}
+          onToggleMute={handleToggleRecMicMute}
+          onStopRecording={() => void handleStopVideoRecording()}
+        />
+      )}
+      <AboutModal open={aboutOpen} onClose={() => setAboutOpen(false)} />
       <OfflineIndicator />
 
       {/* Hidden Printable Engineering Sheet (used by window.print() for PDF/Paper export) */}
@@ -1786,32 +2048,51 @@ export default function App() {
           </div>
         </div>
         <div
-          className="w-full border border-slate-300 rounded overflow-hidden [&_svg]:w-full [&_svg]:h-auto"
+          className="w-full border border-slate-400 rounded overflow-hidden [&_svg]:w-full [&_svg]:h-auto"
           dangerouslySetInnerHTML={{ __html: printSvgHtml }}
         />
         {components.length > 0 && (
           <div className="mt-6">
-            <h2 className="text-sm font-bold mb-2">جدول القطع الكهربائية (BOM)</h2>
-            <table className="w-full text-xs border-collapse border border-slate-300">
+            <h2 className="text-sm font-bold mb-2">جدول القطع والرموز الهندسية (BOM)</h2>
+            <table className="w-full text-xs border-collapse border border-slate-400">
               <thead>
                 <tr className="bg-slate-100">
-                  <th className="border border-slate-300 py-1.5 px-2 text-right">#</th>
-                  <th className="border border-slate-300 py-1.5 px-2 text-right">الرمز</th>
-                  <th className="border border-slate-300 py-1.5 px-2 text-right">القطعة</th>
-                  <th className="border border-slate-300 py-1.5 px-2 text-right">الوصف</th>
+                  <th className="border border-slate-400 py-1.5 px-2 text-right">#</th>
+                  <th className="border border-slate-400 py-1.5 px-2 text-center">الرمز الهندسي</th>
+                  <th className="border border-slate-400 py-1.5 px-2 text-right">الترقيم (Tag)</th>
+                  <th className="border border-slate-400 py-1.5 px-2 text-right">اسم القطعة</th>
+                  <th className="border border-slate-400 py-1.5 px-2 text-right">الوصف / المواصفات</th>
                 </tr>
               </thead>
               <tbody>
-                {components.map((c, idx) => (
-                  <tr key={c.id}>
-                    <td className="border border-slate-300 py-1 px-2 font-mono">{idx + 1}</td>
-                    <td className="border border-slate-300 py-1 px-2 font-mono font-bold">{c.tag}</td>
-                    <td className="border border-slate-300 py-1 px-2">
-                      {COMPONENT_CATALOG[c.type].nameAr}
-                    </td>
-                    <td className="border border-slate-300 py-1 px-2">{c.label}</td>
-                  </tr>
-                ))}
+                {components.map((c, idx) => {
+                  const def = COMPONENT_CATALOG[c.type];
+                  const vbW = Math.max(90, def.width + 26);
+                  const vbH = Math.max(76, def.height + 26);
+                  return (
+                    <tr key={c.id}>
+                      <td className="border border-slate-400 py-1 px-2 font-mono">{idx + 1}</td>
+                      <td className="border border-slate-400 py-1 px-2 text-center bg-white">
+                        <svg
+                          viewBox={`${-vbW / 2} ${-vbH / 2} ${vbW} ${vbH}`}
+                          className="w-16 h-12 mx-auto text-slate-950"
+                        >
+                          <SchematicSymbol
+                            component={{ ...c, x: 0, y: 0, rotation: 0, tag: '', label: '' }}
+                            isExport={true}
+                          />
+                        </svg>
+                      </td>
+                      <td className="border border-slate-400 py-1 px-2 font-mono font-bold text-slate-950">
+                        {c.tag}
+                      </td>
+                      <td className="border border-slate-400 py-1 px-2 font-semibold text-slate-950">
+                        {def.nameAr}
+                      </td>
+                      <td className="border border-slate-400 py-1 px-2 text-slate-800">{c.label}</td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Edit3, X, Check } from 'lucide-react';
+import { Edit3, X, Check, RotateCcw, Trash2 } from 'lucide-react';
 import { COMPONENT_CATALOG, getTerminalWorldPos, rotateOffset } from '../data/componentCatalog';
 import {
   CircuitComponent,
@@ -10,7 +10,15 @@ import {
   WirePoint,
   WireType,
 } from '../types/circuit';
-import { buildOrthogonalPoints, getWirePoints, pointsToSvgPath, snapToGrid } from '../utils/geometry';
+import {
+  buildOrthogonalPoints,
+  getWirePoints,
+  moveWireVertex,
+  pointsToSvgPath,
+  shiftWireSegment,
+  snapToGrid,
+  waypointsFromPoints,
+} from '../utils/geometry';
 import { RealisticComponent2D } from './RealisticComponent2D';
 import { SchematicSymbol } from './SchematicSymbol';
 
@@ -66,6 +74,8 @@ interface SchematicCanvasProps {
     toTermId: string,
     waypoints: WirePoint[]
   ) => void;
+  onUpdateWireWaypoints?: (wireId: string, waypoints: WirePoint[] | undefined) => void;
+  onCommitWireEdit?: () => void;
   onInteractivePress: (compId: string, pressed: boolean) => void;
   onInteractiveToggle: (compId: string) => void;
   onUpdateComponent?: (id: string, patch: Partial<CircuitComponent>) => void;
@@ -148,6 +158,8 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
   onDeleteSelected,
   onDropNewComponent,
   onAddWire,
+  onUpdateWireWaypoints,
+  onCommitWireEdit,
   onInteractivePress,
   onInteractiveToggle,
   onUpdateComponent,
@@ -160,7 +172,9 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
     null
   );
   const [hoveredComponentId, setHoveredComponentId] = useState<string | null>(null);
+  const [hoveredWireSeg, setHoveredWireSeg] = useState<{ wireId: string; segIdx: number } | null>(null);
   const [draggingCompId, setDraggingCompId] = useState<string | null>(null);
+  const [draggingWireId, setDraggingWireId] = useState<string | null>(null);
   const [spacePanHeld, setSpacePanHeld] = useState(false);
   const [editingComp, setEditingComp] = useState<{ id: string; tag: string; label: string } | null>(null);
 
@@ -185,8 +199,18 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
     let isPinching = false;
 
     const onTouchStart = (e: TouchEvent) => {
-      if (e.touches.length === 2) {
+      // Clear any sticky hover indicators on touch interaction
+      setHoveredComponentId(null);
+      setHoveredWireSeg(null);
+      setHoveredTerminal(null);
+
+      if (e.touches.length >= 2) {
         e.preventDefault();
+        // Cancel any in-progress single-finger drag so pinch zoom stays smooth
+        dragRef.current.mode = 'none';
+        dragRef.current.compId = undefined;
+        setDraggingCompId(null);
+        setDraggingWireId(null);
         isPinching = true;
         const t1 = e.touches[0];
         const t2 = e.touches[1];
@@ -244,8 +268,12 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
   }, []);
 
   const dragRef = useRef<{
-    mode: 'none' | 'pan' | 'component' | 'wire_drag';
+    mode: 'none' | 'pan' | 'component' | 'wire_drag' | 'wire_segment' | 'wire_vertex';
     compId?: string;
+    wireId?: string;
+    segIdx?: number;
+    vertexIdx?: number;
+    origPts?: WirePoint[];
     startClientX: number;
     startClientY: number;
     origX: number;
@@ -323,20 +351,19 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
     return best;
   }, [wiring, allTerminals, cursorWorld, simState.running]);
 
-  // Alignment guide lines when dragging a component
-  const alignmentGuides = useMemo(() => {
-    if (!draggingCompId) return { xs: [] as number[], ys: [] as number[] };
-    const activeComp = componentsMap.get(draggingCompId);
-    if (!activeComp) return { xs: [] as number[], ys: [] as number[] };
-    const xs = new Set<number>();
-    const ys = new Set<number>();
-    for (const c of components) {
-      if (c.id === draggingCompId) continue;
-      if (c.x === activeComp.x) xs.add(c.x);
-      if (c.y === activeComp.y) ys.add(c.y);
+  // Clear transient design states (wiring, dragging, inline editing) when simulation starts
+  useEffect(() => {
+    if (simState.running) {
+      setWiring(null);
+      setDraggingCompId(null);
+      setDraggingWireId(null);
+      setEditingComp(null);
+      setSpacePanHeld(false);
+      if (dragRef.current.mode !== 'pan') {
+        dragRef.current.mode = 'none';
+      }
     }
-    return { xs: Array.from(xs), ys: Array.from(ys) };
-  }, [draggingCompId, components, componentsMap]);
+  }, [simState.running]);
 
   // Escape key cancels active wiring, Space key enables temporary pan
   useEffect(() => {
@@ -347,20 +374,28 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       }
       if (e.key === 'Escape') {
         setWiring(null);
-      } else if (e.code === 'Space' && !e.repeat) {
+      } else if (e.key === 'Backspace' && wiring && wiring.waypoints.length > 0) {
+        e.preventDefault();
+        setWiring((prev) =>
+          prev ? { ...prev, waypoints: prev.waypoints.slice(0, -1) } : null
+        );
+      } else if (e.code === 'Space' && !e.repeat && !simState.running) {
         setSpacePanHeld(true);
       }
     };
     const onKeyUp = (e: KeyboardEvent) => {
       if (e.code === 'Space') setSpacePanHeld(false);
     };
+    const onWindowBlur = () => setSpacePanHeld(false);
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onWindowBlur);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onWindowBlur);
     };
-  }, []);
+  }, [simState.running, wiring]);
 
   const clientToWorld = useCallback(
     (clientX: number, clientY: number): WirePoint => {
@@ -410,6 +445,12 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
   };
 
   const handleCanvasPointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (!e.isPrimary) return;
+    if (e.pointerType !== 'mouse') {
+      setHoveredComponentId(null);
+      setHoveredWireSeg(null);
+      setHoveredTerminal(null);
+    }
     if (e.button === 2) {
       setWiring(null);
       return;
@@ -456,6 +497,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
   };
 
   const handlePointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (!e.isPrimary) return;
     const w = clientToWorld(e.clientX, e.clientY);
     const snapped = { x: snapToGrid(w.x, snapEnabled), y: snapToGrid(w.y, snapEnabled) };
     setCursorWorld(wiring ? w : snapped);
@@ -464,6 +506,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
     if (d.mode === 'pan') {
       const dx = e.clientX - d.startClientX;
       const dy = e.clientY - d.startClientY;
+      if (Math.hypot(dx, dy) > 4) d.moved = true;
       onPanChange({ x: d.origX + dx, y: d.origY + dy });
     } else if (d.mode === 'component' && d.compId && !simState.running) {
       const dx = (e.clientX - d.startClientX) / zoom;
@@ -477,16 +520,65 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       if (dist > 8 && !wiring.dragMoved) {
         setWiring((prev) => (prev ? { ...prev, dragMoved: true } : null));
       }
+    } else if (
+      d.mode === 'wire_segment' &&
+      d.wireId &&
+      d.segIdx !== undefined &&
+      d.origPts &&
+      !simState.running &&
+      onUpdateWireWaypoints
+    ) {
+      const dist = Math.hypot(e.clientX - d.startClientX, e.clientY - d.startClientY);
+      if (dist > 3) d.moved = true;
+      if (d.moved) {
+        const useSnap = snapEnabled && !e.shiftKey;
+        const nextPts = shiftWireSegment(d.origPts, d.segIdx, w, useSnap);
+        onUpdateWireWaypoints(d.wireId, waypointsFromPoints(nextPts));
+      }
+    } else if (
+      d.mode === 'wire_vertex' &&
+      d.wireId &&
+      d.vertexIdx !== undefined &&
+      d.origPts &&
+      !simState.running &&
+      onUpdateWireWaypoints
+    ) {
+      const dist = Math.hypot(e.clientX - d.startClientX, e.clientY - d.startClientY);
+      if (dist > 3) d.moved = true;
+      if (d.moved) {
+        const useSnap = snapEnabled && !e.shiftKey;
+        const nextPts = moveWireVertex(d.origPts, d.vertexIdx, w, useSnap);
+        onUpdateWireWaypoints(d.wireId, waypointsFromPoints(nextPts));
+      }
     }
   };
 
   const handlePointerUp = (e: React.PointerEvent<SVGSVGElement>) => {
     tryReleaseSvg(e.pointerId);
-    if (dragRef.current.mode === 'component') {
+    if (dragRef.current.mode === 'pan') {
+      if (!dragRef.current.moved && dragRef.current.compId) {
+        const cid = dragRef.current.compId;
+        onSelectComponent(cid);
+        const comp = componentsMap.get(cid);
+        if (simState.running && comp) {
+          if (comp.type === 'pushbutton_no' || comp.type === 'pushbutton_nc') {
+            onInteractivePress(cid, true);
+            setTimeout(() => onInteractivePress(cid, false), 140);
+          } else if (INTERACTIVE_TYPES.has(comp.type)) {
+            onInteractiveToggle(cid);
+          }
+        }
+      }
+    } else if (dragRef.current.mode === 'component') {
       if (dragRef.current.moved) {
         onCommitComponentMove();
       }
       setDraggingCompId(null);
+    } else if (dragRef.current.mode === 'wire_segment' || dragRef.current.mode === 'wire_vertex') {
+      if (dragRef.current.moved) {
+        onCommitWireEdit?.();
+      }
+      setDraggingWireId(null);
     } else if (dragRef.current.mode === 'wire_drag' && wiring) {
       if (wiring.dragMoved && snappedTargetTerminal) {
         onAddWire(
@@ -500,6 +592,12 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       }
     }
     dragRef.current.mode = 'none';
+    dragRef.current.compId = undefined;
+    if (e.pointerType !== 'mouse') {
+      setHoveredComponentId(null);
+      setHoveredWireSeg(null);
+      setHoveredTerminal(null);
+    }
   };
 
   const handleTerminalPointerDown = (
@@ -507,6 +605,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
     compId: string,
     termId: string
   ) => {
+    if (!e.isPrimary) return;
     e.stopPropagation();
     if (simState.running || e.button !== 0 || spacePanHeld) return;
 
@@ -545,12 +644,24 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
   };
 
   const handleComponentPointerDown = (e: React.PointerEvent, comp: CircuitComponent) => {
-    if (spacePanHeld || tool === 'pan') return;
-    e.stopPropagation();
-    if (e.button !== 0) return;
+    if (!e.isPrimary || e.button !== 0) return;
 
     if (simState.running) {
+      e.stopPropagation();
       onSelectComponent(comp.id);
+      if (tool === 'pan') {
+        tryCaptureSvg(e.pointerId);
+        dragRef.current = {
+          mode: 'pan',
+          compId: comp.id,
+          startClientX: e.clientX,
+          startClientY: e.clientY,
+          origX: pan.x,
+          origY: pan.y,
+          moved: false,
+        };
+        return;
+      }
       if (comp.type === 'pushbutton_no' || comp.type === 'pushbutton_nc') {
         onInteractivePress(comp.id, true);
       } else if (INTERACTIVE_TYPES.has(comp.type)) {
@@ -558,6 +669,9 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       }
       return;
     }
+
+    if (spacePanHeld || tool === 'pan') return;
+    e.stopPropagation();
 
     // If user is in the middle of wiring and clicks a snapped terminal halo overlapping component box
     if (wiring && snappedTargetTerminal) {
@@ -618,7 +732,65 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
     return pointsToSvgPath(pts);
   }, [wiring, componentsMap, snappedTargetTerminal, cursorWorld, snapEnabled]);
 
+  const handleWireSegmentPointerDown = (
+    e: React.PointerEvent,
+    wireId: string,
+    segIdx: number,
+    pts: WirePoint[]
+  ) => {
+    if (!e.isPrimary || simState.running || spacePanHeld || tool === 'pan' || wiring) return;
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    onSelectWire(wireId);
+    setDraggingWireId(wireId);
+    tryCaptureSvg(e.pointerId);
+    dragRef.current = {
+      mode: 'wire_segment',
+      wireId,
+      segIdx,
+      origPts: pts.map((p) => ({ ...p })),
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      origX: 0,
+      origY: 0,
+      moved: false,
+    };
+  };
+
+  const handleWireVertexPointerDown = (
+    e: React.PointerEvent,
+    wireId: string,
+    vertexIdx: number,
+    pts: WirePoint[]
+  ) => {
+    if (!e.isPrimary || simState.running || spacePanHeld || tool === 'pan' || wiring) return;
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    onSelectWire(wireId);
+    setDraggingWireId(wireId);
+    tryCaptureSvg(e.pointerId);
+    dragRef.current = {
+      mode: 'wire_vertex',
+      wireId,
+      vertexIdx,
+      origPts: pts.map((p) => ({ ...p })),
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      origX: 0,
+      origY: 0,
+      moved: false,
+    };
+  };
+
   const selectedComp = selectedComponentId ? componentsMap.get(selectedComponentId) ?? null : null;
+  const selectedWireObj = useMemo(
+    () => (selectedWireId ? wires.find((w) => w.id === selectedWireId) ?? null : null),
+    [selectedWireId, wires]
+  );
+  const selectedWirePts = useMemo(
+    () => (selectedWireObj ? getWirePoints(selectedWireObj, componentsMap) : []),
+    [selectedWireObj, componentsMap]
+  );
 
   return (
     <div
@@ -632,11 +804,12 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
         e.preventDefault();
         if (wiring) setWiring(null);
       }}
-      className="relative flex-1 h-full overflow-hidden bg-slate-50 dark:bg-slate-950 select-none touch-none"
+      className="relative flex-1 h-full overflow-hidden bg-white dark:bg-slate-950 select-none touch-none"
     >
       <svg
         ref={svgRef}
-        className={`w-full h-full ${
+        data-schematic-svg="true"
+        className={`w-full h-full outline-none focus:outline-none ${
           tool === 'pan' || spacePanHeld
             ? 'cursor-grab active:cursor-grabbing'
             : tool === 'wire' || wiring
@@ -650,40 +823,24 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       >
         <defs>
           <pattern
-            id="minorGrid"
+            id="cleanSnapDots"
             width={20 * zoom}
             height={20 * zoom}
             patternUnits="userSpaceOnUse"
             x={pan.x % (20 * zoom)}
             y={pan.y % (20 * zoom)}
           >
-            <path
-              d={`M ${20 * zoom} 0 L 0 0 0 ${20 * zoom}`}
-              fill="none"
-              className="stroke-slate-200/75 dark:stroke-slate-800/75"
-              strokeWidth={0.75}
-            />
-          </pattern>
-          <pattern
-            id="majorGrid"
-            width={100 * zoom}
-            height={100 * zoom}
-            patternUnits="userSpaceOnUse"
-            x={pan.x % (100 * zoom)}
-            y={pan.y % (100 * zoom)}
-          >
-            <rect width={100 * zoom} height={100 * zoom} fill="url(#minorGrid)" />
-            <path
-              d={`M ${100 * zoom} 0 L 0 0 0 ${100 * zoom}`}
-              fill="none"
-              className="stroke-slate-300/75 dark:stroke-slate-800"
-              strokeWidth={1}
+            <circle
+              cx={1}
+              cy={1}
+              r={Math.max(0.65, Math.min(1.15, 0.85 * zoom))}
+              className="fill-slate-300/65 dark:fill-slate-700/55"
             />
           </pattern>
         </defs>
 
-        {/* Infinite Engineering Grid */}
-        <rect width="100%" height="100%" fill="url(#majorGrid)" />
+        {/* Clean Subtle Snap Dot Canvas (Pure clean canvas when grid snap is off) */}
+        {snapEnabled && <rect width="100%" height="100%" fill="url(#cleanSnapDots)" />}
 
         <g transform={`translate(${pan.x}, ${pan.y}) scale(${zoom})`}>
           {/* Optional Photo Tracing Background Layer */}
@@ -700,42 +857,13 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
             />
           )}
 
-          {/* Smart Drag Alignment Guides */}
-          {alignmentGuides.xs.map((gx) => (
-            <line
-              key={`gx_${gx}`}
-              x1={gx}
-              y1={-2000}
-              x2={gx}
-              y2={4000}
-              stroke="#0ea5e9"
-              strokeWidth={1}
-              strokeDasharray="4 4"
-              strokeOpacity={0.7}
-              pointerEvents="none"
-            />
-          ))}
-          {alignmentGuides.ys.map((gy) => (
-            <line
-              key={`gy_${gy}`}
-              x1={-2000}
-              y1={gy}
-              x2={4000}
-              y2={gy}
-              stroke="#0ea5e9"
-              strokeWidth={1}
-              strokeDasharray="4 4"
-              strokeOpacity={0.7}
-              pointerEvents="none"
-            />
-          ))}
-
           {/* Wires Layer */}
           {wires.map((w) => {
             const pts = getWirePoints(w, componentsMap);
             if (pts.length < 2) return null;
             const pathD = pointsToSvgPath(pts);
             const isSelected = selectedWireId === w.id;
+            const isDraggingThisWire = draggingWireId === w.id;
             const livePot = simState.running ? simState.energizedWires[w.id] : undefined;
             const isFluidHose = w.wireType === 'pneumatic' || w.wireType === 'hydraulic';
             const isLiveHot =
@@ -752,37 +880,43 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
                 : '#64748b'
               : ((w.color || WIRE_COLORS[w.wireType]) ?? '#dc2626');
 
+            const isWireHovered = hoveredWireSeg?.wireId === w.id;
+            const canEditWires = !simState.running && !wiring && tool !== 'pan' && !spacePanHeld;
+
             return (
-              <g
-                key={w.id}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  if (!simState.running) onSelectWire(w.id);
-                }}
-                className={simState.running ? '' : 'cursor-pointer'}
-              >
-                {/* Invisible wider hit target */}
-                <path d={pathD} fill="none" stroke="transparent" strokeWidth={14} />
-                {isSelected && (
+              <g key={w.id}>
+                {(isSelected || (isWireHovered && canEditWires)) && (
                   <path
                     d={pathD}
                     fill="none"
                     stroke="#0284c7"
-                    strokeWidth={6}
-                    strokeOpacity={0.3}
+                    strokeWidth={isSelected ? 7 : 5}
+                    strokeOpacity={isSelected ? 0.28 : 0.16}
                     strokeLinecap="round"
                     strokeLinejoin="round"
+                    pointerEvents="none"
                   />
                 )}
                 <path
                   d={pathD}
                   fill="none"
                   stroke={baseStroke}
-                  strokeWidth={isSelected ? 3.2 : isLiveHot ? (isFluidHose ? 3.2 : 2.4) : isFluidHose ? 2.5 : 1.9}
+                  strokeWidth={
+                    isSelected || isDraggingThisWire
+                      ? 3.2
+                      : isLiveHot
+                      ? isFluidHose
+                        ? 3.2
+                        : 2.4
+                      : isFluidHose
+                      ? 2.5
+                      : 1.9
+                  }
                   strokeOpacity={simState.running && !livePot ? 0.38 : 1}
                   strokeDasharray={w.wireType === 'PE' ? '5 4' : undefined}
                   strokeLinecap="round"
                   strokeLinejoin="round"
+                  pointerEvents="none"
                 />
                 {simState.running && isLiveHot && (
                   <path
@@ -794,8 +928,122 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
                     className="animate-wire-flow"
                     strokeLinecap="round"
                     strokeLinejoin="round"
+                    pointerEvents="none"
                   />
                 )}
+
+                {/* Per-segment invisible wider hit targets for direct segment dragging */}
+                {pts.slice(0, -1).map((a, idx) => {
+                  const b = pts[idx + 1];
+                  const isHoriz = Math.abs(a.y - b.y) <= Math.abs(a.x - b.x);
+                  const segLen = Math.hypot(b.x - a.x, b.y - a.y);
+                  const isSegHovered =
+                    hoveredWireSeg?.wireId === w.id && hoveredWireSeg?.segIdx === idx;
+                  const midX = (a.x + b.x) / 2;
+                  const midY = (a.y + b.y) / 2;
+
+                  return (
+                    <g key={`${w.id}_seg_${idx}`}>
+                      <line
+                        x1={a.x}
+                        y1={a.y}
+                        x2={b.x}
+                        y2={b.y}
+                        stroke="transparent"
+                        strokeWidth={18}
+                        strokeLinecap="round"
+                        onPointerEnter={(e) => {
+                          if (canEditWires && e.pointerType === 'mouse') {
+                            setHoveredWireSeg({ wireId: w.id, segIdx: idx });
+                          }
+                        }}
+                        onPointerLeave={() => {
+                          setHoveredWireSeg((prev) =>
+                            prev?.wireId === w.id && prev?.segIdx === idx ? null : prev
+                          );
+                        }}
+                        onPointerDown={(e) => handleWireSegmentPointerDown(e, w.id, idx, pts)}
+                        onClick={(e) => {
+                          if (wiring || simState.running) return;
+                          e.stopPropagation();
+                          onSelectWire(w.id);
+                        }}
+                        className={
+                          !canEditWires
+                            ? ''
+                            : isHoriz
+                            ? 'cursor-ns-resize'
+                            : 'cursor-ew-resize'
+                        }
+                      />
+
+                      {/* Segment midpoint grip handle when selected or hovered */}
+                      {canEditWires &&
+                        segLen >= 22 &&
+                        (isSelected || isSegHovered) && (
+                          <g
+                            onPointerDown={(e) => handleWireSegmentPointerDown(e, w.id, idx, pts)}
+                            onPointerEnter={(e) => {
+                              if (e.pointerType === 'mouse') {
+                                setHoveredWireSeg({ wireId: w.id, segIdx: idx });
+                              }
+                            }}
+                            className={isHoriz ? 'cursor-ns-resize' : 'cursor-ew-resize'}
+                          >
+                            <rect
+                              x={isHoriz ? midX - 9 : midX - 4}
+                              y={isHoriz ? midY - 4 : midY - 9}
+                              width={isHoriz ? 18 : 8}
+                              height={isHoriz ? 8 : 18}
+                              rx={4}
+                              fill="#ffffff"
+                              stroke="#0284c7"
+                              strokeWidth={1.6}
+                            />
+                            {isHoriz ? (
+                              <line
+                                x1={midX - 4}
+                                y1={midY}
+                                x2={midX + 4}
+                                y2={midY}
+                                stroke="#0284c7"
+                                strokeWidth={1.3}
+                                strokeLinecap="round"
+                              />
+                            ) : (
+                              <line
+                                x1={midX}
+                                y1={midY - 4}
+                                x2={midX}
+                                y2={midY + 4}
+                                stroke="#0284c7"
+                                strokeWidth={1.3}
+                                strokeLinecap="round"
+                              />
+                            )}
+                          </g>
+                        )}
+                    </g>
+                  );
+                })}
+
+                {/* Corner vertex 2D drag handles when wire is selected */}
+                {canEditWires &&
+                  isSelected &&
+                  pts.length > 2 &&
+                  pts.slice(1, -1).map((pt, idx) => (
+                    <circle
+                      key={`${w.id}_v_${idx + 1}`}
+                      cx={pt.x}
+                      cy={pt.y}
+                      r={4.8}
+                      fill="#0284c7"
+                      stroke="#ffffff"
+                      strokeWidth={1.5}
+                      onPointerDown={(e) => handleWireVertexPointerDown(e, w.id, idx + 1, pts)}
+                      className="cursor-move"
+                    />
+                  ))}
               </g>
             );
           })}
@@ -819,10 +1067,18 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
             const def = COMPONENT_CATALOG[comp.type];
             const isSelected = selectedComponentId === comp.id;
             const isHovered = hoveredComponentId === comp.id;
+            const isDraggingThis = draggingCompId === comp.id;
             const isInteractive = simState.running && INTERACTIVE_TYPES.has(comp.type);
             const boxW = comp.rotation === 90 || comp.rotation === 270 ? def.height : def.width;
             const boxH = comp.rotation === 90 || comp.rotation === 270 ? def.width : def.height;
-            const showRichTerminals = !simState.running && (tool === 'wire' || Boolean(wiring) || isSelected || isHovered);
+            const showTerminals =
+              !simState.running &&
+              !isDraggingThis &&
+              (tool === 'wire' ||
+                Boolean(wiring) ||
+                isSelected ||
+                isHovered ||
+                hoveredTerminal?.compId === comp.id);
 
             return (
               <g
@@ -836,7 +1092,11 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
                     setEditingComp({ id: comp.id, tag: comp.tag, label: comp.label });
                   }
                 }}
-                onPointerEnter={() => setHoveredComponentId(comp.id)}
+                onPointerEnter={(e) => {
+                  if (e.pointerType === 'mouse') {
+                    setHoveredComponentId(comp.id);
+                  }
+                }}
                 onPointerLeave={(e) => {
                   setHoveredComponentId((prev) => (prev === comp.id ? null : prev));
                   handleComponentPointerUp(e, comp);
@@ -848,30 +1108,33 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
                     ? 'cursor-default'
                     : tool === 'wire'
                     ? 'cursor-crosshair'
-                    : draggingCompId === comp.id
+                    : isDraggingThis
                     ? 'cursor-grabbing'
                     : 'cursor-grab'
                 }`}
               >
-                {/* Hit area & selection outline */}
+                {/* Hit area & clean selection outline (hidden while wiring or dragging) */}
                 <rect
                   x={-boxW / 2 - 4}
                   y={-boxH / 2 - 4}
                   width={boxW + 8}
                   height={boxH + 8}
                   rx={6}
+                  pointerEvents="all"
                   fill={
-                    isSelected
-                      ? 'rgba(2, 132, 199, 0.08)'
-                      : isHovered && !simState.running
-                      ? 'rgba(56, 189, 248, 0.04)'
-                      : isInteractive
-                      ? 'rgba(148, 163, 184, 0.04)'
+                    isSelected && !isDraggingThis && !wiring
+                      ? 'rgba(2, 132, 199, 0.05)'
                       : 'transparent'
                   }
-                  stroke={isSelected ? '#0284c7' : isHovered && !simState.running ? 'rgba(14,165,233,0.35)' : 'transparent'}
-                  strokeWidth={1.5}
-                  strokeDasharray={isSelected ? '4 3' : undefined}
+                  stroke={
+                    isSelected && !isDraggingThis && !wiring
+                      ? '#0284c7'
+                      : isHovered && !simState.running && !isDraggingThis
+                      ? 'rgba(14,165,233,0.3)'
+                      : 'transparent'
+                  }
+                  strokeOpacity={isSelected ? 0.8 : 1}
+                  strokeWidth={1.4}
                 />
 
                 {componentStyle === 'realistic' ? (
@@ -890,7 +1153,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
                   />
                 )}
 
-                {/* Interactive Terminal Hit Targets (Design Mode) */}
+                {/* Interactive Terminal Hit Targets (Design Mode — Clean: shown only when needed) */}
                 {!simState.running &&
                   def.terminals.map((t) => {
                     const r = rotateOffset(t.dx, t.dy, comp.rotation);
@@ -905,11 +1168,15 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
                       <g
                         key={t.id}
                         onPointerDown={(e) => handleTerminalPointerDown(e, comp.id, t.id)}
-                        onMouseEnter={() => setHoveredTerminal({ compId: comp.id, termId: t.id })}
-                        onMouseLeave={() => setHoveredTerminal(null)}
+                        onPointerEnter={(e) => {
+                          if (e.pointerType === 'mouse') {
+                            setHoveredTerminal({ compId: comp.id, termId: t.id });
+                          }
+                        }}
+                        onPointerLeave={() => setHoveredTerminal(null)}
                         className="cursor-crosshair"
                       >
-                        <circle cx={r.dx} cy={r.dy} r={12} fill="transparent" />
+                        <circle cx={r.dx} cy={r.dy} r={13} fill="transparent" />
                         {(isSnapTarget || isStart) && (
                           <circle
                             cx={r.dx}
@@ -920,32 +1187,28 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
                             strokeWidth={1.2}
                           />
                         )}
-                        <circle
-                          cx={r.dx}
-                          cy={r.dy}
-                          r={isSnapTarget || isHoveredTerm || isStart ? 5.5 : showRichTerminals ? 4 : 2.8}
-                          fill={
-                            isSnapTarget
-                              ? '#10b981'
-                              : isStart
-                              ? '#0284c7'
-                              : isHoveredTerm
-                              ? '#38bdf8'
-                              : showRichTerminals
-                              ? '#ffffff'
-                              : 'transparent'
-                          }
-                          stroke={
-                            isSnapTarget
-                              ? '#047857'
-                              : isHoveredTerm || isStart
-                              ? '#0284c7'
-                              : showRichTerminals
-                              ? '#0284c7'
-                              : 'rgba(100,116,139,0.55)'
-                          }
-                          strokeWidth={1.5}
-                        />
+                        {(showTerminals || isSnapTarget || isStart || isHoveredTerm) && (
+                          <circle
+                            cx={r.dx}
+                            cy={r.dy}
+                            r={isSnapTarget || isHoveredTerm || isStart ? 5.2 : 3.6}
+                            fill={
+                              isSnapTarget
+                                ? '#10b981'
+                                : isStart
+                                ? '#0284c7'
+                                : isHoveredTerm
+                                ? '#38bdf8'
+                                : '#ffffff'
+                            }
+                            stroke={
+                              isSnapTarget
+                                ? '#047857'
+                                : '#0284c7'
+                            }
+                            strokeWidth={1.5}
+                          />
+                        )}
                         {(isHoveredTerm || isSnapTarget) && (
                           <g pointerEvents="none">
                             <rect
@@ -978,16 +1241,55 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
         </g>
       </svg>
 
+      {/* Compact Active Wiring Touch Helper (Only visible while drawing a wire) */}
+      {wiring && !simState.running && (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          onPointerDown={(e) => e.stopPropagation()}
+          className="no-print absolute top-3 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white/95 dark:bg-slate-900/95 border border-emerald-400/70 dark:border-emerald-700 shadow-lg text-xs"
+        >
+          <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
+          <span className="font-medium text-slate-800 dark:text-slate-100 whitespace-nowrap">
+            {snappedTargetTerminal
+              ? `انقر لإكمال التوصيل (${snappedTargetTerminal.label})`
+              : 'اضغط على الطرف الثاني للتوصيل'}
+          </span>
+          {wiring.waypoints.length > 0 && (
+            <button
+              type="button"
+              onClick={() =>
+                setWiring((prev) =>
+                  prev ? { ...prev, waypoints: prev.waypoints.slice(0, -1) } : null
+                )
+              }
+              className="px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-medium cursor-pointer"
+            >
+              تراجع خطوة
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setWiring(null)}
+            className="px-2 py-0.5 rounded-lg bg-red-50 dark:bg-red-950/60 hover:bg-red-100 dark:hover:bg-red-900/60 text-red-600 dark:text-red-400 font-medium cursor-pointer"
+          >
+            إلغاء
+          </button>
+        </div>
+      )}
+
       {/* Clear Component Name Banner & Quick Toolbar Above Clicked Component (Design & Simulation) */}
-      {selectedComp && !draggingCompId && !wiring && (() => {
+      {selectedComp && !draggingCompId && !wiring && (simState.running || tool !== 'wire') && (() => {
         const def = COMPONENT_CATALOG[selectedComp.type];
         const rt = simState.components[selectedComp.id];
         const boxH = selectedComp.rotation === 90 || selectedComp.rotation === 270 ? def.width : def.height;
         const cw = containerRef.current?.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 800);
+        const ch = containerRef.current?.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 600);
         const rawSx = selectedComp.x * zoom + pan.x;
-        const clampedSx = Math.max(145, Math.min(Math.max(145, cw - 145), rawSx));
+        const marginX = Math.min(145, Math.max(80, cw / 2));
+        const clampedSx = Math.max(marginX, Math.min(Math.max(marginX, cw - marginX), rawSx));
         const offsetTop = simState.running ? 48 : 72;
-        const sy = Math.max(8, (selectedComp.y - boxH / 2) * zoom + pan.y - offsetTop);
+        const maxSy = Math.max(8, ch - (simState.running ? 115 : 135));
+        const sy = Math.max(8, Math.min(maxSy, (selectedComp.y - boxH / 2) * zoom + pan.y - offsetTop));
         const baseCatName = def.nameAr.split(' (')[0];
         const customLabel =
           selectedComp.label &&
@@ -1001,7 +1303,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
             style={{ left: clampedSx, top: sy, transform: 'translateX(-50%)' }}
             onClick={(e) => e.stopPropagation()}
             onPointerDown={(e) => e.stopPropagation()}
-            className="no-print absolute z-20 flex flex-col items-stretch max-w-[min(92vw,22rem)] rounded-lg bg-white/95 dark:bg-slate-900/95 border border-sky-300 dark:border-sky-700 shadow-lg text-[11px] overflow-hidden"
+            className="no-print absolute z-30 flex flex-col items-stretch max-w-[min(92vw,22rem)] rounded-lg bg-white/95 dark:bg-slate-900/95 border border-sky-300 dark:border-sky-700 shadow-lg text-[11px] overflow-hidden"
           >
             {/* Component Name & Tag Header Strip */}
             <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 bg-sky-50 dark:bg-sky-950/60 border-b border-sky-200/80 dark:border-sky-800/70">
@@ -1013,7 +1315,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
                   {def.nameAr}
                 </span>
                 {customLabel && (
-                  <span className="text-slate-500 dark:text-slate-400 truncate hidden sm:inline">
+                  <span className="text-slate-500 dark:text-slate-400 truncate">
                     ({customLabel})
                   </span>
                 )}
@@ -1107,6 +1409,64 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
                 </button>
               </div>
             )}
+          </div>
+        );
+      })()}
+
+      {/* Floating Wire Quick Toolbar & Route Reset Above Selected Wire */}
+      {selectedWireObj && selectedWirePts.length >= 2 && !draggingWireId && !wiring && !simState.running && (() => {
+        const midIdx = Math.floor(selectedWirePts.length / 2);
+        const pA = selectedWirePts[Math.max(0, midIdx - 1)];
+        const pB = selectedWirePts[midIdx];
+        const worldMidX = (pA.x + pB.x) / 2;
+        const worldMidY = Math.min(pA.y, pB.y);
+        const cw = containerRef.current?.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 800);
+        const sx = Math.max(150, Math.min(Math.max(150, cw - 150), worldMidX * zoom + pan.x));
+        const sy = Math.max(10, worldMidY * zoom + pan.y - 52);
+        const hasCustomRoute = Boolean(selectedWireObj.waypoints && selectedWireObj.waypoints.length > 0);
+        const wireHex = (selectedWireObj.color || WIRE_COLORS[selectedWireObj.wireType]) ?? '#dc2626';
+
+        return (
+          <div
+            style={{ left: sx, top: sy, transform: 'translateX(-50%)' }}
+            onClick={(e) => e.stopPropagation()}
+            onPointerDown={(e) => e.stopPropagation()}
+            className="no-print absolute z-20 flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white/95 dark:bg-slate-900/95 border border-sky-300 dark:border-sky-700 shadow-lg text-[11px]"
+          >
+            <span
+              className="w-2.5 h-2.5 rounded-full shrink-0 border border-slate-300 dark:border-slate-600"
+              style={{ backgroundColor: wireHex }}
+            />
+            <span className="font-medium text-slate-700 dark:text-slate-200 whitespace-nowrap">
+              اسحب السلك للإزاحة ↕ ↔
+            </span>
+            {hasCustomRoute && onUpdateWireWaypoints && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onUpdateWireWaypoints(selectedWireObj.id, undefined);
+                  onCommitWireEdit?.();
+                }}
+                title="إعادة السلك إلى المسار التلقائي"
+                className="flex items-center gap-1 px-2 py-0.5 rounded hover:bg-sky-50 dark:hover:bg-sky-950/50 text-sky-700 dark:text-sky-300 font-medium whitespace-nowrap cursor-pointer"
+              >
+                <RotateCcw className="w-3 h-3" />
+                إعادة المسار
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onDeleteSelected();
+              }}
+              title="حذف السلك (Delete)"
+              className="flex items-center gap-1 px-2 py-0.5 rounded hover:bg-red-50 dark:hover:bg-red-950/50 text-red-600 dark:text-red-400 font-medium whitespace-nowrap cursor-pointer"
+            >
+              <Trash2 className="w-3 h-3" />
+              حذف
+            </button>
           </div>
         );
       })()}
@@ -1243,12 +1603,12 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
         );
       })()}
 
-      {/* Bottom-left CAD Coordinate, Selected Component Name & Interaction Hint Bar */}
-      <div className="no-print pointer-events-none absolute bottom-2.5 sm:bottom-3 left-2.5 sm:left-3 max-w-[160px] xs:max-w-[220px] sm:max-w-xs md:max-w-sm overflow-hidden flex items-center gap-2 sm:gap-3 px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-md bg-white/95 dark:bg-slate-900/95 border border-slate-200 dark:border-slate-800 text-[10.5px] sm:text-[11px] text-slate-600 dark:text-slate-300 shadow-sm">
+      {/* Clean Minimal Top-Left Zoom & Active Selection Pill */}
+      <div className="no-print pointer-events-none absolute top-2.5 left-2.5 max-w-[200px] sm:max-w-xs overflow-hidden flex items-center gap-2 px-2.5 py-1 rounded-md bg-white/90 dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800/80 text-[10.5px] text-slate-600 dark:text-slate-300 shadow-xs">
         <span className="font-mono tabular-nums whitespace-nowrap" dir="ltr">
-          X:{snapToGrid(cursorWorld.x, snapEnabled)} Y:{snapToGrid(cursorWorld.y, snapEnabled)} · {Math.round(zoom * 100)}%
+          {Math.round(zoom * 100)}%
         </span>
-        {selectedComp ? (
+        {selectedComp && (
           <>
             <span className="text-slate-300 dark:text-slate-700">|</span>
             <span className="font-mono font-bold text-sky-700 dark:text-sky-400 whitespace-nowrap">
@@ -1256,22 +1616,6 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
             </span>
             <span className="font-semibold text-slate-900 dark:text-slate-100 truncate">
               {COMPONENT_CATALOG[selectedComp.type].nameAr}
-            </span>
-            <span className="hidden lg:inline text-slate-500 dark:text-slate-400 truncate max-w-xs">
-              — {COMPONENT_CATALOG[selectedComp.type].descriptionAr}
-            </span>
-          </>
-        ) : (
-          <>
-            <span className="hidden md:inline text-slate-300 dark:text-slate-700">|</span>
-            <span className="hidden md:inline truncate">
-              {wiring
-                ? snappedTargetTerminal
-                  ? `جاهز للتوصيل بـ ${snappedTargetTerminal.label} — انقر أو أفلت لإتمام السلك`
-                  : 'انقر أو اسحب للطرف المقابل · Esc أو زر الفأرة الأيمن للإلغاء'
-                : simState.running
-                ? 'انقر على الأزرار أو القواطع أو الحساسات للتفاعل المباشر'
-                : 'اسحب أي قطعة لتحريكها · اسحب أو انقر بين أي طرفين للتوصيل مباشرة · Space للتحريك'}
             </span>
           </>
         )}

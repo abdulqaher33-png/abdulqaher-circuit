@@ -200,3 +200,148 @@ export function pointsToSvgPath(pts: WirePoint[]): string {
   if (pts.length === 0) return '';
   return pts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x} ${p.y}`).join(' ');
 }
+
+export function simplifyOrthogonalPoints(rawPts: WirePoint[]): WirePoint[] {
+  if (rawPts.length <= 2) return rawPts.map((p) => ({ ...p }));
+  let pts = rawPts.map((p) => ({ ...p }));
+
+  let changed = true;
+  while (changed && pts.length > 2) {
+    changed = false;
+
+    // 1. Remove consecutive duplicate points
+    const deduped: WirePoint[] = [pts[0]];
+    for (let i = 1; i < pts.length; i++) {
+      const prev = deduped[deduped.length - 1];
+      const curr = pts[i];
+      if (Math.abs(prev.x - curr.x) > 0.01 || Math.abs(prev.y - curr.y) > 0.01) {
+        deduped.push(curr);
+      } else {
+        changed = true;
+      }
+    }
+    pts = deduped;
+    if (pts.length <= 2) break;
+
+    // 2. Remove intermediate collinear points (keep endpoints 0 and length-1)
+    const collapsed: WirePoint[] = [pts[0]];
+    for (let i = 1; i < pts.length - 1; i++) {
+      const a = collapsed[collapsed.length - 1];
+      const b = pts[i];
+      const c = pts[i + 1];
+      const sameX = Math.abs(a.x - b.x) < 0.01 && Math.abs(b.x - c.x) < 0.01;
+      const sameY = Math.abs(a.y - b.y) < 0.01 && Math.abs(b.y - c.y) < 0.01;
+      if (sameX || sameY) {
+        changed = true;
+      } else {
+        collapsed.push(b);
+      }
+    }
+    collapsed.push(pts[pts.length - 1]);
+    pts = collapsed;
+  }
+
+  return pts;
+}
+
+export function waypointsFromPoints(pts: WirePoint[]): WirePoint[] | undefined {
+  if (pts.length <= 2) return undefined;
+  return pts.slice(1, -1).map((p) => ({ x: p.x, y: p.y }));
+}
+
+export function shiftWireSegment(
+  origPts: WirePoint[],
+  segIdx: number,
+  targetWorld: WirePoint,
+  snapEnabled = true
+): WirePoint[] {
+  if (origPts.length < 2 || segIdx < 0 || segIdx >= origPts.length - 1) {
+    return origPts.map((p) => ({ ...p }));
+  }
+
+  const a = origPts[segIdx];
+  const b = origPts[segIdx + 1];
+  const isHoriz = Math.abs(a.y - b.y) <= Math.abs(a.x - b.x);
+  const result: WirePoint[] = origPts.slice(0, segIdx + 1).map((p) => ({ ...p }));
+
+  if (isHoriz) {
+    const targetY = snapToGrid(targetWorld.y, snapEnabled);
+    if (segIdx === 0) {
+      result.push({ x: a.x, y: targetY });
+    } else {
+      result[segIdx] = { x: a.x, y: targetY };
+    }
+
+    if (segIdx + 1 === origPts.length - 1) {
+      result.push({ x: b.x, y: targetY });
+      result.push({ ...b });
+    } else {
+      result.push({ x: b.x, y: targetY });
+      for (let i = segIdx + 2; i < origPts.length; i++) {
+        result.push({ ...origPts[i] });
+      }
+    }
+  } else {
+    const targetX = snapToGrid(targetWorld.x, snapEnabled);
+    if (segIdx === 0) {
+      result.push({ x: targetX, y: a.y });
+    } else {
+      result[segIdx] = { x: targetX, y: a.y };
+    }
+
+    if (segIdx + 1 === origPts.length - 1) {
+      result.push({ x: targetX, y: b.y });
+      result.push({ ...b });
+    } else {
+      result.push({ x: targetX, y: b.y });
+      for (let i = segIdx + 2; i < origPts.length; i++) {
+        result.push({ ...origPts[i] });
+      }
+    }
+  }
+
+  return simplifyOrthogonalPoints(result);
+}
+
+export function moveWireVertex(
+  origPts: WirePoint[],
+  vertexIdx: number,
+  targetWorld: WirePoint,
+  snapEnabled = true
+): WirePoint[] {
+  if (origPts.length < 3 || vertexIdx <= 0 || vertexIdx >= origPts.length - 1) {
+    return origPts.map((p) => ({ ...p }));
+  }
+
+  const tx = snapToGrid(targetWorld.x, snapEnabled);
+  const ty = snapToGrid(targetWorld.y, snapEnabled);
+  const prev = origPts[vertexIdx - 1];
+  const curr = origPts[vertexIdx];
+  const next = origPts[vertexIdx + 1];
+
+  const prevIsVert = Math.abs(prev.x - curr.x) <= Math.abs(prev.y - curr.y);
+  const nextIsHoriz = Math.abs(curr.y - next.y) <= Math.abs(curr.x - next.x);
+
+  const result: WirePoint[] = origPts.slice(0, vertexIdx).map((p) => ({ ...p }));
+
+  if (vertexIdx - 1 === 0) {
+    result.push(prevIsVert ? { x: tx, y: prev.y } : { x: prev.x, y: ty });
+  } else {
+    result[vertexIdx - 1] = prevIsVert ? { x: tx, y: prev.y } : { x: prev.x, y: ty };
+  }
+
+  result.push({ x: tx, y: ty });
+
+  if (vertexIdx + 1 === origPts.length - 1) {
+    result.push(nextIsHoriz ? { x: next.x, y: ty } : { x: tx, y: next.y });
+    result.push({ ...next });
+  } else {
+    result.push(nextIsHoriz ? { x: next.x, y: ty } : { x: tx, y: next.y });
+    for (let i = vertexIdx + 2; i < origPts.length; i++) {
+      result.push({ ...origPts[i] });
+    }
+  }
+
+  return simplifyOrthogonalPoints(result);
+}
+

@@ -33,8 +33,8 @@ export const SchematicSymbol: React.FC<SchematicSymbolProps> = ({
   const dangerRed = '#dc2626';
   const okEmerald = '#059669';
 
-  const ink = isExport ? '#0f172a' : 'currentColor';
-  const mutedInk = isExport ? '#64748b' : '#64748b';
+  const ink = isExport ? '#000000' : 'currentColor';
+  const mutedInk = isExport ? '#1e293b' : '#64748b';
 
   const renderBody = () => {
     switch (component.type) {
@@ -1813,11 +1813,17 @@ export const SchematicSymbol: React.FC<SchematicSymbolProps> = ({
         const rx = Math.round(t.dx * Math.cos(angle) - t.dy * Math.sin(angle));
         const ry = Math.round(t.dx * Math.sin(angle) + t.dy * Math.cos(angle));
         // Offset label slightly inside from terminal
-        const lx = rx === 0 ? 9 : rx + (rx < 0 ? 7 : -7);
-        const ly = ry === 0 ? -6 : ry + (ry < 0 ? 11 : -5);
+        const lx = rx === 0 ? 10 : rx + (rx < 0 ? 8 : -8);
+        const ly = ry === 0 ? -7 : ry + (ry < 0 ? 12 : -5);
         return (
           <g key={t.id} pointerEvents="none">
-            <circle cx={rx} cy={ry} r={2.3} fill={mutedInk} opacity={0.75} />
+            <circle
+              cx={rx}
+              cy={ry}
+              r={isExport ? 2.7 : 2.3}
+              fill={isExport ? '#0f172a' : mutedInk}
+              opacity={isExport ? 0.95 : 0.75}
+            />
             {component.type !== 'supply_3ph' &&
               component.type !== 'supply_1ph' &&
               component.type !== 'supply_dc24' &&
@@ -1826,9 +1832,13 @@ export const SchematicSymbol: React.FC<SchematicSymbolProps> = ({
                   x={lx}
                   y={ly}
                   textAnchor="middle"
-                  fontSize={7.5}
+                  fontSize={isExport ? 8.5 : 7.5}
                   fontFamily="IBM Plex Mono, monospace"
+                  fontWeight={isExport ? 700 : 500}
                   fill={mutedInk}
+                  stroke={isExport ? '#ffffff' : 'none'}
+                  strokeWidth={isExport ? 2.4 : 0}
+                  style={isExport ? { paintOrder: 'stroke' } : undefined}
                 >
                   {t.label}
                 </text>
@@ -1840,13 +1850,16 @@ export const SchematicSymbol: React.FC<SchematicSymbolProps> = ({
       {/* Component Tag & Arabic Label */}
       {component.tag && (
         <text
-          x={def.width / 2 + 6}
+          x={def.width / 2 + 8}
           y={-4}
           textAnchor="start"
-          fontSize={11}
+          fontSize={isExport ? 12.5 : 11}
           fontFamily="IBM Plex Mono, monospace"
           fontWeight={700}
-          fill={energized || active ? activeStroke : ink}
+          fill={isExport ? '#000000' : energized || active ? activeStroke : ink}
+          stroke={isExport ? '#ffffff' : 'none'}
+          strokeWidth={isExport ? 2.8 : 0}
+          style={isExport ? { paintOrder: 'stroke' } : undefined}
           pointerEvents="none"
         >
           {component.tag}
@@ -1854,11 +1867,15 @@ export const SchematicSymbol: React.FC<SchematicSymbolProps> = ({
       )}
       {component.label && (
         <text
-          x={def.width / 2 + 6}
-          y={9}
+          x={def.width / 2 + 8}
+          y={isExport ? 10 : 9}
           textAnchor="start"
-          fontSize={9}
-          fill={mutedInk}
+          fontSize={isExport ? 10 : 9}
+          fontWeight={isExport ? 600 : 400}
+          fill={isExport ? '#1e293b' : mutedInk}
+          stroke={isExport ? '#ffffff' : 'none'}
+          strokeWidth={isExport ? 2.4 : 0}
+          style={isExport ? { paintOrder: 'stroke' } : undefined}
           pointerEvents="none"
         >
           {component.label}
