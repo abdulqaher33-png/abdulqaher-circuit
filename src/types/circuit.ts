@@ -84,6 +84,7 @@ export type ComponentType =
   | 'plc_schneider'
   | 'plc_delta'
   | 'plc_ab'
+  | 'plc_eaton'
   | 'hmi_touch'
   | 'digital_display'
   | 'time_clock'

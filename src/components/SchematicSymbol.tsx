@@ -1859,7 +1859,8 @@ export const SchematicSymbol: React.FC<SchematicSymbolProps> = ({
       case 'plc_logo':
       case 'plc_schneider':
       case 'plc_delta':
-      case 'plc_ab': {
+      case 'plc_ab':
+      case 'plc_eaton': {
         const brandId = inferBrandFromType(component.type, component.props.plcBrand);
         const brand = PLC_BRAND_INFO[brandId];
         const run = simRunning && Boolean(runtime?.active) && !runtime?.fault;

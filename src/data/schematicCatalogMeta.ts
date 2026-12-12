@@ -711,6 +711,15 @@ export const SCHEMATIC_CATALOG_META: Record<ComponentType, CatalogMetaEntry> = {
     terminals: ['L+', 'M', 'IN0', 'IN1', 'IN2', 'IN3', 'IN4', 'IN5', '1L', 'OUT0', 'OUT1', 'OUT2', 'OUT3'],
     defaultProps: { runMode: true, plcBrand: 'ab_micro850' },
   },
+  plc_eaton: {
+    nameAr: 'PLC إيتون إيزي (Eaton easyE4)',
+    hintEn: 'Eaton easyE4 Smart Relay I1..I6 and Q1..Q4',
+    prefix: 'EATON',
+    width: 170,
+    height: 120,
+    terminals: ['L+', 'M', 'I1', 'I2', 'I3', 'I4', 'I5', 'I6', '1L', 'Q1', 'Q2', 'Q3', 'Q4'],
+    defaultProps: { runMode: true, plcBrand: 'eaton_easy' },
+  },
   hmi_touch: {
     nameAr: 'شاشة لمسية صناعية HMI',
     hintEn: 'Human Machine Interface touch panel',

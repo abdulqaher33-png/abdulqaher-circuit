@@ -57,6 +57,14 @@ export const PLC_BRAND_INFO: Record<PlcBrandId, PlcBrandInfo> = {
     inLabels: ['IN0', 'IN1', 'IN2', 'IN3', 'IN4', 'IN5'],
     outLabels: ['OUT0', 'OUT1', 'OUT2', 'OUT3'],
   },
+  eaton_easy: {
+    id: 'eaton_easy',
+    nameAr: 'إيتون إيزي (Eaton easyE4 / Moeller)',
+    modelCode: 'EATON EASY E4',
+    accentHex: '#dc2626',
+    inLabels: ['I1', 'I2', 'I3', 'I4', 'I5', 'I6'],
+    outLabels: ['Q1', 'Q2', 'Q3', 'Q4'],
+  },
 };
 
 export function inferBrandFromType(compType: string, propBrand?: PlcBrandId): PlcBrandId {
@@ -70,6 +78,8 @@ export function inferBrandFromType(compType: string, propBrand?: PlcBrandId): Pl
       return 'delta_dvp_fx';
     case 'plc_ab':
       return 'ab_micro850';
+    case 'plc_eaton':
+      return 'eaton_easy';
     default:
       return 'siemens_s7_1200';
   }
