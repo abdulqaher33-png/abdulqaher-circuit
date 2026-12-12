@@ -1,66 +1,36 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <defs>
-    <linearGradient id="aq-bg" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#1e293b" />
-      <stop offset="50%" stop-color="#0f172a" />
-      <stop offset="100%" stop-color="#020617" />
-    </linearGradient>
-    <linearGradient id="aq-gold" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#fef08a" />
-      <stop offset="45%" stop-color="#f59e0b" />
-      <stop offset="100%" stop-color="#b45309" />
-    </linearGradient>
-    <linearGradient id="aq-steel" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#93c5fd" />
-      <stop offset="50%" stop-color="#38bdf8" />
-      <stop offset="100%" stop-color="#1e3a8a" />
-    </linearGradient>
-    <filter id="aq-shadow" x="-10%" y="-10%" width="120%" height="120%">
-      <feDropShadow dx="0" dy="8" stdDeviation="6" flood-color="#000000" flood-opacity="0.55" />
-    </filter>
-  </defs>
-
-  <!-- Base Icon Rounded Frame -->
-  <rect width="512" height="512" rx="112" fill="url(#aq-bg)" />
-  <rect x="22" y="22" width="468" height="468" rx="92" fill="none" stroke="#f59e0b" stroke-opacity="0.38" stroke-width="4" />
-
-  <!-- Integrated AQ Engineering Monogram + Gear + Bolt + Circuit -->
-  <g transform="translate(0, 10)" filter="url(#aq-shadow)">
-    <!-- Gear Wheel on Q -->
-    <g transform="translate(325, 230) rotate(15)">
-      <circle cx="0" cy="0" r="54" fill="none" stroke="url(#aq-gold)" stroke-width="16" />
-      <path d="M-62 -18 L-54 -18 L-54 18 L-62 18 Z M62 -18 L54 -18 L54 18 L62 18 Z M-18 -62 L-18 -54 L18 -54 L18 -62 Z M-18 62 L-18 54 L18 54 L18 62 Z M-48 -43 L-42 -38 L-32 -50 L-38 -55 Z M43 43 L38 38 L49 28 L54 33 Z M-43 43 L-38 38 L-28 49 L-33 54 Z M43 -43 L38 -38 L28 -49 L33 -54 Z" fill="url(#aq-gold)" />
-    </g>
-
-    {/* Letter A & Q Monogram styling */}
-    <!-- Letter A left diagonal & crossbar -->
-    <path d="M125 315 L215 110 L255 110 L315 315 H275 L255 245 H185 L165 315 Z" fill="url(#aq-steel)" stroke="url(#aq-gold)" stroke-width="4" stroke-linejoin="round" />
-    <path d="M192 210 H248 L220 145 Z" fill="url(#aq-gold)" />
-
-    <!-- Letter Q ring and tail -->
-    <path d="M305 155 C355 155 385 195 385 245 C385 295 345 330 295 330 C255 330 225 305 210 270 L255 235 C268 255 285 265 305 265 C328 265 345 248 345 225 C345 202 328 185 305 185 C282 185 265 202 265 225 H225 C225 182 260 155 305 155 Z" fill="url(#aq-steel)" stroke="url(#aq-gold)" stroke-width="4" stroke-linejoin="round" />
-    <path d="M335 285 L375 325 L350 345 L315 305 Z" fill="url(#aq-gold)" stroke="url(#aq-steel)" stroke-width="2" />
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" aria-hidden="true">
+  <rect width="512" height="512" rx="112" fill="#090d16" />
+  <rect x="16" y="16" width="480" height="480" rx="96" fill="none" stroke="#0284c7" strokeWidth="6" opacity="0.4" />
+  <circle cx="256" cy="256" r="170" fill="none" stroke="#38bdf8" strokeWidth="12" strokeDasharray="24 16" opacity="0.6" />
+  <path d="M 120 256 L 190 256 L 220 210 L 250 300 L 290 210 L 320 256 L 392 256" fill="none" stroke="#f59e0b" strokeWidth="8" strokeLinecap="round" strokeLinejoin="round" opacity="0.75" />
+  <g transform="translate(256, 230) scale(1.15)" text-anchor="middle" dominant-baseline="middle">
+    <path
+      d="M -90 100 L -30 -80 L 30 -80 L 90 100 M -65 30 L 65 30"
+      fill="none"
+      stroke="#ffffff"
+      strokeWidth="28"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    />
+    <circle cx="15" cy="15" r="70" fill="none" stroke="#38bdf8" strokeWidth="24" />
+    <path
+      d="M 50 60 L 105 115"
+      fill="none"
+      stroke="#38bdf8"
+      strokeWidth="24"
+      stroke-linecap="round"
+    />
   </g>
-
-  <!-- Brand Nameplate: AQ ENGINEERING & دائرة عبدالقاهر -->
-  <rect x="56" y="375" width="400" height="92" rx="16" fill="#090d16" stroke="#f59e0b" stroke-opacity="0.45" stroke-width="2" />
   <text
     x="256"
-    y="418"
+    y="435"
     text-anchor="middle"
-    fill="url(#aq-gold)"
-    font-family="DejaVu Sans, Arial, sans-serif"
-    font-size="34"
+    fill="#38bdf8"
+    font-family="system-ui, sans-serif"
+    font-size="42"
     font-weight="800"
     letter-spacing="2"
-  >AQ ENGINEERING</text>
-  <text
-    x="256"
-    y="453"
-    text-anchor="middle"
-    fill="#ffffff"
-    font-family="IBM Plex Sans Arabic, sans-serif"
-    font-size="22"
-    font-weight="700"
-  >دائرة عبدالقاهر · مالك التطبيق: عبدالقاهر أحمد</text>
+  >
+    AQ CIRCUIT
+  </text>
 </svg>
