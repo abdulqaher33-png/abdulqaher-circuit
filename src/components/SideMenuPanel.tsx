@@ -10,6 +10,7 @@ import {
   Snowflake,
   TableProperties,
   Zap,
+  Cpu,
 } from 'lucide-react';
 
 interface SideMenuPanelProps {
@@ -23,6 +24,7 @@ interface SideMenuPanelProps {
   onOpenBom: () => void;
   onOpenGuide: () => void;
   onOpenAbout: () => void;
+  onOpenPlcIde?: () => void;
 }
 
 export const SideMenuPanel: React.FC<SideMenuPanelProps> = ({
@@ -36,6 +38,7 @@ export const SideMenuPanel: React.FC<SideMenuPanelProps> = ({
   onOpenBom,
   onOpenGuide,
   onOpenAbout,
+  onOpenPlcIde,
 }) => {
   const triggerItem = (fn: () => void) => {
     fn();
@@ -78,6 +81,19 @@ export const SideMenuPanel: React.FC<SideMenuPanelProps> = ({
             <Camera className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
             <span className="truncate">تصوير مخطط</span>
           </button>
+          {onOpenPlcIde && (
+            <button
+              type="button"
+              onClick={() => triggerItem(onOpenPlcIde)}
+              className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg border border-sky-300 dark:border-sky-800 bg-sky-50 dark:bg-sky-950/40 text-xs font-bold text-sky-800 dark:text-sky-300 hover:border-sky-500 hover:bg-sky-100 dark:hover:bg-sky-900/50 transition-colors text-right cursor-pointer shadow-xs"
+            >
+              <Cpu className="w-4 h-4 shrink-0 text-sky-600 dark:text-sky-400" />
+              <div className="flex flex-col text-right leading-tight">
+                <span className="truncate">برمجة الـ PLC ومحرر الكود</span>
+                <span className="text-[10px] text-sky-600 dark:text-sky-400 font-mono font-normal">LAD / FBD / ST</span>
+              </div>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => triggerItem(onOpenVideoRecord)}

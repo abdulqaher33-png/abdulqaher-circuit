@@ -1,5 +1,6 @@
 import React from 'react';
 import { COMPONENT_CATALOG } from '../data/componentCatalog';
+import { inferBrandFromType, PLC_BRAND_INFO } from '../engine/plcEngine';
 import { CircuitComponent, ComponentSimRuntime, InteractiveStates } from '../types/circuit';
 
 interface SchematicSymbolProps {
@@ -1816,6 +1817,26 @@ export const SchematicSymbol: React.FC<SchematicSymbolProps> = ({
         );
       }
 
+      case 'hydraulic_return_filter': {
+        const hColor = '#b45309';
+        return (
+          <g>
+            <line x1={0} y1={-40} x2={0} y2={-20} stroke={hColor} strokeWidth={2.2} />
+            <line x1={0} y1={20} x2={0} y2={40} stroke={hColor} strokeWidth={2.2} />
+            <polygon
+              points="0,-20 20,0 0,20 -20,0"
+              fill={active ? 'rgba(245,158,11,0.18)' : isExport ? '#ffffff' : 'transparent'}
+              stroke={active ? '#ea580c' : ink}
+              strokeWidth={1.8}
+            />
+            <line x1={-15} y1={0} x2={15} y2={0} stroke={hColor} strokeWidth={1.6} strokeDasharray="3,2.5" />
+            <text x={24} y={4} textAnchor="start" fontSize={7.5} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={mutedInk}>
+              FLT
+            </text>
+          </g>
+        );
+      }
+
       case 'hydraulic_motor': {
         const rpm = Math.round(runtime?.rpm ?? 0);
         const hColor = '#ea580c';
@@ -1834,34 +1855,43 @@ export const SchematicSymbol: React.FC<SchematicSymbolProps> = ({
         );
       }
 
-      case 'plc_cpu': {
-        const run = simRunning && !runtime?.fault;
+      case 'plc_cpu':
+      case 'plc_logo':
+      case 'plc_schneider':
+      case 'plc_delta':
+      case 'plc_ab': {
+        const brandId = inferBrandFromType(component.type, component.props.plcBrand);
+        const brand = PLC_BRAND_INFO[brandId];
+        const run = simRunning && Boolean(runtime?.active) && !runtime?.fault;
+        const wHalf = def.width / 2 - 4;
+        const hHalf = def.height / 2 - 4;
+        const topTerms = def.terminals.filter((t) => t.dy < 0);
+        const botTerms = def.terminals.filter((t) => t.dy > 0);
+        const langBadge = (component.props.plcProgram?.activeLanguage ?? 'lad').toUpperCase();
         return (
           <g>
             <rect
-              x={-88}
-              y={-56}
-              width={176}
-              height={112}
+              x={-wHalf}
+              y={-hHalf}
+              width={wHalf * 2}
+              height={hHalf * 2}
               rx={3}
               fill={isExport ? '#ffffff' : 'rgba(14, 165, 233, 0.05)'}
               stroke={run ? activeStroke : ink}
               strokeWidth={1.8}
             />
-            {/* Dividing bar between inputs & outputs */}
-            <line x1={-88} y1={0} x2={88} y2={0} stroke={mutedInk} strokeWidth={1} strokeDasharray="3 3" />
-            <text x={0} y={-10} textAnchor="middle" fontSize={10} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={run ? activeStroke : ink}>
-              PLC CPU 1200
+            <line x1={-wHalf} y1={0} x2={wHalf} y2={0} stroke={mutedInk} strokeWidth={1} strokeDasharray="3 3" />
+            <text x={0} y={-10} textAnchor="middle" fontSize={9.5} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={run ? activeStroke : ink}>
+              {brand.modelCode}
             </text>
-            <text x={0} y={16} textAnchor="middle" fontSize={7.5} fill={mutedInk}>
-              INPUTS (24V DC) / OUTPUTS (RELAY)
+            <text x={0} y={15} textAnchor="middle" fontSize={7} fontFamily="IBM Plex Mono, monospace" fill={mutedInk}>
+              {langBadge} • DI6 / DO4
             </text>
-            {/* Terminal lead stubs */}
-            {[-70, -50, -30, -10, 10, 30, 50, 70].map((tx) => (
-              <line key={tx} x1={tx} y1={-60} x2={tx} y2={-56} stroke={ink} strokeWidth={1.5} />
+            {topTerms.map((t) => (
+              <line key={t.id} x1={t.dx} y1={t.dy} x2={t.dx} y2={-hHalf} stroke={ink} strokeWidth={1.5} />
             ))}
-            {[-60, -30, 0, 30, 60].map((tx) => (
-              <line key={tx} x1={tx} y1={56} x2={tx} y2={60} stroke={ink} strokeWidth={1.5} />
+            {botTerms.map((t) => (
+              <line key={t.id} x1={t.dx} y1={hHalf} x2={t.dx} y2={t.dy} stroke={ink} strokeWidth={1.5} />
             ))}
           </g>
         );
@@ -1877,7 +1907,7 @@ export const SchematicSymbol: React.FC<SchematicSymbolProps> = ({
               height={92}
               rx={4}
               fill={isExport ? '#ffffff' : 'rgba(148, 163, 184, 0.08)'}
-              stroke={simRunning ? activeStroke : ink}
+              stroke={simRunning && energized ? activeStroke : ink}
               strokeWidth={1.6}
             />
             <rect x={-58} y={-34} width={116} height={68} rx={2} fill="none" stroke={mutedInk} strokeWidth={1} />
@@ -1891,16 +1921,89 @@ export const SchematicSymbol: React.FC<SchematicSymbolProps> = ({
         );
       }
 
+      case 'digital_display': {
+        return (
+          <g>
+            <rect
+              x={-51}
+              y={-36}
+              width={102}
+              height={72}
+              rx={3}
+              fill={isExport ? '#ffffff' : 'rgba(14, 165, 233, 0.06)'}
+              stroke={simRunning && energized ? activeStroke : ink}
+              strokeWidth={1.6}
+            />
+            <rect x={-42} y={-24} width={84} height={32} rx={2} fill="none" stroke={mutedInk} strokeWidth={1} />
+            <text x={0} y={-4} textAnchor="middle" fontSize={11} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={simRunning && energized ? activeStroke : ink}>
+              {simRunning ? runtime?.displayValueStr ?? '0' : `888 ${component.props.displayUnit ?? 'V'}`}
+            </text>
+            <text x={0} y={24} textAnchor="middle" fontSize={7} fill={mutedInk}>DISPLAY</text>
+            {[-35, -10, 15, 40].map((tx) => (
+              <line key={tx} x1={tx} y1={36} x2={tx} y2={40} stroke={ink} strokeWidth={1.5} />
+            ))}
+          </g>
+        );
+      }
+
+      case 'time_clock': {
+        const clkOn = simRunning && active;
+        return (
+          <g>
+            <rect
+              x={-46}
+              y={-44}
+              width={92}
+              height={88}
+              rx={3}
+              fill={isExport ? '#ffffff' : 'rgba(245, 158, 11, 0.06)'}
+              stroke={clkOn ? activeStroke : ink}
+              strokeWidth={1.7}
+            />
+            <circle cx={0} cy={-12} r={16} fill="none" stroke={ink} strokeWidth={1.4} />
+            <line x1={0} y1={-12} x2={0} y2={-22} stroke={ink} strokeWidth={1.5} />
+            <line x1={0} y1={-12} x2={8} y2={-12} stroke={ink} strokeWidth={1.5} />
+            <text x={0} y={20} textAnchor="middle" fontSize={8} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={clkOn ? activeStroke : ink}>
+              RTC {component.props.clockStartHour ?? 8}-{component.props.clockStopHour ?? 17}h
+            </text>
+            <line x1={-30} y1={-50} x2={-30} y2={-44} stroke={ink} strokeWidth={1.5} />
+            <line x1={30} y1={-50} x2={30} y2={-44} stroke={ink} strokeWidth={1.5} />
+            <line x1={-30} y1={44} x2={-30} y2={50} stroke={ink} strokeWidth={1.5} />
+            <line x1={0} y1={44} x2={0} y2={50} stroke={ink} strokeWidth={1.5} />
+            <line x1={30} y1={44} x2={30} y2={50} stroke={ink} strokeWidth={1.5} />
+          </g>
+        );
+      }
+
+      case 'hour_meter': {
+        return (
+          <g>
+            <rect x={-41} y={-41} width={82} height={82} rx={4} fill="none" stroke={simRunning && energized ? activeStroke : ink} strokeWidth={1.6} />
+            <circle cx={0} cy={-4} r={24} fill="none" stroke={ink} strokeWidth={1.4} />
+            <line x1={0} y1={-4} x2={0} y2={-20} stroke={ink} strokeWidth={1.5} />
+            <line x1={0} y1={-4} x2={12} y2={4} stroke={ink} strokeWidth={1.5} />
+            <text x={0} y={32} textAnchor="middle" fontSize={8} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={ink}>
+              h {simRunning ? ((runtime?.elapsedSeconds ?? 0) / 3600).toFixed(2) : '000.0'}
+            </text>
+            <line x1={-20} y1={41} x2={-20} y2={45} stroke={ink} strokeWidth={1.5} />
+            <line x1={20} y1={41} x2={20} y2={45} stroke={ink} strokeWidth={1.5} />
+          </g>
+        );
+      }
+
       case 'programming_pc': {
         return (
           <g>
-            <rect x={-48} y={-36} width={96} height={60} rx={3} fill="none" stroke={ink} strokeWidth={1.5} />
-            <polygon points="-56,24 56,24 46,38 -46,38" fill="none" stroke={ink} strokeWidth={1.5} />
-            <text x={0} y={-4} textAnchor="middle" fontSize={8} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={ink}>
-              PG / PC
+            <rect x={-52} y={-40} width={104} height={62} rx={3} fill="none" stroke={simRunning ? activeStroke : ink} strokeWidth={1.6} />
+            <polygon points="-58,22 58,22 48,38 -48,38" fill="none" stroke={ink} strokeWidth={1.5} />
+            <text x={0} y={-12} textAnchor="middle" fontSize={8.5} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={ink}>
+              PG / SCADA PC
             </text>
-            <line x1={0} y1={38} x2={0} y2={45} stroke={ink} strokeWidth={1.5} />
-            <line x1={40} y1={38} x2={40} y2={45} stroke={ink} strokeWidth={1.5} />
+            <text x={0} y={4} textAnchor="middle" fontSize={7} fontFamily="IBM Plex Mono, monospace" fill={mutedInk}>
+              LAD • FBD • ST
+            </text>
+            <line x1={-25} y1={38} x2={-25} y2={47} stroke={ink} strokeWidth={1.5} />
+            <line x1={25} y1={38} x2={25} y2={47} stroke={ink} strokeWidth={1.5} />
           </g>
         );
       }
@@ -2078,6 +2181,95 @@ export const SchematicSymbol: React.FC<SchematicSymbolProps> = ({
             <path d="M 44,10 L 36,10 L 40,16 Z" fill={hColor} />
             <text x={-24} y={28} textAnchor="middle" fontSize={7} fontWeight={700} fill={hColor}>
               TILT (A/B)
+            </text>
+          </g>
+        );
+      }
+
+      case 'hydraulic_sideshift_cyl': {
+        const hColor = '#ea580c';
+        return (
+          <g>
+            <line x1={-50} y1={20} x2={-50} y2={40} stroke={hColor} strokeWidth={2.2} />
+            <line x1={50} y1={20} x2={50} y2={40} stroke={hColor} strokeWidth={2.2} />
+            <rect x={-48} y={-18} width={96} height={36} rx={3} fill="none" stroke={ink} strokeWidth={1.8} />
+            <line x1={0} y1={-18} x2={0} y2={18} stroke={ink} strokeWidth={2.2} />
+            <line x1={-66} y1={0} x2={66} y2={0} stroke={ink} strokeWidth={3} />
+            <path d="M -62,-6 L -70,0 L -62,6 Z" fill={hColor} />
+            <path d="M 62,-6 L 70,0 L 62,6 Z" fill={hColor} />
+            <text x={0} y={29} textAnchor="middle" fontSize={7} fontWeight={700} fill={hColor}>
+              SIDE-SHIFT (◄ ►)
+            </text>
+          </g>
+        );
+      }
+
+      case 'forklift_mast_forks': {
+        const hColor = '#ea580c';
+        const liftPct = simRunning ? Math.round(runtime?.strokePct ?? 0) : 0;
+        const shiftMm = simRunning ? Math.round((((runtime?.sideShiftPct ?? 50) - 50) / 50) * 100) : 0;
+        const tiltPct = simRunning ? (runtime?.tiltPct ?? 50) : 50;
+        const tiltDeg = tiltPct >= 50 ? ((tiltPct - 50) / 50) * 6 : ((tiltPct - 50) / 50) * 10;
+        return (
+          <g>
+            <rect
+              x={-164}
+              y={-136}
+              width={328}
+              height={264}
+              rx={6}
+              fill={isExport ? '#ffffff' : 'rgba(234, 88, 12, 0.04)'}
+              stroke={ink}
+              strokeWidth={1.8}
+              strokeDasharray="6,4"
+            />
+            <text x={0} y={-114} textAnchor="middle" fontSize={10} fontWeight={700} fill={hColor}>
+              FORKLIFT 3-AXIS HYDRAULIC MAST & FORKS (ISO 1219)
+            </text>
+            {/* Three ISO Double-Acting Cylinder Symbols */}
+            {[
+              { cx: -100, label: 'LIFT (▲▼)', val: `${liftPct}%`, pA: -125, pB: -75 },
+              { cx: 0, label: 'SHIFT (◄►)', val: `${shiftMm >= 0 ? `+${shiftMm}` : shiftMm}mm`, pA: -25, pB: 25 },
+              { cx: 100, label: 'TILT (↷↶)', val: `${tiltDeg >= 0 ? `+${tiltDeg.toFixed(1)}` : tiltDeg.toFixed(1)}°`, pA: 75, pB: 125 },
+            ].map((ax) => (
+              <g key={ax.label}>
+                <rect x={ax.cx - 34} y={-76} width={68} height={116} rx={3} fill="none" stroke={ink} strokeWidth={1.6} />
+                <line x1={ax.cx - 34} y1={-18} x2={ax.cx + 34} y2={-18} stroke={ink} strokeWidth={2} />
+                <line x1={ax.cx} y1={-18} x2={ax.cx} y2={-98} stroke={ink} strokeWidth={3} />
+                <line x1={ax.pA} y1={40} x2={ax.pA} y2={145} stroke={hColor} strokeWidth={2.2} />
+                <line x1={ax.pB} y1={40} x2={ax.pB} y2={145} stroke={hColor} strokeWidth={2.2} />
+                <text x={ax.cx} y={66} textAnchor="middle" fontSize={8} fontWeight={700} fill={ink}>
+                  {ax.label}
+                </text>
+                <text x={ax.cx} y={84} textAnchor="middle" fontSize={8.5} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={hColor}>
+                  {ax.val}
+                </text>
+              </g>
+            ))}
+            {/* Mechanical Fork Linkage Bar */}
+            <line x1={-100} y1={-98} x2={100} y2={-98} stroke={ink} strokeWidth={2.4} strokeDasharray="4,3" />
+          </g>
+        );
+      }
+
+      case 'mechanical_gearbox': {
+        const rpm = Math.round(runtime?.rpm ?? 0);
+        const ratio = component.props.gearRatio ?? 7.5;
+        const outRpm = Math.round(rpm / Math.max(0.5, ratio));
+        return (
+          <g>
+            <line x1={-50} y1={-70} x2={-50} y2={-42} stroke={ink} strokeWidth={2} />
+            <line x1={0} y1={-70} x2={0} y2={-42} stroke={ink} strokeWidth={2} />
+            <line x1={50} y1={-70} x2={50} y2={-42} stroke={ink} strokeWidth={2} />
+            <rect x={-82} y={-42} width={164} height={96} rx={6} fill={active ? 'rgba(14,165,233,0.08)' : isExport ? '#ffffff' : 'transparent'} stroke={active ? '#0284c7' : ink} strokeWidth={1.8} />
+            {/* Drive Motor Circle + Meshing Gear Circles */}
+            <circle cx={-38} cy={0} r={22} fill="none" stroke={ink} strokeWidth={1.6} />
+            <text x={-38} y={4} textAnchor="middle" fontSize={11} fontWeight={700} fill={ink}>M3~</text>
+            <line x1={-16} y1={0} x2={2} y2={0} stroke={ink} strokeWidth={2.4} />
+            <circle cx={20} cy={-8} r={14} fill="none" stroke={ink} strokeWidth={1.5} strokeDasharray="3,2" />
+            <circle cx={46} cy={12} r={20} fill="none" stroke={ink} strokeWidth={1.6} strokeDasharray="4,2" />
+            <text x={0} y={44} textAnchor="middle" fontSize={8} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={active ? '#0284c7' : mutedInk}>
+              {simRunning ? `IN ${rpm} -> OUT ${outRpm} RPM` : `GEARBOX ${ratio}:1`}
             </text>
           </g>
         );

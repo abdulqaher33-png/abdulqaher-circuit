@@ -1,3 +1,5 @@
+import type { PlcBrandId, PlcProgram, PlcRuntimeMemory } from './plc';
+
 export type ComponentCategory =
   | 'power'
   | 'protection'
@@ -70,14 +72,22 @@ export type ComponentType =
   | 'flow_control_valve'
   | 'check_valve'
   | 'pressure_relief_valve'
+  | 'hydraulic_return_filter'
   | 'pressure_switch'
   | 'pressure_gauge'
   | 'cylinder_single'
   | 'cylinder_double'
   | 'hydraulic_motor'
-  // Mechatronics, PLC, Boilers & Cranes
+  // Mechatronics, PLC, SCADA Screens, Clocks & Computer
   | 'plc_cpu'
+  | 'plc_logo'
+  | 'plc_schneider'
+  | 'plc_delta'
+  | 'plc_ab'
   | 'hmi_touch'
+  | 'digital_display'
+  | 'time_clock'
+  | 'hour_meter'
   | 'programming_pc'
   | 'burner_flame'
   | 'flame_sensor'
@@ -87,6 +97,9 @@ export type ComponentType =
   | 'electric_hoist'
   | 'forklift_controller_48v'
   | 'hydraulic_tilt_cyl'
+  | 'hydraulic_sideshift_cyl'
+  | 'forklift_mast_forks'
+  | 'mechanical_gearbox'
   // Switches, Sensors & Meters
   | 'pushbutton_no'
   | 'pushbutton_nc'
@@ -150,6 +163,7 @@ export interface ComponentProps {
   setpointTemp?: number;
   lampColor?: 'green' | 'red' | 'amber' | 'blue';
   initialOn?: boolean;
+  initialPos?: 0 | 1 | 2;
   loadFactor?: number; // 0.5 to 2.0 for motor/compressor/cylinder load simulation
   capacitanceUf?: number; // for run/start capacitors
   coolSeconds?: number; // for defrost timer cooling phase
@@ -168,10 +182,18 @@ export interface ComponentProps {
   switchMode?: 'nc_high' | 'no_high'; // Pressure switch contact logic
   linkedCylinderTag?: string; // Auto-trigger limit switch/proximity sensor from cylinder stroke
   triggerAt?: 'extended' | 'retracted';
-  // Mechatronics & Boiler properties
-  runMode?: boolean;
+  // Mechatronics, PLC, Screens, Clocks & Boiler properties
+  runMode?: boolean | 'run' | 'stop';
   flameOn?: boolean;
   detected?: boolean;
+  gearRatio?: number;
+  plcBrand?: PlcBrandId;
+  plcProgram?: PlcProgram;
+  clockStartHour?: number; // 0..23 for time_clock
+  clockStopHour?: number; // 0..23 for time_clock
+  clockSpeedMultiplier?: number; // 1x or 3600x accelerated test clock
+  displayUnit?: 'V' | 'A' | 'bar' | 'RPM' | '°C' | 'CNT' | 'Hz' | 'kW';
+  initialHours?: number;
 }
 
 export interface CircuitComponent {
@@ -208,6 +230,7 @@ export interface InteractiveStates {
   selectorPositions: Record<string, 0 | 1 | 2>; // selector_switch or 4/3 valve manual override: 0=center/off, 1=pos1/A, 2=pos2/B
   trippedManual: Record<string, boolean>; // manual test trip on overload or fuse
   trippedAuto: Record<string, boolean>; // automatic magnetic/thermal trip on breakers or fuses
+  hmiBits?: Record<string, boolean>; // Virtual HMI/SCADA M0..M3 bits
 }
 
 export interface ComponentSimRuntime {
@@ -233,10 +256,18 @@ export interface ComponentSimRuntime {
   pressureBar?: number; // Primary port pressure (bar)
   pressureBarB?: number; // Secondary port B pressure (bar)
   flowLpm?: number; // Live flow rate (L/min)
-  strokePct?: number; // Cylinder extension 0..100%
+  strokePct?: number; // Cylinder extension 0..100% (or Forklift Lift height 0..100%)
+  sideShiftPct?: number; // Forklift carriage side-shift 0..100% (50 = centered 0mm)
+  tiltPct?: number; // Forklift mast tilt 0..100% (50 = upright 0 deg, 0 = -10 deg back, 100 = +6 deg fwd)
+  liftPressureBar?: number;
+  shiftPressureBar?: number;
+  tiltPressureBar?: number;
   forceKn?: number; // Thrust/pull force (kN)
   valveSpoolPos?: 'center' | 'a' | 'b'; // Active directional valve position
   fluidMedium?: 'air' | 'oil' | 'none';
+  plcMemory?: PlcRuntimeMemory;
+  clockTimeSec?: number;
+  displayValueStr?: string;
   fault?: string;
 }
 

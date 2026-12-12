@@ -873,7 +873,8 @@ export class ElectromechanicalAudioEngine {
         c.type === 'valve_5_2_dbl' ||
         c.type === 'valve_4_3_hyd'
       ) {
-        if (energized && (c.props.coilVoltage ?? '220V AC') !== '24V DC') {
+        const coilV = c.props.coilVoltage ?? '220V AC';
+        if (energized && !coilV.includes('DC')) {
           activeHumIds.add(c.id);
           const hv = this.getOrCreateCoilHumVoice(c.id);
           if (hv) {

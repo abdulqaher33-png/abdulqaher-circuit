@@ -31,6 +31,7 @@ import {
   Eye,
   EyeOff,
   Film,
+  Cpu,
 } from 'lucide-react';
 import { COMPONENT_CATALOG, getNextTag } from './data/componentCatalog';
 import type { AnalyzedSchematicResult } from './data/schematicCatalogMeta';
@@ -40,6 +41,7 @@ import { createInitialSimulationState, stepSimulation } from './engine/simulator
 import { LibraryPanel } from './components/LibraryPanel';
 import { SideMenuPanel } from './components/SideMenuPanel';
 import { PropertiesPanel } from './components/PropertiesPanel';
+import { ForkliftCabinHUD } from './components/ForkliftCabinHUD';
 import {
   ComponentVisualStyle,
   EditorTool,
@@ -49,6 +51,8 @@ import {
 import { FloatingControlDock } from './components/FloatingControlDock';
 import { ThreePanelView } from './components/ThreePanelView';
 import { BomModal, ExportModal, GuideModal, TemplatesModal } from './components/Modals';
+import { PlcIdeModal } from './components/PlcIdeModal';
+import { PlcBrandId, PlcProgram } from './types/plc';
 import { HvacCalculatorModal } from './components/HvacCalculatorModal';
 import { ElectricianCalculatorModal } from './components/ElectricianCalculatorModal';
 import { UnitConverterModal } from './components/UnitConverterModal';
@@ -155,6 +159,8 @@ export default function App() {
   const [saveAsOpen, setSaveAsOpen] = useState<boolean>(false);
   const [saveAsName, setSaveAsName] = useState<string>('');
   const [aboutOpen, setAboutOpen] = useState<boolean>(false);
+  const [plcIdeOpen, setPlcIdeOpen] = useState<boolean>(false);
+  const [plcIdeCompId, setPlcIdeCompId] = useState<string | null>(null);
   const [videoModalOpen, setVideoModalOpen] = useState<boolean>(false);
   const [isRecordingVideo, setIsRecordingVideo] = useState<boolean>(false);
   const [recordedVideo, setRecordedVideo] = useState<RecordedSimulationVideo | null>(null);
@@ -339,18 +345,21 @@ export default function App() {
     setRecordError(null);
     clearRecordedVideo();
 
+    soundEngine.unlock();
+
     let micStream: MediaStream | null = null;
-    if (opts.recordMic) {
-      try {
-        micStream = await requestExternalMicStream();
-      } catch (err) {
-        const msg =
-          err instanceof Error && err.name === 'NotAllowedError'
-            ? 'تم رفض إذن الميكروفون. يرجى السماح بالوصول إلى الميكروفون من المتصفح أو إلغاء تحديد خيار الميكروفون.'
-            : 'تعذر الوصول إلى الميكروفون. تأكد من توصيل الميكروفون أو إلغاء تحديد خيار الصوت الخارجي.';
-        setRecordError(msg);
-        return;
-      }
+    try {
+      micStream = await requestExternalMicStream();
+    } catch (err) {
+      const errName = err instanceof Error ? err.name : '';
+      const msg =
+        errName === 'NotAllowedError' || errName === 'PermissionDeniedError'
+          ? 'تم رفض إذن الميكروفون من المتصفح أو إعدادات الموقع. اضغط على أيقونة القفل/الأذونات بجانب رابط الصفحة واختر "السماح" للميكروفون، حيث أن تشغيل الميكروفون إلزامي لتسجيل الفيديو.'
+          : err instanceof Error && err.message
+          ? err.message
+          : 'تعذر الوصول إلى الميكروفون. تأكد من توصيل الميكروفون والسماح بالوصول إليه من المتصفح لأن تسجيل الصوت إجباري.';
+      setRecordError(msg);
+      return;
     }
 
     if (!simStateRef.current.running) {
@@ -533,6 +542,25 @@ export default function App() {
     });
   };
 
+  const handleSetSelectorPosition = useCallback((compId: string, pos: 0 | 1 | 2) => {
+    soundEngine.unlock();
+    setSimState((prev) => {
+      const nextState: SimulationState = {
+        ...prev,
+        interactive: {
+          ...prev.interactive,
+          selectorPositions: {
+            ...prev.interactive.selectorPositions,
+            [compId]: pos,
+          },
+        },
+      };
+      return prev.running
+        ? stepSimulation(componentsRef.current, wiresRef.current, nextState, 0.01)
+        : nextState;
+    });
+  }, []);
+
   const handleResetOverload = (compId: string) => {
     setSimState((prev) => {
       const next: SimulationState = {
@@ -598,6 +626,7 @@ export default function App() {
     setComponents((prev) => [...prev, newComp]);
     setSelectedComponentId(newComp.id);
     setSelectedWireId(null);
+    return newComp;
   };
 
   const getCanvasViewportSize = useCallback(
@@ -787,9 +816,24 @@ export default function App() {
           comp.type === 'hydraulic_tank' ||
           comp.type === 'hydraulic_accumulator' ||
           comp.type === 'pressure_relief_valve' ||
+          comp.type === 'hydraulic_return_filter' ||
           comp.type === 'hydraulic_motor' ||
+          comp.type === 'hydraulic_tilt_cyl' ||
+          comp.type === 'hydraulic_sideshift_cyl' ||
+          comp.type === 'forklift_mast_forks' ||
           (comp.type === 'hydraulic_pump' && (termId === 'P' || termId === 'T')) ||
           (comp.type === 'valve_4_3_hyd' && (termId === 'A' || termId === 'B' || termId === 'P' || termId === 'T'))
+        ) {
+          return 'hydraulic';
+        }
+        if (
+          comp.props.medium === 'oil' &&
+          (comp.type === 'flow_control_valve' ||
+            comp.type === 'check_valve' ||
+            comp.type === 'pressure_gauge' ||
+            comp.type === 'cylinder_single' ||
+            comp.type === 'cylinder_double' ||
+            comp.type === 'pressure_switch')
         ) {
           return 'hydraulic';
         }
@@ -1138,6 +1182,109 @@ export default function App() {
     return buildExportSvgString(projectName, authorName, components, wires, componentStyle);
   }, [projectName, authorName, components, wires, componentStyle]);
 
+  const handleOpenPlcIde = useCallback(
+    (compId?: string) => {
+      if (compId) {
+        setPlcIdeCompId(compId);
+        setSelectedComponentId(compId);
+        setPlcIdeOpen(true);
+        return;
+      }
+      if (
+        selectedComponent &&
+        (selectedComponent.type === 'plc_cpu' ||
+          selectedComponent.type === 'plc_logo' ||
+          selectedComponent.type === 'plc_schneider' ||
+          selectedComponent.type === 'plc_delta' ||
+          selectedComponent.type === 'plc_ab' ||
+          selectedComponent.type === 'programming_pc' ||
+          selectedComponent.type === 'hmi_touch')
+      ) {
+        setPlcIdeCompId(selectedComponent.id);
+        setPlcIdeOpen(true);
+        return;
+      }
+      const plcComp = components.find(
+        (c) =>
+          c.type === 'plc_cpu' ||
+          c.type === 'plc_logo' ||
+          c.type === 'plc_schneider' ||
+          c.type === 'plc_delta' ||
+          c.type === 'plc_ab' ||
+          c.type === 'programming_pc'
+      );
+      if (plcComp) {
+        setPlcIdeCompId(plcComp.id);
+        setSelectedComponentId(plcComp.id);
+        setPlcIdeOpen(true);
+      } else {
+        const newPlc = addComponentAt('plc_cpu', 400, 260);
+        if (newPlc) {
+          setPlcIdeCompId(newPlc.id);
+          setSelectedComponentId(newPlc.id);
+        }
+        setPlcIdeOpen(true);
+      }
+    },
+    [components, selectedComponent, addComponentAt]
+  );
+
+  const handleUpdatePlcProgram = useCallback(
+    (compId: string, prog: PlcProgram, brand?: PlcBrandId) => {
+      setComponents((prev) =>
+        prev.map((c) =>
+          c.id === compId
+            ? {
+                ...c,
+                props: {
+                  ...c.props,
+                  plcProgram: prog,
+                  ...(brand ? { plcBrand: brand } : {}),
+                },
+              }
+            : c
+        )
+      );
+    },
+    []
+  );
+
+  const handleToggleHmiBit = useCallback((bit: string) => {
+    soundEngine.unlock();
+    setSimState((prev) => {
+      const curr = Boolean(prev.interactive.hmiBits?.[bit]);
+      const nextInteractive = {
+        ...prev.interactive,
+        hmiBits: {
+          ...prev.interactive.hmiBits,
+          [bit]: !curr,
+        },
+      };
+      const next = { ...prev, interactive: nextInteractive };
+      return prev.running
+        ? stepSimulation(componentsRef.current, wiresRef.current, next, 0.02)
+        : next;
+    });
+  }, []);
+
+  const handleTogglePlcRunMode = useCallback((compId: string) => {
+    setComponents((prev) =>
+      prev.map((c) => {
+        if (c.id === compId) {
+          const isRun = (c.props.runMode ?? 'run') === 'run';
+          return {
+            ...c,
+            props: {
+              ...c.props,
+              runMode: isRun ? 'stop' : 'run',
+            },
+          };
+        }
+        return c;
+      })
+    );
+  }, []);
+
   const toggleLibraryDrawer = () => {
     setLibraryOpen((prev) => {
       const next = !prev;
@@ -1310,6 +1457,19 @@ export default function App() {
           >
             <Camera className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">تصوير رسمة</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => handleOpenPlcIde()}
+            title="فتح بيئة برمجة الـ PLC بجميع اللغات الثلاث (LAD سلمي / FBD كتل / ST نص مهيكل)"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-bold border border-sky-300 dark:border-sky-700 bg-sky-50 dark:bg-sky-950/40 hover:bg-sky-100 dark:hover:bg-sky-900/60 text-sky-700 dark:text-sky-300 transition-all whitespace-nowrap shrink-0 shadow-xs cursor-pointer group"
+          >
+            <Cpu className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400 group-hover:scale-110 transition-transform" />
+            <span className="hidden sm:inline">برمجة PLC</span>
+            <span className="text-[10px] font-mono px-1 py-0.2 rounded bg-sky-200 dark:bg-sky-800 text-sky-800 dark:text-sky-200 font-bold">
+              LAD / FBD / ST
+            </span>
           </button>
 
           <span
@@ -1604,6 +1764,13 @@ export default function App() {
               onInteractivePress={handleInteractivePress}
               onInteractiveToggle={handleInteractiveToggle}
             />
+            <ForkliftCabinHUD
+              components={components}
+              simState={simState}
+              viewMode="3d"
+              onSetSelectorPosition={handleSetSelectorPosition}
+              onInteractiveToggle={handleInteractiveToggle}
+            />
             {/* Fixed On-Screen Primary Floating Action Dock */}
             <FloatingControlDock
               simRunning={simState.running}
@@ -1711,6 +1878,7 @@ export default function App() {
                   onOpenBom={() => setBomOpen(true)}
                   onOpenGuide={() => setGuideOpen(true)}
                   onOpenAbout={() => setAboutOpen(true)}
+                  onOpenPlcIde={handleOpenPlcIde}
                 />
               </div>
 
@@ -1794,7 +1962,16 @@ export default function App() {
                 onCommitWireEdit={handleCommitWireEdit}
                 onInteractivePress={handleInteractivePress}
                 onInteractiveToggle={handleInteractiveToggle}
+                onSetSelectorPosition={handleSetSelectorPosition}
                 onUpdateComponent={handleUpdateComponent}
+                onOpenPlcIde={handleOpenPlcIde}
+              />
+              <ForkliftCabinHUD
+                components={components}
+                simState={simState}
+                viewMode="2d"
+                onSetSelectorPosition={handleSetSelectorPosition}
+                onInteractiveToggle={handleInteractiveToggle}
               />
 
               {/* Tracing Photo Underlay Floating Control Bar */}
@@ -1932,6 +2109,8 @@ export default function App() {
                   components={components}
                   wires={wires}
                   onCollapse={() => setPropertiesOpen(false)}
+                  onOpenPlcIde={handleOpenPlcIde}
+                  onToggleHmiBit={handleToggleHmiBit}
                 />
               </div>
 
@@ -2032,6 +2211,16 @@ export default function App() {
         />
       )}
       <AboutModal open={aboutOpen} onClose={() => setAboutOpen(false)} />
+      <PlcIdeModal
+        isOpen={plcIdeOpen}
+        onClose={() => setPlcIdeOpen(false)}
+        components={components}
+        initialCompId={plcIdeCompId || selectedComponent?.id}
+        simState={simState}
+        onUpdatePlcProgram={handleUpdatePlcProgram}
+        onToggleHmiBit={handleToggleHmiBit}
+        onTogglePlcRunMode={handleTogglePlcRunMode}
+      />
       <OfflineIndicator />
 
       {/* Hidden Printable Engineering Sheet (used by window.print() for PDF/Paper export) */}

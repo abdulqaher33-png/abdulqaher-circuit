@@ -78,7 +78,9 @@ interface SchematicCanvasProps {
   onCommitWireEdit?: () => void;
   onInteractivePress: (compId: string, pressed: boolean) => void;
   onInteractiveToggle: (compId: string) => void;
+  onSetSelectorPosition?: (compId: string, pos: 0 | 1 | 2) => void;
   onUpdateComponent?: (id: string, patch: Partial<CircuitComponent>) => void;
+  onOpenPlcIde?: (compId: string) => void;
 }
 
 const WIRE_COLORS: Record<WireType, string> = {
@@ -98,6 +100,8 @@ const POTENTIAL_COLORS: Record<Potential, string> = {
   L3: '#7c3aed',
   N: '#2563eb',
   PE: '#16a34a',
+  P48: '#ea580c',
+  N48: '#1e293b',
   P24: '#dc2626',
   N24: '#2563eb',
   P12: '#ea580c',
@@ -162,7 +166,9 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
   onCommitWireEdit,
   onInteractivePress,
   onInteractiveToggle,
+  onSetSelectorPosition,
   onUpdateComponent,
+  onOpenPlcIde,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
@@ -866,22 +872,39 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
             const isDraggingThisWire = draggingWireId === w.id;
             const livePot = simState.running ? simState.energizedWires[w.id] : undefined;
             const isFluidHose = w.wireType === 'pneumatic' || w.wireType === 'hydraulic';
+            const isHydraulicPipe =
+              w.wireType === 'hydraulic' || livePot === 'HYD_P' || livePot === 'HYD_T';
             const isLiveHot =
               livePot === 'L1' ||
               livePot === 'L2' ||
               livePot === 'L3' ||
+              livePot === 'P48' ||
               livePot === 'P24' ||
               livePot === 'AIR_P' ||
               livePot === 'HYD_P';
 
             const baseStroke = simState.running
               ? livePot && livePot !== 'energized'
-                ? POTENTIAL_COLORS[livePot]
+                ? livePot === 'HYD_P'
+                  ? '#ea580c'
+                  : livePot === 'HYD_T'
+                  ? '#fbbf24'
+                  : POTENTIAL_COLORS[livePot]
+                : isHydraulicPipe
+                ? '#d97706'
                 : '#64748b'
               : ((w.color || WIRE_COLORS[w.wireType]) ?? '#dc2626');
 
             const isWireHovered = hoveredWireSeg?.wireId === w.id;
             const canEditWires = !simState.running && !wiring && tool !== 'pan' && !spacePanHeld;
+            const showHydArrows =
+              simState.running && (livePot === 'HYD_P' || livePot === 'HYD_T');
+            const isDedicatedReturnLine =
+              w.fromTerminalId === 'T' ||
+              w.fromTerminalId === 'OUT' ||
+              w.toTerminalId === 'RET' ||
+              w.toTerminalId === 'IN';
+            const reverseArrow = livePot === 'HYD_T' && !isDedicatedReturnLine;
 
             return (
               <g key={w.id}>
@@ -890,8 +913,20 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
                     d={pathD}
                     fill="none"
                     stroke="#0284c7"
-                    strokeWidth={isSelected ? 7 : 5}
+                    strokeWidth={isSelected ? 8 : 6}
                     strokeOpacity={isSelected ? 0.28 : 0.16}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    pointerEvents="none"
+                  />
+                )}
+                {isHydraulicPipe && (
+                  <path
+                    d={pathD}
+                    fill="none"
+                    stroke={livePot === 'HYD_P' ? '#7c2d12' : livePot === 'HYD_T' ? '#78350f' : '#475569'}
+                    strokeWidth={6.6}
+                    strokeOpacity={simState.running && !livePot ? 0.45 : 0.92}
                     strokeLinecap="round"
                     strokeLinejoin="round"
                     pointerEvents="none"
@@ -902,7 +937,9 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
                   fill="none"
                   stroke={baseStroke}
                   strokeWidth={
-                    isSelected || isDraggingThisWire
+                    isHydraulicPipe
+                      ? 3.8
+                      : isSelected || isDraggingThisWire
                       ? 3.2
                       : isLiveHot
                       ? isFluidHose
@@ -912,7 +949,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
                       ? 2.5
                       : 1.9
                   }
-                  strokeOpacity={simState.running && !livePot ? 0.38 : 1}
+                  strokeOpacity={simState.running && !livePot ? (isHydraulicPipe ? 0.55 : 0.38) : 1}
                   strokeDasharray={w.wireType === 'PE' ? '5 4' : undefined}
                   strokeLinecap="round"
                   strokeLinejoin="round"
@@ -923,7 +960,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
                     d={pathD}
                     fill="none"
                     stroke="#ffffff"
-                    strokeOpacity={0.7}
+                    strokeOpacity={isHydraulicPipe ? 0.48 : 0.7}
                     strokeWidth={1.6}
                     className="animate-wire-flow"
                     strokeLinecap="round"
@@ -931,6 +968,34 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
                     pointerEvents="none"
                   />
                 )}
+                {showHydArrows &&
+                  pts.slice(0, -1).map((a, sIdx) => {
+                    const b = pts[sIdx + 1];
+                    const dx = b.x - a.x;
+                    const dy = b.y - a.y;
+                    const len = Math.hypot(dx, dy);
+                    if (len < 24) return null;
+                    const angDeg =
+                      (Math.atan2(dy, dx) * 180) / Math.PI + (reverseArrow ? 180 : 0);
+                    const count = len > 130 ? 2 : 1;
+                    return Array.from({ length: count }).map((_, k) => {
+                      const t = (k + 1) / (count + 1);
+                      const ax = a.x + dx * t;
+                      const ay = a.y + dy * t;
+                      return (
+                        <polygon
+                          key={`${w.id}_arr_${sIdx}_${k}`}
+                          points="-4,-3 4,0 -4,3 -1.8,0"
+                          transform={`translate(${ax}, ${ay}) rotate(${angDeg})`}
+                          fill="#ffffff"
+                          fillOpacity={0.95}
+                          stroke="#451a03"
+                          strokeWidth={0.5}
+                          pointerEvents="none"
+                        />
+                      );
+                    });
+                  })}
 
                 {/* Per-segment invisible wider hit targets for direct segment dragging */}
                 {pts.slice(0, -1).map((a, idx) => {
@@ -1088,6 +1153,19 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
                 onPointerUp={(e) => handleComponentPointerUp(e, comp)}
                 onDoubleClick={(e) => {
                   e.stopPropagation();
+                  if (
+                    onOpenPlcIde &&
+                    (comp.type === 'plc_cpu' ||
+                      comp.type === 'plc_logo' ||
+                      comp.type === 'plc_schneider' ||
+                      comp.type === 'plc_delta' ||
+                      comp.type === 'plc_ab' ||
+                      comp.type === 'programming_pc' ||
+                      comp.type === 'hmi_touch')
+                  ) {
+                    onOpenPlcIde(comp.id);
+                    return;
+                  }
                   if (!simState.running) {
                     setEditingComp({ id: comp.id, tag: comp.tag, label: comp.label });
                   }
@@ -1277,18 +1355,17 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
         </div>
       )}
 
-      {/* Clear Component Name Banner & Quick Toolbar Above Clicked Component (Design & Simulation) */}
-      {selectedComp && !draggingCompId && !wiring && (simState.running || tool !== 'wire') && (() => {
+      {/* Design Mode Component Name Banner & Quick Toolbar Above Selected Component */}
+      {selectedComp && !draggingCompId && !wiring && !simState.running && tool !== 'wire' && (() => {
         const def = COMPONENT_CATALOG[selectedComp.type];
-        const rt = simState.components[selectedComp.id];
         const boxH = selectedComp.rotation === 90 || selectedComp.rotation === 270 ? def.width : def.height;
         const cw = containerRef.current?.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 800);
         const ch = containerRef.current?.clientHeight || (typeof window !== 'undefined' ? window.innerHeight : 600);
         const rawSx = selectedComp.x * zoom + pan.x;
         const marginX = Math.min(145, Math.max(80, cw / 2));
         const clampedSx = Math.max(marginX, Math.min(Math.max(marginX, cw - marginX), rawSx));
-        const offsetTop = simState.running ? 48 : 72;
-        const maxSy = Math.max(8, ch - (simState.running ? 115 : 135));
+        const offsetTop = 72;
+        const maxSy = Math.max(8, ch - 135);
         const sy = Math.max(8, Math.min(maxSy, (selectedComp.y - boxH / 2) * zoom + pan.y - offsetTop));
         const baseCatName = def.nameAr.split(' (')[0];
         const customLabel =
@@ -1320,43 +1397,10 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
                   </span>
                 )}
               </div>
-              {simState.running && rt && (
-                <span
-                  className={`font-mono text-[10px] font-semibold shrink-0 ${
-                    rt.fault
-                      ? 'text-red-600 dark:text-red-400'
-                      : rt.energized || rt.active
-                      ? 'text-emerald-600 dark:text-emerald-400'
-                      : 'text-slate-500 dark:text-slate-400'
-                  }`}
-                >
-                  {rt.fault
-                    ? 'عطل'
-                    : rt.energized || rt.active
-                    ? 'نشط'
-                    : 'متوقف'}
-                  {(rt.pressureBar ?? 0) > 0
-                    ? ` · ${rt.pressureBar?.toFixed(1)} bar`
-                    : (rt.appliedVoltage ?? 0) > 0
-                    ? ` · ${rt.appliedVoltage}V`
-                    : ''}
-                </span>
-              )}
-              {simState.running && (
-                <button
-                  type="button"
-                  onClick={() => onSelectComponent(null)}
-                  title="إخفاء الاسم"
-                  className="p-0.5 rounded hover:bg-sky-200/60 dark:hover:bg-sky-800/60 text-slate-500 dark:text-slate-300 cursor-pointer shrink-0"
-                >
-                  <X className="w-3 h-3" />
-                </button>
-              )}
             </div>
 
             {/* Design Mode Quick Action Buttons */}
-            {!simState.running && (
-              <div className="flex flex-wrap items-center justify-center gap-0.5 sm:gap-1 px-1.5 py-1">
+            <div className="flex flex-wrap items-center justify-center gap-0.5 sm:gap-1 px-1.5 py-1">
                 <button
                   type="button"
                   onClick={(e) => {
@@ -1407,8 +1451,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
                 >
                   حذف
                 </button>
-              </div>
-            )}
+            </div>
           </div>
         );
       })()}
@@ -1603,22 +1646,120 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
         );
       })()}
 
-      {/* Clean Minimal Top-Left Zoom & Active Selection Pill */}
-      <div className="no-print pointer-events-none absolute top-2.5 left-2.5 max-w-[200px] sm:max-w-xs overflow-hidden flex items-center gap-2 px-2.5 py-1 rounded-md bg-white/90 dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800/80 text-[10.5px] text-slate-600 dark:text-slate-300 shadow-xs">
-        <span className="font-mono tabular-nums whitespace-nowrap" dir="ltr">
-          {Math.round(zoom * 100)}%
-        </span>
-        {selectedComp && (
-          <>
-            <span className="text-slate-300 dark:text-slate-700">|</span>
-            <span className="font-mono font-bold text-sky-700 dark:text-sky-400 whitespace-nowrap">
-              {selectedComp.tag}
-            </span>
-            <span className="font-semibold text-slate-900 dark:text-slate-100 truncate">
-              {COMPONENT_CATALOG[selectedComp.type].nameAr}
-            </span>
-          </>
-        )}
+      {/* Top-of-Screen Zoom & Simulation Selected Component Header (Never obstructs the working schematic) */}
+      <div className="no-print pointer-events-none absolute top-2 inset-x-2.5 z-20 flex items-start justify-between gap-2">
+        <div className="max-w-[200px] sm:max-w-xs overflow-hidden flex items-center gap-2 px-2.5 py-1 rounded-md bg-white/95 dark:bg-slate-900/95 border border-slate-200/80 dark:border-slate-800/80 text-[10.5px] text-slate-600 dark:text-slate-300 shadow-xs shrink-0">
+          <span className="font-mono tabular-nums whitespace-nowrap" dir="ltr">
+            {Math.round(zoom * 100)}%
+          </span>
+          {!simState.running && selectedComp && (
+            <>
+              <span className="text-slate-300 dark:text-slate-700">|</span>
+              <span className="font-mono font-bold text-sky-700 dark:text-sky-400 whitespace-nowrap">
+                {selectedComp.tag}
+              </span>
+              <span className="font-semibold text-slate-900 dark:text-slate-100 truncate">
+                {COMPONENT_CATALOG[selectedComp.type].nameAr}
+              </span>
+            </>
+          )}
+        </div>
+
+        {simState.running && selectedComp && (() => {
+          const def = COMPONENT_CATALOG[selectedComp.type];
+          const rt = simState.components[selectedComp.id];
+          const baseCatName = def.nameAr.split(' (')[0];
+          const customLabel =
+            selectedComp.label &&
+            selectedComp.label.trim() &&
+            selectedComp.label.trim() !== baseCatName &&
+            selectedComp.label.trim() !== def.nameAr
+              ? selectedComp.label.trim()
+              : null;
+          const showLeverControls =
+            onSetSelectorPosition &&
+            (selectedComp.type === 'valve_4_3_hyd' || selectedComp.type === 'selector_switch');
+          const pos = simState.interactive.selectorPositions[selectedComp.id] ?? 0;
+
+          return (
+            <div
+              onClick={(e) => e.stopPropagation()}
+              onPointerDown={(e) => e.stopPropagation()}
+              className="pointer-events-auto flex flex-wrap items-center justify-center gap-2 max-w-[min(86vw,34rem)] px-3 py-1.5 rounded-lg bg-white/95 dark:bg-slate-900/95 border border-sky-300 dark:border-sky-700 shadow-md text-[11px] mx-auto"
+            >
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="px-1.5 py-0.5 rounded bg-sky-600 text-white font-mono font-bold text-[10px] shrink-0">
+                  {selectedComp.tag}
+                </span>
+                <span className="font-bold text-slate-900 dark:text-slate-100 truncate">
+                  {def.nameAr}
+                </span>
+                {customLabel && (
+                  <span className="hidden sm:inline text-slate-500 dark:text-slate-400 truncate">
+                    ({customLabel})
+                  </span>
+                )}
+              </div>
+
+              {rt && (
+                <span
+                  className={`font-mono text-[10px] font-semibold shrink-0 ${
+                    rt.fault
+                      ? 'text-red-600 dark:text-red-400'
+                      : rt.energized || rt.active
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : 'text-slate-500 dark:text-slate-400'
+                  }`}
+                >
+                  {rt.fault ? 'عطل' : rt.energized || rt.active ? 'نشط' : 'متوقف'}
+                  {(rt.pressureBar ?? 0) > 0
+                    ? ` · ${rt.pressureBar?.toFixed(1)} bar`
+                    : (rt.rpm ?? 0) > 0
+                    ? ` · ${rt.rpm} RPM`
+                    : (rt.appliedVoltage ?? 0) > 0
+                    ? ` · ${rt.appliedVoltage}V`
+                    : ''}
+                </span>
+              )}
+
+              {showLeverControls && (
+                <div className="flex items-center gap-1 border-r border-slate-200 dark:border-slate-700 pr-2">
+                  {(
+                    [
+                      { p: 1 as const, label: selectedComp.type === 'valve_4_3_hyd' ? 'تمدد (A)' : 'وضع 1' },
+                      { p: 0 as const, label: selectedComp.type === 'valve_4_3_hyd' ? 'وسط ■' : 'إيقاف 0' },
+                      { p: 2 as const, label: selectedComp.type === 'valve_4_3_hyd' ? 'رجوع (B)' : 'وضع 2' },
+                    ] as const
+                  ).map((item) => (
+                    <button
+                      key={item.p}
+                      type="button"
+                      onClick={() => onSetSelectorPosition(selectedComp.id, item.p)}
+                      className={`px-2 py-0.5 rounded text-[10px] font-bold cursor-pointer border transition-colors ${
+                        pos === item.p
+                          ? 'bg-orange-600 border-orange-700 text-white'
+                          : 'bg-slate-50 dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700'
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={() => onSelectComponent(null)}
+                title="إخفاء"
+                className="p-0.5 rounded hover:bg-slate-200/70 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-300 cursor-pointer shrink-0"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          );
+        })()}
+
+        <div className="hidden sm:block w-12 shrink-0" />
       </div>
     </div>
   );

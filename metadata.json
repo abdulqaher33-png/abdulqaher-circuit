@@ -1,6 +1,6 @@
 {
   "name": "دائرة عبدالقاهر",
   "description": "تطبيق احترافي لتصميم الدوائر الكهربائية الصناعية والتحكم الآلي، وتصدير المخططات الهندسية، ومحاكاة التشغيل المباشر للقطع الكهربائية.",
-  "requestFramePermissions": ["camera"],
+  "requestFramePermissions": ["camera", "microphone"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

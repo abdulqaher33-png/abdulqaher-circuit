@@ -26,9 +26,22 @@ export interface BuiltComponent3D {
   heaterCoilMats?: THREE.MeshStandardMaterial[];
   pistonRod?: THREE.Group;
   pistonBaseX?: number;
+  forkliftMastTiltPivot?: THREE.Group;
+  forkliftInnerMast?: THREE.Group;
+  forkliftCarriage?: THREE.Group;
+  forkliftSideShift?: THREE.Group;
+  forkliftTiltRod?: THREE.Group;
+  forkliftBeaconMat?: THREE.MeshStandardMaterial;
+  gearboxExplodeParts?: Array<{
+    obj: THREE.Object3D;
+    basePos: THREE.Vector3;
+    explodeOffset: THREE.Vector3;
+  }>;
+  gearboxShafts?: Array<{ obj: THREE.Object3D; ratio: number }>;
   screenCanvas?: HTMLCanvasElement;
   screenTex?: THREE.CanvasTexture;
   screenKey?: string;
+  clockHands?: { hour: THREE.Object3D; minute: THREE.Object3D; second: THREE.Object3D };
   disposables: { geometries: THREE.BufferGeometry[]; materials: THREE.Material[]; textures: THREE.Texture[] };
 }
 
@@ -1465,6 +1478,49 @@ export function buildComponent3D(
       break;
     }
 
+    case 'hydraulic_return_filter': {
+      addDinBase(0.84, 0.78, 0.28);
+      const head = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(0.62, 0.22, 0.36)),
+        mats.cabinetSteel
+      );
+      head.position.set(0, 0.24, 0.42);
+      head.castShadow = true;
+      head.userData.componentId = comp.id;
+      group.add(head);
+
+      const cartridge = new THREE.Mesh(
+        trackGeo(new THREE.CylinderGeometry(0.14, 0.14, 0.44, 16)),
+        mats.hydraulicOrange
+      );
+      cartridge.position.set(0, -0.04, 0.42);
+      cartridge.userData.componentId = comp.id;
+      group.add(cartridge);
+
+      const glassMat = trackMat(
+        new THREE.MeshPhysicalMaterial({
+          color: 0xfef3c7,
+          roughness: 0.12,
+          metalness: 0.05,
+          transparent: true,
+          opacity: 0.48,
+          depthWrite: false,
+        })
+      );
+      const glassBowl = new THREE.Mesh(
+        trackGeo(new THREE.CylinderGeometry(0.22, 0.22, 0.48, 24)),
+        glassMat
+      );
+      glassBowl.position.set(0, -0.04, 0.42);
+      glassBowl.renderOrder = 2;
+      glassBowl.userData.componentId = comp.id;
+      group.add(glassBowl);
+
+      addTagPlate(-0.2, 0.56);
+      addTerminals(0.32);
+      break;
+    }
+
     case 'valve_3_2_sol':
     case 'valve_5_2_sol':
     case 'valve_5_2_dbl':
@@ -1531,12 +1587,14 @@ export function buildComponent3D(
 
     case 'cylinder_single':
     case 'cylinder_double':
-    case 'hydraulic_tilt_cyl': {
+    case 'hydraulic_tilt_cyl':
+    case 'hydraulic_sideshift_cyl': {
       const isSingle = comp.type === 'cylinder_single';
+      const isHydSpec = comp.type === 'hydraulic_tilt_cyl' || comp.type === 'hydraulic_sideshift_cyl';
       const barrelLen = isSingle ? 1.15 : 1.45;
       const barrel = new THREE.Mesh(
         trackGeo(new THREE.BoxGeometry(barrelLen, 0.46, 0.44)),
-        mats.chromeMetal
+        comp.type === 'hydraulic_sideshift_cyl' ? mats.hydraulicOrange : mats.chromeMetal
       );
       barrel.position.set(-0.18, 0, 0.34);
       barrel.castShadow = true;
@@ -1556,7 +1614,7 @@ export function buildComponent3D(
       // Moving Chrome Piston Rod
       const rodGroup = new THREE.Group();
       const baseX = -0.18 + barrelLen / 2 - 0.1;
-      rodGroup.position.set(baseX, 0, 0.34);
+      rodGroup.position.set(isHydSpec ? baseX + 0.325 : baseX, 0, 0.34);
       const rodShaft = new THREE.Mesh(
         trackGeo(new THREE.CylinderGeometry(0.065, 0.065, 0.68, 16)),
         mats.chromeMetal
@@ -1609,23 +1667,67 @@ export function buildComponent3D(
       break;
     }
 
-    case 'plc_cpu': {
-      addDinBase(1.8, 1.1, 0.45);
-      const face = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.65, 0.95, 0.18)), mats.darkPolymer);
+    case 'plc_cpu':
+    case 'plc_logo':
+    case 'plc_schneider':
+    case 'plc_delta':
+    case 'plc_ab': {
+      const isLogo = comp.type === 'plc_logo';
+      const isSchneider = comp.type === 'plc_schneider';
+      const isDelta = comp.type === 'plc_delta';
+      const isAb = comp.type === 'plc_ab';
+      const w = isLogo ? 1.6 : isDelta ? 1.7 : 1.8;
+      const h = isLogo ? 1.05 : 1.15;
+      addDinBase(w, h, 0.46);
+
+      const face = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w - 0.14, h - 0.16, 0.18)), mats.darkPolymer);
       face.position.set(0, 0, 0.52);
       face.castShadow = true;
       group.add(face);
-      const stripe = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.65, 0.08, 0.04)), mats.pneumaticCyan);
-      stripe.position.set(0, 0.32, 0.62);
+
+      const accentMat = isLogo
+        ? mats.darkPolymer
+        : isSchneider
+        ? mats.greenCap
+        : isDelta
+        ? mats.blueCap
+        : isAb
+        ? mats.amberCap
+        : mats.pneumaticCyan;
+      const stripe = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w - 0.14, 0.08, 0.04)), accentMat);
+      stripe.position.set(0, 0.34, 0.62);
       group.add(stripe);
+
+      if (isLogo) {
+        // Built-in LCD display window
+        const lcd = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.65, 0.38, 0.05)), mats.pneumaticCyan);
+        lcd.position.set(-0.25, 0.02, 0.62);
+        group.add(lcd);
+        // D-Pad OK button
+        const dpad = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.12, 0.12, 0.04, 16)), mats.slateAccent);
+        dpad.rotation.x = Math.PI / 2;
+        dpad.position.set(0.38, 0.02, 0.62);
+        group.add(dpad);
+      }
+
       const ledMat = trackMat(
         new THREE.MeshStandardMaterial({ color: 0x22c55e, emissive: 0x15803d, roughness: 0.3 })
       );
       const runLed = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.12, 0.08, 0.04)), ledMat);
-      runLed.position.set(0.45, 0.15, 0.62);
+      runLed.position.set(0.45, 0.18, 0.62);
       group.add(runLed);
       result.ledMat = ledMat;
-      addTagPlate(-0.25, 0.62, 'PLC-1200');
+
+      const modelLabel = isLogo
+        ? 'LOGO! 8'
+        : isSchneider
+        ? 'M221 PLC'
+        : isDelta
+        ? 'DELTA DVP'
+        : isAb
+        ? 'MICRO 850'
+        : 'S7-1200';
+      addTagPlate(-0.25, 0.62, modelLabel);
       addTerminals(0.38);
       break;
     }
@@ -1634,11 +1736,230 @@ export function buildComponent3D(
       const bezel = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.5, 1.0, 0.15)), mats.darkPolymer);
       bezel.position.set(0, 0, 0.3);
       group.add(bezel);
-      const screen = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.3, 0.8, 0.05)), mats.pneumaticCyan);
+
+      const canvas = document.createElement('canvas');
+      canvas.width = 256;
+      canvas.height = 140;
+      updateDigitalScreenCanvas(canvas, comp.tag || 'HMI', 'READY 24V', '#38bdf8');
+      const tex = trackTex(new THREE.CanvasTexture(canvas));
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = maxAnisotropy;
+
+      const screenMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          map: tex,
+          emissiveMap: tex,
+          emissive: 0xffffff,
+          emissiveIntensity: 0.75,
+          roughness: 0.2,
+        })
+      );
+      const screen = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(1.3, 0.8)), screenMat);
       screen.position.set(0, 0, 0.38);
       group.add(screen);
+
+      result.screenCanvas = canvas;
+      result.screenTex = tex;
       addTagPlate(0, 0.42, 'HMI 7"');
       addTerminals(0.25);
+      break;
+    }
+
+    case 'digital_display': {
+      const bezel = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.1, 0.8, 0.18)), mats.darkPolymer);
+      bezel.position.set(0, 0, 0.32);
+      group.add(bezel);
+
+      const canvas = document.createElement('canvas');
+      canvas.width = 256;
+      canvas.height = 128;
+      updateDigitalScreenCanvas(canvas, comp.tag || 'DSP', `0 ${comp.props.displayUnit ?? 'V'}`, '#22d3ee');
+      const tex = trackTex(new THREE.CanvasTexture(canvas));
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = maxAnisotropy;
+
+      const screenMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          map: tex,
+          emissiveMap: tex,
+          emissive: 0xffffff,
+          emissiveIntensity: 0.85,
+          roughness: 0.2,
+        })
+      );
+      const screen = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.92, 0.58)), screenMat);
+      screen.position.set(0, 0, 0.42);
+      group.add(screen);
+
+      result.screenCanvas = canvas;
+      result.screenTex = tex;
+      addTagPlate(0, 0.44, 'PANEL METER');
+      addTerminals(0.26);
+      break;
+    }
+
+    case 'time_clock': {
+      addDinBase(1.0, 1.0, 0.42);
+      const face = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.88, 0.88, 0.16)), mats.lightPolymer);
+      face.position.set(0, 0, 0.48);
+      group.add(face);
+
+      const canvas = document.createElement('canvas');
+      canvas.width = 256;
+      canvas.height = 128;
+      updateDigitalScreenCanvas(canvas, 'RTC SWITCH', '08:00', '#4ade80');
+      const tex = trackTex(new THREE.CanvasTexture(canvas));
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = maxAnisotropy;
+
+      const screenMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          map: tex,
+          emissiveMap: tex,
+          emissive: 0xffffff,
+          emissiveIntensity: 0.7,
+          roughness: 0.25,
+        })
+      );
+      const screen = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.72, 0.46)), screenMat);
+      screen.position.set(0, 0.06, 0.57);
+      group.add(screen);
+
+      const ledMat = trackMat(
+        new THREE.MeshStandardMaterial({ color: 0x22c55e, emissive: 0x16a34a, roughness: 0.3 })
+      );
+      const led = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.12, 0.08, 0.04)), ledMat);
+      led.position.set(0.26, -0.26, 0.57);
+      group.add(led);
+      result.ledMat = ledMat;
+
+      result.screenCanvas = canvas;
+      result.screenTex = tex;
+      addTagPlate(0, 0.58, 'DIGITAL TIMER');
+      addTerminals(0.35);
+      break;
+    }
+
+    case 'hour_meter': {
+      const housing = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.9, 0.9, 0.3)), mats.darkPolymer);
+      housing.position.set(0, 0, 0.35);
+      group.add(housing);
+
+      // Dial face
+      const dial = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.36, 0.36, 0.04, 32)), mats.cabinetSteel);
+      dial.rotation.x = Math.PI / 2;
+      dial.position.set(0, -0.04, 0.51);
+      group.add(dial);
+
+      const rim = new THREE.Mesh(trackGeo(new THREE.TorusGeometry(0.36, 0.02, 12, 32)), mats.chromeMetal);
+      rim.position.set(0, -0.04, 0.53);
+      group.add(rim);
+
+      // Clock Hands pivots
+      const hourPivot = new THREE.Group();
+      hourPivot.position.set(0, -0.04, 0.54);
+      const hourHand = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.024, 0.18, 0.015)), mats.darkPolymer);
+      hourHand.position.set(0, 0.09, 0);
+      hourPivot.add(hourHand);
+      group.add(hourPivot);
+
+      const minPivot = new THREE.Group();
+      minPivot.position.set(0, -0.04, 0.55);
+      const minHand = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.018, 0.26, 0.015)), mats.darkPolymer);
+      minHand.position.set(0, 0.13, 0);
+      minPivot.add(minHand);
+      group.add(minPivot);
+
+      const secPivot = new THREE.Group();
+      secPivot.position.set(0, -0.04, 0.56);
+      const secHand = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.01, 0.28, 0.015)), mats.redCap);
+      secHand.position.set(0, 0.14, 0);
+      secPivot.add(secHand);
+      group.add(secPivot);
+
+      result.clockHands = { hour: hourPivot, minute: minPivot, second: secPivot };
+
+      const canvas = document.createElement('canvas');
+      canvas.width = 180;
+      canvas.height = 64;
+      updateDigitalScreenCanvas(canvas, 'HOURS', '0000.0h', '#4ade80');
+      const tex = trackTex(new THREE.CanvasTexture(canvas));
+      tex.colorSpace = THREE.SRGBColorSpace;
+
+      const screenMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          map: tex,
+          emissiveMap: tex,
+          emissive: 0xffffff,
+          emissiveIntensity: 0.65,
+          roughness: 0.25,
+        })
+      );
+      const screen = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.48, 0.18)), screenMat);
+      screen.position.set(0, 0.28, 0.52);
+      group.add(screen);
+
+      result.screenCanvas = canvas;
+      result.screenTex = tex;
+      addTagPlate(0, 0.56, 'HOUR METER');
+      addTerminals(0.28);
+      break;
+    }
+
+    case 'programming_pc': {
+      // Desk Base & Keyboard
+      const desk = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.3, 0.36, 0.08)), mats.darkPolymer);
+      desk.position.set(0, -0.28, 0.26);
+      group.add(desk);
+
+      const kbd = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.72, 0.22, 0.03)), mats.slateAccent);
+      kbd.position.set(-0.15, -0.28, 0.31);
+      group.add(kbd);
+
+      const mouse = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.12, 0.18, 0.03)), mats.slateAccent);
+      mouse.position.set(0.42, -0.28, 0.31);
+      group.add(mouse);
+
+      // Monitor Stand & Widescreen
+      const arm = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.04, 0.04, 0.32, 12)), mats.chromeMetal);
+      arm.position.set(0, -0.1, 0.32);
+      group.add(arm);
+
+      const frame = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.25, 0.76, 0.08)), mats.darkPolymer);
+      frame.position.set(0, 0.15, 0.35);
+      group.add(frame);
+
+      const canvas = document.createElement('canvas');
+      canvas.width = 256;
+      canvas.height = 140;
+      updateDigitalScreenCanvas(canvas, 'SCADA / PLC IDE', 'LAD / FBD / ST', '#38bdf8');
+      const tex = trackTex(new THREE.CanvasTexture(canvas));
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = maxAnisotropy;
+
+      const screenMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          map: tex,
+          emissiveMap: tex,
+          emissive: 0xffffff,
+          emissiveIntensity: 0.8,
+          roughness: 0.2,
+        })
+      );
+      const screen = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(1.15, 0.66)), screenMat);
+      screen.position.set(0, 0.15, 0.4);
+      group.add(screen);
+
+      result.screenCanvas = canvas;
+      result.screenTex = tex;
+
+      // Mini PC Tower
+      const tower = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.24, 0.55, 0.45)), mats.darkPolymer);
+      tower.position.set(0.55, 0.05, 0.28);
+      group.add(tower);
+
+      addTagPlate(0, 0.42, 'SCADA PC');
+      addTerminals(0.24);
       break;
     }
 
@@ -1687,6 +2008,691 @@ export function buildComponent3D(
       result.ledMat = ledMat;
       addTagPlate(-0.25, 0.62, 'TOYOTA SAS 48V');
       addTerminals(0.38);
+      break;
+    }
+
+    case 'forklift_mast_forks': {
+      // Heavy Industrial Mounting Floor Plinth + Hydraulic Manifold Strip
+      const plinth = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(3.7, 0.14, 2.5)),
+        mats.cabinetSteel
+      );
+      plinth.position.set(0, -1.36, 1.28);
+      plinth.receiveShadow = true;
+      plinth.castShadow = true;
+      plinth.userData.componentId = comp.id;
+      group.add(plinth);
+
+      // Manifold Block near backplate for the 6 hydraulic hoses
+      const manifold = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(3.35, 0.3, 0.34)),
+        mats.darkPolymer
+      );
+      manifold.position.set(0, -1.56, 0.25);
+      manifold.castShadow = true;
+      manifold.userData.componentId = comp.id;
+      group.add(manifold);
+
+      // === TOYOTA 8FB 48V FORKLIFT CHASSIS (facing +Z so Lift=Y, SideShift=X, Tilt=rotX) ===
+      const vehicleRoot = new THREE.Group();
+      vehicleRoot.position.set(0, -1.28, 1.15);
+      group.add(vehicleRoot);
+
+      // Main Lower Steel Frame & 48V Battery Compartment
+      const lowerFrame = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(1.18, 0.36, 1.38)),
+        mats.charcoalPolymer
+      );
+      lowerFrame.position.set(0, 0.34, -0.18);
+      lowerFrame.castShadow = true;
+      lowerFrame.userData.componentId = comp.id;
+      vehicleRoot.add(lowerFrame);
+
+      // Rear Signature Toyota Safety-Orange Counterweight
+      const cwMain = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(1.22, 0.68, 0.62)),
+        mats.hydraulicOrange
+      );
+      cwMain.position.set(0, 0.56, -0.68);
+      cwMain.castShadow = true;
+      cwMain.userData.componentId = comp.id;
+      vehicleRoot.add(cwMain);
+
+      // Side Body Fairings (Orange Toyota Trim)
+      for (const sx of [-0.54, 0.54]) {
+        const panel = new THREE.Mesh(
+          trackGeo(new THREE.BoxGeometry(0.14, 0.44, 0.92)),
+          mats.hydraulicOrange
+        );
+        panel.position.set(sx, 0.54, -0.1);
+        panel.castShadow = true;
+        panel.userData.componentId = comp.id;
+        vehicleRoot.add(panel);
+      }
+
+      // 4 Industrial Rubber Tires + Steel Wheel Hubs
+      const wheelSpecs: Array<[number, number, number, number]> = [
+        [-0.64, 0.28, 0.34, 0.28],
+        [0.64, 0.28, 0.34, 0.28],
+        [-0.58, 0.22, -0.72, 0.22],
+        [0.58, 0.22, -0.72, 0.22],
+      ];
+      for (const [wxPos, wyPos, wzPos, rWheel] of wheelSpecs) {
+        const tire = new THREE.Mesh(
+          trackGeo(new THREE.CylinderGeometry(rWheel, rWheel, 0.18, 22)),
+          mats.darkPolymer
+        );
+        tire.rotation.z = Math.PI / 2;
+        tire.position.set(wxPos, wyPos, wzPos);
+        tire.castShadow = true;
+        tire.userData.componentId = comp.id;
+        vehicleRoot.add(tire);
+
+        const rim = new THREE.Mesh(
+          trackGeo(new THREE.CylinderGeometry(rWheel * 0.54, rWheel * 0.54, 0.195, 16)),
+          mats.chromeMetal
+        );
+        rim.rotation.z = Math.PI / 2;
+        rim.position.set(wxPos, wyPos, wzPos);
+        vehicleRoot.add(rim);
+      }
+
+      // 48V Traction Battery Lid & Operator Suspension Seat
+      const batteryHood = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(0.92, 0.12, 0.64)),
+        mats.darkPolymer
+      );
+      batteryHood.position.set(0, 0.72, -0.18);
+      vehicleRoot.add(batteryHood);
+
+      const seatCushion = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(0.46, 0.12, 0.42)),
+        mats.charcoalPolymer
+      );
+      seatCushion.position.set(0, 0.84, -0.22);
+      vehicleRoot.add(seatCushion);
+      const seatBack = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(0.44, 0.42, 0.1)),
+        mats.charcoalPolymer
+      );
+      seatBack.position.set(0, 1.06, -0.4);
+      seatBack.rotation.x = -0.14;
+      vehicleRoot.add(seatBack);
+
+      // Steering Column + Wheel + 3 Cabin Hydraulic Levers
+      const steerCol = new THREE.Mesh(
+        trackGeo(new THREE.CylinderGeometry(0.04, 0.05, 0.56, 12)),
+        mats.darkPolymer
+      );
+      steerCol.position.set(0, 0.94, 0.2);
+      steerCol.rotation.x = -0.35;
+      vehicleRoot.add(steerCol);
+      const steerWheel = new THREE.Mesh(
+        trackGeo(new THREE.TorusGeometry(0.15, 0.025, 10, 22)),
+        mats.darkPolymer
+      );
+      steerWheel.position.set(0, 1.18, 0.11);
+      steerWheel.rotation.x = 1.22;
+      vehicleRoot.add(steerWheel);
+
+      // 3 Cabin Levers (Lift, Side-Shift, Tilt)
+      const leverColors = [mats.hydraulicOrange, mats.amberCap, mats.blueCap];
+      for (let li = 0; li < 3; li++) {
+        const lx = 0.24 + li * 0.08;
+        const rod = new THREE.Mesh(
+          trackGeo(new THREE.CylinderGeometry(0.012, 0.012, 0.22, 8)),
+          mats.chromeMetal
+        );
+        rod.position.set(lx, 1.04, 0.22);
+        vehicleRoot.add(rod);
+        const knob = new THREE.Mesh(
+          trackGeo(new THREE.SphereGeometry(0.026, 10, 10)),
+          leverColors[li]
+        );
+        knob.position.set(lx, 1.15, 0.22);
+        vehicleRoot.add(knob);
+      }
+
+      // ROPS Overhead Safety Cage Pillars + Roof Grid + Amber Strobe Beacon + LED Headlights
+      const pillarPositions: Array<[number, number, number, number]> = [
+        [-0.48, 1.32, -0.62, 0.12],
+        [0.48, 1.32, -0.62, 0.12],
+        [-0.48, 1.26, 0.34, -0.18],
+        [0.48, 1.26, 0.34, -0.18],
+      ];
+      for (const [px, py, pz, rx] of pillarPositions) {
+        const pillar = new THREE.Mesh(
+          trackGeo(new THREE.BoxGeometry(0.07, 1.16, 0.07)),
+          mats.darkPolymer
+        );
+        pillar.position.set(px, py, pz);
+        pillar.rotation.x = rx;
+        pillar.castShadow = true;
+        vehicleRoot.add(pillar);
+      }
+      const roofTop = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(1.06, 0.07, 0.94)),
+        mats.darkPolymer
+      );
+      roofTop.position.set(0, 1.84, -0.14);
+      roofTop.castShadow = true;
+      vehicleRoot.add(roofTop);
+
+      // Flashing Strobe Beacon on Overhead Guard
+      const beaconMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0xf59e0b,
+          emissive: 0xf59e0b,
+          emissiveIntensity: 0.15,
+          roughness: 0.25,
+        })
+      );
+      const beacon = new THREE.Mesh(
+        trackGeo(new THREE.CylinderGeometry(0.055, 0.07, 0.11, 16)),
+        beaconMat
+      );
+      beacon.position.set(0, 1.93, -0.45);
+      vehicleRoot.add(beacon);
+      result.forkliftBeaconMat = beaconMat;
+
+      // Twin Front LED Headlights
+      for (const hx of [-0.42, 0.42]) {
+        const lamp = new THREE.Mesh(
+          trackGeo(new THREE.BoxGeometry(0.1, 0.07, 0.06)),
+          mats.amberCap
+        );
+        lamp.position.set(hx, 1.72, 0.32);
+        vehicleRoot.add(lamp);
+      }
+
+      // Twin Chassis-to-Mast Hydraulic Tilt Cylinders
+      const tiltRodGroup = new THREE.Group();
+      for (const tx of [-0.3, 0.3]) {
+        const tiltBarrel = new THREE.Mesh(
+          trackGeo(new THREE.CylinderGeometry(0.055, 0.055, 0.44, 14)),
+          mats.charcoalPolymer
+        );
+        tiltBarrel.rotation.x = Math.PI / 2;
+        tiltBarrel.position.set(tx, 0.56, 0.24);
+        vehicleRoot.add(tiltBarrel);
+
+        const tiltRod = new THREE.Mesh(
+          trackGeo(new THREE.CylinderGeometry(0.032, 0.032, 0.34, 12)),
+          mats.chromeMetal
+        );
+        tiltRod.rotation.x = Math.PI / 2;
+        tiltRod.position.set(tx, 0.56, 0.48);
+        tiltRodGroup.add(tiltRod);
+      }
+      vehicleRoot.add(tiltRodGroup);
+      result.forkliftTiltRod = tiltRodGroup;
+
+      // === TILTING TELESCOPIC MAST ASSEMBLY (Pivots at front axle for +6° / -10° tilt) ===
+      const mastTiltPivot = new THREE.Group();
+      mastTiltPivot.position.set(0, 0.32, 0.56);
+      vehicleRoot.add(mastTiltPivot);
+      result.forkliftMastTiltPivot = mastTiltPivot;
+
+      // Outer Fixed Mast Channels (Left & Right) + Crossbeams
+      for (const mx of [-0.36, 0.36]) {
+        const outerRail = new THREE.Mesh(
+          trackGeo(new THREE.BoxGeometry(0.1, 1.85, 0.14)),
+          mats.charcoalPolymer
+        );
+        outerRail.position.set(mx, 0.9, 0);
+        outerRail.castShadow = true;
+        outerRail.userData.componentId = comp.id;
+        mastTiltPivot.add(outerRail);
+      }
+      const mastCrossTop = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(0.82, 0.09, 0.12)),
+        mats.charcoalPolymer
+      );
+      mastCrossTop.position.set(0, 1.78, -0.02);
+      mastTiltPivot.add(mastCrossTop);
+
+      // Central Free-Lift Chrome Hydraulic Cylinder inside Mast
+      const centerLiftCyl = new THREE.Mesh(
+        trackGeo(new THREE.CylinderGeometry(0.065, 0.065, 1.55, 16)),
+        mats.hydraulicOrange
+      );
+      centerLiftCyl.position.set(0, 0.78, -0.02);
+      mastTiltPivot.add(centerLiftCyl);
+
+      // Inner Telescopic Mast Stage (rises with high lift)
+      const innerMastGroup = new THREE.Group();
+      for (const mx of [-0.27, 0.27]) {
+        const innerRail = new THREE.Mesh(
+          trackGeo(new THREE.BoxGeometry(0.075, 1.75, 0.1)),
+          mats.cabinetSteel
+        );
+        innerRail.position.set(mx, 0.88, 0.04);
+        innerRail.castShadow = true;
+        innerMastGroup.add(innerRail);
+      }
+      const innerLiftRod = new THREE.Mesh(
+        trackGeo(new THREE.CylinderGeometry(0.042, 0.042, 1.45, 14)),
+        mats.chromeMetal
+      );
+      innerLiftRod.position.set(0, 0.92, -0.02);
+      innerMastGroup.add(innerLiftRod);
+      mastTiltPivot.add(innerMastGroup);
+      result.forkliftInnerMast = innerMastGroup;
+
+      // === MOVING LIFT CARRIAGE + SIDE-SHIFT CARRIAGE + DUAL FORKS ("سكاكين الرفع") ===
+      const carriageGroup = new THREE.Group();
+      carriageGroup.position.set(0, 0.08, 0.12);
+      mastTiltPivot.add(carriageGroup);
+      result.forkliftCarriage = carriageGroup;
+
+      // Fixed Side-Shift Cylinder Body mounted across carriage
+      const ssBarrel = new THREE.Mesh(
+        trackGeo(new THREE.CylinderGeometry(0.04, 0.04, 0.62, 14)),
+        mats.hydraulicOrange
+      );
+      ssBarrel.rotation.z = Math.PI / 2;
+      ssBarrel.position.set(0, 0.24, 0.02);
+      carriageGroup.add(ssBarrel);
+
+      // Side-Shifting Fork Apron + Backrest + Forged Steel Forks + Pallet
+      const sideShiftGroup = new THREE.Group();
+      carriageGroup.add(sideShiftGroup);
+      result.forkliftSideShift = sideShiftGroup;
+
+      // Chrome Side-Shift Piston Rod sliding laterally
+      const ssRod = new THREE.Mesh(
+        trackGeo(new THREE.CylinderGeometry(0.024, 0.024, 0.92, 12)),
+        mats.chromeMetal
+      );
+      ssRod.rotation.z = Math.PI / 2;
+      ssRod.position.set(0, 0.24, 0.02);
+      sideShiftGroup.add(ssRod);
+
+      // Carriage Apron Frame & Load Backrest
+      const backrestTop = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(0.84, 0.07, 0.05)),
+        mats.hydraulicOrange
+      );
+      backrestTop.position.set(0, 0.44, 0.06);
+      sideShiftGroup.add(backrestTop);
+      const backrestBot = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(0.84, 0.08, 0.06)),
+        mats.hydraulicOrange
+      );
+      backrestBot.position.set(0, 0.08, 0.06);
+      sideShiftGroup.add(backrestBot);
+      for (const bx of [-0.36, -0.12, 0.12, 0.36]) {
+        const bar = new THREE.Mesh(
+          trackGeo(new THREE.BoxGeometry(0.04, 0.38, 0.04)),
+          mats.darkPolymer
+        );
+        bar.position.set(bx, 0.26, 0.06);
+        sideShiftGroup.add(bar);
+      }
+
+      // Twin Forged Steel Forks ("سكاكين الرفع")
+      for (const fx of [-0.22, 0.22]) {
+        const forkShank = new THREE.Mesh(
+          trackGeo(new THREE.BoxGeometry(0.11, 0.42, 0.05)),
+          mats.chromeMetal
+        );
+        forkShank.position.set(fx, 0.18, 0.1);
+        forkShank.castShadow = true;
+        forkShank.userData.componentId = comp.id;
+        sideShiftGroup.add(forkShank);
+
+        const forkBlade = new THREE.Mesh(
+          trackGeo(new THREE.BoxGeometry(0.11, 0.045, 0.92)),
+          mats.chromeMetal
+        );
+        forkBlade.position.set(fx, -0.01, 0.56);
+        forkBlade.castShadow = true;
+        forkBlade.userData.componentId = comp.id;
+        sideShiftGroup.add(forkBlade);
+      }
+
+      // Wooden Euro-Pallet + Industrial Crate sitting cleanly on the forks
+      const palletMat = trackMat(
+        new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.78, metalness: 0.05 })
+      );
+      const cargoMat = trackMat(
+        new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.62, metalness: 0.08 })
+      );
+      const palletDeck = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(0.76, 0.08, 0.72)),
+        palletMat
+      );
+      palletDeck.position.set(0, 0.055, 0.56);
+      palletDeck.castShadow = true;
+      palletDeck.userData.componentId = comp.id;
+      sideShiftGroup.add(palletDeck);
+
+      const cargoBox = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(0.64, 0.42, 0.6)),
+        cargoMat
+      );
+      cargoBox.position.set(0, 0.31, 0.56);
+      cargoBox.castShadow = true;
+      cargoBox.userData.componentId = comp.id;
+      sideShiftGroup.add(cargoBox);
+
+      addTagPlate(-1.42, 2.54, 'TOYOTA 8FB 48V');
+      addTerminals(0.32);
+      break;
+    }
+
+    case 'mechanical_gearbox': {
+      addDinBase(2.1, 1.48, 0.16);
+      const explodeParts: Array<{
+        obj: THREE.Object3D;
+        basePos: THREE.Vector3;
+        explodeOffset: THREE.Vector3;
+      }> = [];
+      const shafts: Array<{ obj: THREE.Object3D; ratio: number }> = [];
+
+      const regExplode = (obj: THREE.Object3D, ex: number, ey: number, ez: number) => {
+        explodeParts.push({
+          obj,
+          basePos: obj.position.clone(),
+          explodeOffset: new THREE.Vector3(ex, ey, ez),
+        });
+      };
+
+      // Cast-iron & machined steel materials with clear roughness/metalness separation
+      const castIronMat = trackMat(
+        new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.62, metalness: 0.68 })
+      );
+      const machinedSteelMat = trackMat(
+        new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.22, metalness: 0.9 })
+      );
+      const gearAlloyMat = trackMat(
+        new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.28, metalness: 0.86 })
+      );
+      const bronzeMat = trackMat(
+        new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.3, metalness: 0.88 })
+      );
+      const sealMat = trackMat(
+        new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.82, metalness: 0.08 })
+      );
+
+      // Helper to build a true toothed gear via ExtrudeGeometry
+      const buildGearMesh = (outerR: number, innerR: number, teeth: number, thickness: number, mat: THREE.Material) => {
+        const shape = new THREE.Shape();
+        const step = (Math.PI * 2) / teeth;
+        for (let i = 0; i < teeth; i++) {
+          const a0 = i * step;
+          const a1 = a0 + step * 0.24;
+          const a2 = a0 + step * 0.32;
+          const a3 = a0 + step * 0.68;
+          const a4 = a0 + step * 0.76;
+          const rRoot = outerR * 0.86;
+          const p0x = Math.cos(a0) * rRoot;
+          const p0y = Math.sin(a0) * rRoot;
+          if (i === 0) shape.moveTo(p0x, p0y);
+          else shape.lineTo(p0x, p0y);
+          shape.lineTo(Math.cos(a1) * rRoot, Math.sin(a1) * rRoot);
+          shape.lineTo(Math.cos(a2) * outerR, Math.sin(a2) * outerR);
+          shape.lineTo(Math.cos(a3) * outerR, Math.sin(a3) * outerR);
+          shape.lineTo(Math.cos(a4) * rRoot, Math.sin(a4) * rRoot);
+        }
+        shape.closePath();
+        const bore = new THREE.Path();
+        bore.absarc(0, 0, innerR, 0, Math.PI * 2, true);
+        shape.holes.push(bore);
+
+        const g = trackGeo(
+          new THREE.ExtrudeGeometry(shape, {
+            depth: thickness,
+            bevelEnabled: true,
+            bevelThickness: 0.014,
+            bevelSize: 0.012,
+            bevelSegments: 2,
+          })
+        );
+        g.translate(0, 0, -thickness / 2);
+        const m = new THREE.Mesh(g, mat);
+        m.castShadow = true;
+        m.receiveShadow = true;
+        m.userData.componentId = comp.id;
+        return m;
+      };
+
+      // Helper to build a Deep-Groove Ball Bearing
+      const buildBearing = (rOuter: number, rInner: number, width: number) => {
+        const bGroup = new THREE.Group();
+        const outerRing = new THREE.Mesh(
+          trackGeo(new THREE.CylinderGeometry(rOuter, rOuter, width, 20, 1, true)),
+          machinedSteelMat
+        );
+        outerRing.rotation.x = Math.PI / 2;
+        outerRing.userData.componentId = comp.id;
+        bGroup.add(outerRing);
+
+        const innerRing = new THREE.Mesh(
+          trackGeo(new THREE.CylinderGeometry(rInner, rInner, width, 20)),
+          machinedSteelMat
+        );
+        innerRing.rotation.x = Math.PI / 2;
+        innerRing.userData.componentId = comp.id;
+        bGroup.add(innerRing);
+
+        const rMid = (rOuter + rInner) / 2;
+        const ballR = Math.max(0.018, (rOuter - rInner) * 0.34);
+        const ballGeo = trackGeo(new THREE.SphereGeometry(ballR, 10, 10));
+        for (let k = 0; k < 8; k++) {
+          const ang = (k / 8) * Math.PI * 2;
+          const ball = new THREE.Mesh(ballGeo, mats.chromeMetal);
+          ball.position.set(Math.cos(ang) * rMid, Math.sin(ang) * rMid, 0);
+          ball.userData.componentId = comp.id;
+          bGroup.add(ball);
+        }
+        return bGroup;
+      };
+
+      const gbxRoot = new THREE.Group();
+      gbxRoot.position.set(0, -0.06, 0.62);
+      group.add(gbxRoot);
+
+      // 1. Rear Cast-Iron Ribbed Housing Half
+      const rearHousing = new THREE.Group();
+      const rearCase = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(1.18, 1.24, 0.24)),
+        castIronMat
+      );
+      rearCase.position.set(0, 0, -0.2);
+      rearCase.castShadow = true;
+      rearCase.userData.componentId = comp.id;
+      rearHousing.add(rearCase);
+      // Radial stiffening ribs & mounting feet
+      for (const fx of [-0.46, 0.46]) {
+        const foot = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.24, 0.1, 0.36)), castIronMat);
+        foot.position.set(fx, -0.62, -0.14);
+        foot.userData.componentId = comp.id;
+        rearHousing.add(foot);
+      }
+      const brassPlugRear = new THREE.Mesh(
+        trackGeo(new THREE.CylinderGeometry(0.055, 0.055, 0.14, 12)),
+        bronzeMat
+      );
+      brassPlugRear.rotation.z = Math.PI / 2;
+      brassPlugRear.position.set(-0.62, -0.28, -0.16);
+      brassPlugRear.userData.componentId = comp.id;
+      rearHousing.add(brassPlugRear);
+      gbxRoot.add(rearHousing);
+      regExplode(rearHousing, 0, 0, -0.52);
+
+      // 2. Upper Input Pinion Shaft + Helical Pinion Gear
+      const inputShaftGrp = new THREE.Group();
+      inputShaftGrp.position.set(-0.22, 0.26, 0.02);
+      const inRod = new THREE.Mesh(
+        trackGeo(new THREE.CylinderGeometry(0.06, 0.06, 0.72, 16)),
+        machinedSteelMat
+      );
+      inRod.rotation.x = Math.PI / 2;
+      inRod.castShadow = true;
+      inRod.userData.componentId = comp.id;
+      inputShaftGrp.add(inRod);
+      const pinionGear = buildGearMesh(0.18, 0.06, 14, 0.14, gearAlloyMat);
+      pinionGear.position.set(0, 0, -0.05);
+      inputShaftGrp.add(pinionGear);
+      gbxRoot.add(inputShaftGrp);
+      shafts.push({ obj: inputShaftGrp, ratio: 1 });
+      regExplode(inputShaftGrp, -0.24, 0.28, 0.18);
+
+      // 3. Center Intermediate Compound Countershaft + 2 Helical Gears
+      const midShaftGrp = new THREE.Group();
+      midShaftGrp.position.set(0.14, 0.1, 0.02);
+      const midRod = new THREE.Mesh(
+        trackGeo(new THREE.CylinderGeometry(0.065, 0.065, 0.54, 16)),
+        machinedSteelMat
+      );
+      midRod.rotation.x = Math.PI / 2;
+      midRod.castShadow = true;
+      midRod.userData.componentId = comp.id;
+      midShaftGrp.add(midRod);
+      const midLargeGear = buildGearMesh(0.28, 0.065, 22, 0.13, gearAlloyMat);
+      midLargeGear.position.set(0, 0, -0.05);
+      midShaftGrp.add(midLargeGear);
+      const midPinion = buildGearMesh(0.15, 0.065, 12, 0.13, machinedSteelMat);
+      midPinion.position.set(0, 0, 0.11);
+      midShaftGrp.add(midPinion);
+      gbxRoot.add(midShaftGrp);
+      shafts.push({ obj: midShaftGrp, ratio: -14 / 22 });
+      regExplode(midShaftGrp, 0.22, 0.1, 0.48);
+
+      // 4. Lower Output Splined Shaft + Large Helical Bull Gear
+      const outShaftGrp = new THREE.Group();
+      outShaftGrp.position.set(-0.08, -0.26, 0.16);
+      const outRod = new THREE.Mesh(
+        trackGeo(new THREE.CylinderGeometry(0.085, 0.085, 0.88, 16)),
+        machinedSteelMat
+      );
+      outRod.rotation.x = Math.PI / 2;
+      outRod.castShadow = true;
+      outRod.userData.componentId = comp.id;
+      outShaftGrp.add(outRod);
+      // Splines on protruding front output shaft
+      for (let s = 0; s < 6; s++) {
+        const ang = (s / 6) * Math.PI * 2;
+        const spline = new THREE.Mesh(
+          trackGeo(new THREE.BoxGeometry(0.022, 0.022, 0.34)),
+          mats.chromeMetal
+        );
+        spline.position.set(Math.cos(ang) * 0.085, Math.sin(ang) * 0.085, 0.27);
+        spline.rotation.z = ang;
+        spline.userData.componentId = comp.id;
+        outShaftGrp.add(spline);
+      }
+      const bullGear = buildGearMesh(0.36, 0.085, 28, 0.14, gearAlloyMat);
+      bullGear.position.set(0, 0, -0.04);
+      outShaftGrp.add(bullGear);
+      gbxRoot.add(outShaftGrp);
+      shafts.push({ obj: outShaftGrp, ratio: (14 / 22) * (12 / 28) });
+      regExplode(outShaftGrp, -0.14, -0.26, 0.78);
+
+      // 5. Ball Bearings, Bronze Thrust Washer & Shaft Oil Seal
+      const bearing1 = buildBearing(0.15, 0.08, 0.07);
+      bearing1.position.set(-0.22, 0.26, 0.24);
+      gbxRoot.add(bearing1);
+      regExplode(bearing1, -0.24, 0.28, 1.02);
+
+      const bearing2 = buildBearing(0.18, 0.095, 0.08);
+      bearing2.position.set(-0.08, -0.26, 0.28);
+      gbxRoot.add(bearing2);
+      regExplode(bearing2, -0.14, -0.26, 1.08);
+
+      const bronzeWasher = new THREE.Mesh(
+        trackGeo(new THREE.TorusGeometry(0.11, 0.024, 10, 20)),
+        bronzeMat
+      );
+      bronzeWasher.position.set(-0.08, -0.26, 0.34);
+      bronzeWasher.userData.componentId = comp.id;
+      gbxRoot.add(bronzeWasher);
+      regExplode(bronzeWasher, -0.14, -0.26, 1.24);
+
+      const oilSeal = new THREE.Mesh(
+        trackGeo(new THREE.TorusGeometry(0.13, 0.026, 10, 20)),
+        sealMat
+      );
+      oilSeal.position.set(-0.08, -0.26, 0.38);
+      oilSeal.userData.componentId = comp.id;
+      gbxRoot.add(oilSeal);
+      regExplode(oilSeal, -0.14, -0.26, 1.38);
+
+      // 6. Front Cast-Iron Ribbed Cover + Radial Ribs + Brass Fitting
+      const frontCover = new THREE.Group();
+      frontCover.position.set(0, 0, 0.26);
+      const frontBell = new THREE.Mesh(
+        trackGeo(new THREE.CylinderGeometry(0.56, 0.62, 0.22, 24)),
+        castIronMat
+      );
+      frontBell.rotation.x = Math.PI / 2;
+      frontBell.castShadow = true;
+      frontBell.userData.componentId = comp.id;
+      frontCover.add(frontBell);
+      // Radial stiffening ribs on front face
+      for (let r = 0; r < 8; r++) {
+        const ang = (r / 8) * Math.PI * 2;
+        const rib = new THREE.Mesh(
+          trackGeo(new THREE.BoxGeometry(0.36, 0.035, 0.04)),
+          castIronMat
+        );
+        rib.position.set(Math.cos(ang) * 0.34, Math.sin(ang) * 0.34, 0.11);
+        rib.rotation.z = ang;
+        rib.userData.componentId = comp.id;
+        frontCover.add(rib);
+      }
+      const brassFlange = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(0.18, 0.18, 0.08)),
+        machinedSteelMat
+      );
+      brassFlange.position.set(-0.36, 0.14, 0.11);
+      brassFlange.userData.componentId = comp.id;
+      frontCover.add(brassFlange);
+      const brassValve = new THREE.Mesh(
+        trackGeo(new THREE.CylinderGeometry(0.04, 0.045, 0.16, 12)),
+        bronzeMat
+      );
+      brassValve.rotation.x = Math.PI / 2;
+      brassValve.position.set(-0.36, 0.14, 0.18);
+      brassValve.userData.componentId = comp.id;
+      frontCover.add(brassValve);
+      gbxRoot.add(frontCover);
+      regExplode(frontCover, 0, 0, 1.54);
+
+      // 7. M10 Perimeter Hex Cap Bolts
+      const boltGeo = trackGeo(new THREE.CylinderGeometry(0.026, 0.026, 0.14, 6));
+      for (let b = 0; b < 8; b++) {
+        const ang = (b / 8) * Math.PI * 2;
+        const bolt = new THREE.Mesh(boltGeo, mats.chromeMetal);
+        bolt.rotation.x = Math.PI / 2;
+        bolt.position.set(Math.cos(ang) * 0.53, Math.sin(ang) * 0.53, 0.37);
+        bolt.userData.componentId = comp.id;
+        gbxRoot.add(bolt);
+        regExplode(bolt, Math.cos(ang) * 0.08, Math.sin(ang) * 0.08, 1.92);
+      }
+
+      result.gearboxExplodeParts = explodeParts;
+      result.gearboxShafts = shafts;
+
+      // Digital Telemetry Plate on Base
+      const canvas = document.createElement('canvas');
+      canvas.width = 256;
+      canvas.height = 128;
+      updateDigitalScreenCanvas(canvas, comp.tag || 'GBX', 'HELICAL 7.5:1', '#38bdf8');
+      const tex = trackTex(new THREE.CanvasTexture(canvas));
+      tex.colorSpace = THREE.SRGBColorSpace;
+      const screenMat = trackMat(
+        new THREE.MeshStandardMaterial({ map: tex, emissive: 0x0f172a, emissiveMap: tex, emissiveIntensity: 0.85 })
+      );
+      const screen = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.68, 0.24)), screenMat);
+      screen.position.set(0.62, -0.52, 0.18);
+      group.add(screen);
+      result.screenCanvas = canvas;
+      result.screenTex = tex;
+
+      addTagPlate(-0.62, 0.72);
+      addTerminals(0.24);
       break;
     }
 

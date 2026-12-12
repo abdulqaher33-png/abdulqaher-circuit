@@ -6,6 +6,33 @@ import {
   Potential,
   SimulationState,
 } from '../types/circuit';
+import type { PlcRuntimeMemory } from '../types/plc';
+import { executePlcScan, getDefaultPlcProgram } from './plcEngine';
+
+const PLC_COMPONENT_TYPES = new Set<ComponentType>([
+  'plc_cpu',
+  'plc_logo',
+  'plc_schneider',
+  'plc_delta',
+  'plc_ab',
+]);
+
+export function isPlcComponentType(type: ComponentType): boolean {
+  return PLC_COMPONENT_TYPES.has(type);
+}
+
+export function getPlcIoTerminals(type: ComponentType): { ins: string[]; outs: string[] } {
+  switch (type) {
+    case 'plc_logo':
+      return { ins: ['I1', 'I2', 'I3', 'I4', 'I5', 'I6'], outs: ['Q1', 'Q2', 'Q3', 'Q4'] };
+    case 'plc_delta':
+      return { ins: ['X0', 'X1', 'X2', 'X3', 'X4', 'X5'], outs: ['Y0', 'Y1', 'Y2', 'Y3'] };
+    case 'plc_ab':
+      return { ins: ['IN0', 'IN1', 'IN2', 'IN3', 'IN4', 'IN5'], outs: ['OUT0', 'OUT1', 'OUT2', 'OUT3'] };
+    default:
+      return { ins: ['I0.0', 'I0.1', 'I0.2', 'I0.3', 'I0.4', 'I0.5'], outs: ['Q0.0', 'Q0.1', 'Q0.2', 'Q0.3'] };
+  }
+}
 
 const LIVE_AC: Potential[] = ['L1', 'L2', 'L3'];
 
@@ -52,11 +79,14 @@ const FLUID_PORT_MAP: Partial<Record<ComponentType, Set<string>>> = {
   flow_control_valve: new Set(['IN', 'OUT']),
   check_valve: new Set(['IN', 'OUT']),
   pressure_relief_valve: new Set(['P', 'T']),
+  hydraulic_return_filter: new Set(['IN', 'OUT']),
   pressure_switch: new Set(['P']),
   pressure_gauge: new Set(['P']),
   cylinder_single: new Set(['A']),
   cylinder_double: new Set(['A', 'B']),
   hydraulic_tilt_cyl: new Set(['A', 'B']),
+  hydraulic_sideshift_cyl: new Set(['A', 'B']),
+  forklift_mast_forks: new Set(['LA', 'LB', 'SA', 'SB', 'TA', 'TB']),
   hydraulic_motor: new Set(['A', 'B']),
   burner_flame: new Set(['FUEL_IN', 'AIR_IN']),
   diesel_pump: new Set(['IN_FUEL', 'OUT_FUEL']),
@@ -128,6 +158,9 @@ export function measureVoltage(potsA: Potential[], potsB: Potential[]): Measured
   }
   for (const a of potsA) {
     for (const b of potsB) {
+      if ((a === 'P48' && b === 'N48') || (a === 'N48' && b === 'P48')) {
+        return { volts: 48, kind: 'DC' };
+      }
       if ((a === 'P24' && b === 'N24') || (a === 'N24' && b === 'P24')) {
         return { volts: 24, kind: 'DC' };
       }
@@ -141,16 +174,16 @@ export function measureVoltage(potsA: Potential[], potsB: Potential[]): Measured
 
 function checkVoltageRating(
   measured: MeasuredVoltage,
-  rated?: '220V AC' | '380V AC' | '24V DC' | '12V DC',
+  rated?: '220V AC' | '380V AC' | '48V DC' | '24V DC' | '12V DC',
   strictAcDc: boolean = true
 ): { ok: boolean; fault?: string } {
   if (measured.volts === 0) return { ok: false };
   const target = rated ?? '220V AC';
 
   if (!strictAcDc && !rated) {
-    // Universal indicator/buzzer without explicit rating accepts 220V AC or 24V/12V DC
+    // Universal indicator/buzzer without explicit rating accepts 220V AC or 48V/24V/12V DC
     if (measured.volts === 380) {
-      return { ok: false, fault: 'جهد مرتفع (380V — يحتاج 220V أو 24V أو 12V)' };
+      return { ok: false, fault: 'جهد مرتفع (380V — يحتاج 220V أو 48V أو 24V أو 12V)' };
     }
     return { ok: true };
   }
@@ -166,10 +199,21 @@ function checkVoltageRating(
   } else if (target === '380V AC') {
     if (measured.kind === 'AC' && measured.volts === 380) return { ok: true };
     return { ok: false, fault: `جهد غير كافٍ (${measured.volts}V — يتطلب 380V AC)` };
+  } else if (target === '48V DC') {
+    if (measured.kind === 'DC' && measured.volts === 48) return { ok: true };
+    if (measured.kind === 'AC') {
+      return { ok: false, fault: `جهد AC (${measured.volts}V) على ملف 48V DC!` };
+    }
+    if (measured.kind === 'DC' && measured.volts < 48) {
+      return { ok: false, fault: `جهد ${measured.volts}V DC غير كافٍ لنظام 48V DC!` };
+    }
   } else if (target === '24V DC') {
     if (measured.kind === 'DC' && measured.volts === 24) return { ok: true };
     if (measured.kind === 'AC') {
       return { ok: false, fault: `جهد AC (${measured.volts}V) على ملف 24V DC!` };
+    }
+    if (measured.kind === 'DC' && measured.volts > 24) {
+      return { ok: false, fault: `جهد زائد (${measured.volts}V) على ملف 24V DC!` };
     }
     if (measured.kind === 'DC' && measured.volts === 12) {
       return { ok: false, fault: 'جهد 12V DC غير كافٍ لملف 24V DC!' };
@@ -187,7 +231,7 @@ function checkVoltageRating(
 }
 
 function hasAnyLive(pots: Potential[]): boolean {
-  return pots.some((p) => LIVE_AC.includes(p) || p === 'P24' || p === 'P12');
+  return pots.some((p) => LIVE_AC.includes(p) || p === 'P48' || p === 'P24' || p === 'P12');
 }
 
 function getPhase(pots: Potential[]): Potential | null {
@@ -199,7 +243,7 @@ function getPhase(pots: Potential[]): Potential | null {
 
 function getHotPotential(pots: Potential[]): Potential | null {
   for (const p of pots) {
-    if (LIVE_AC.includes(p) || p === 'P24' || p === 'P12') return p;
+    if (LIVE_AC.includes(p) || p === 'P48' || p === 'P24' || p === 'P12') return p;
   }
   return null;
 }
@@ -221,6 +265,9 @@ function detectShortInSet(pots: Set<Potential>): string | null {
   if (lives.length >= 1 && arr.includes('N')) {
     return `قصر كهربائي (${lives[0]} مع التعادل N)`;
   }
+  if (arr.includes('P48') && arr.includes('N48')) {
+    return `قصر في بطارية 48V DC (+48V مع -0V)`;
+  }
   if (arr.includes('P24') && arr.includes('N24')) {
     return `قصر في تغذية 24V DC (+24V مع 0V)`;
   }
@@ -231,7 +278,11 @@ function detectShortInSet(pots: Set<Potential>): string | null {
 }
 
 export function computeMotorNominalSpecs(type: ComponentType, ratedPowerKw: number) {
-  const is3ph = type === 'motor_3ph' || type === 'motor_3ph_sd' || type === 'compressor_3ph';
+  const is3ph =
+    type === 'motor_3ph' ||
+    type === 'motor_3ph_sd' ||
+    type === 'compressor_3ph' ||
+    type === 'mechanical_gearbox';
   const kw = Math.max(0.08, ratedPowerKw);
   const eta = is3ph
     ? Math.min(0.92, 0.78 + 0.13 * (1 - Math.exp(-kw / 7.5)))
@@ -317,10 +368,10 @@ export function createInitialSimulationState(components: CircuitComponent[]): Si
       c.type === 'valve_5_2_sol' ||
       c.type === 'valve_5_2_dbl'
     ) {
-      switches[c.id] = false;
+      switches[c.id] = c.props.initialOn ?? false;
     }
     if (c.type === 'selector_switch' || c.type === 'valve_4_3_hyd') {
-      selectorPositions[c.id] = 0;
+      selectorPositions[c.id] = c.props.initialPos ?? 0;
     }
     const rt = makeDefaultRuntime();
     if (c.type === 'defrost_heater' || c.type === 'bimetal_thermostat') {
@@ -340,7 +391,21 @@ export function createInitialSimulationState(components: CircuitComponent[]): Si
     } else if (c.type === 'valve_5_2_dbl' || c.type === 'valve_5_2_sol' || c.type === 'valve_3_2_sol' || c.type === 'valve_manual') {
       rt.valveSpoolPos = 'b';
     } else if (c.type === 'valve_4_3_hyd') {
-      rt.valveSpoolPos = 'center';
+      rt.valveSpoolPos = (c.props.initialPos ?? 0) === 1 ? 'a' : (c.props.initialPos ?? 0) === 2 ? 'b' : 'center';
+    } else if (c.type === 'hydraulic_tilt_cyl' || c.type === 'hydraulic_sideshift_cyl') {
+      rt.strokePct = 50;
+      rt.fluidMedium = 'oil';
+    } else if (c.type === 'forklift_mast_forks') {
+      rt.strokePct = 0;
+      rt.sideShiftPct = 50;
+      rt.tiltPct = 50;
+      rt.fluidMedium = 'oil';
+    } else if (c.type === 'time_clock') {
+      rt.clockTimeSec = 8 * 3600;
+    } else if (c.type === 'hour_meter') {
+      rt.clockTimeSec = 10 * 3600 + 10 * 60;
+    } else if (c.type === 'digital_display') {
+      rt.displayValueStr = '0';
     }
     compRuntime[c.id] = rt;
   }
@@ -414,7 +479,13 @@ export function stepSimulation(
   const pressureSwitchClosed: Record<string, boolean> = {};
   const cylinderStrokeByTag: Record<string, number> = {};
   for (const c of components) {
-    if (c.type === 'cylinder_single' || c.type === 'cylinder_double') {
+    if (
+      c.type === 'cylinder_single' ||
+      c.type === 'cylinder_double' ||
+      c.type === 'hydraulic_tilt_cyl' ||
+      c.type === 'hydraulic_sideshift_cyl' ||
+      c.type === 'forklift_mast_forks'
+    ) {
       cylinderStrokeByTag[c.tag.trim().toUpperCase()] = prevCompRuntime[c.id]?.strokePct ?? 0;
     }
   }
@@ -507,6 +578,15 @@ export function stepSimulation(
 
   const compTypeById = new Map<string, ComponentType>();
   for (const c of components) compTypeById.set(c.id, c.type);
+
+  const wiredElectricKeys = new Set<string>();
+  for (const w of wires) {
+    wiredElectricKeys.add(termKey(w.fromComponentId, w.fromTerminalId));
+    wiredElectricKeys.add(termKey(w.toComponentId, w.toTerminalId));
+  }
+
+  const plcScanResults = new Map<string, PlcRuntimeMemory>();
+  const timeClockState = new Map<string, { powered: boolean; active: boolean; clockSec: number }>();
 
   const solveGraph = () => {
     const uf = new UnionFind();
@@ -709,11 +789,7 @@ export function stepSimulation(
         } else if (c.type === 'supply_dc48') {
           addPot(c.id, 'P48', 'P48');
           addPot(c.id, 'N48', 'N48');
-        } else if (c.type === 'supply_dc48') {
-      const k = termKey(c.id, 'P48');
-      distFromSupply.set(k, 0);
-      bfsQueue.push(k);
-    } else if (c.type === 'supply_dc24') {
+        } else if (c.type === 'supply_dc24') {
           addPot(c.id, 'P24', 'P24');
           addPot(c.id, 'N24', 'N24');
         } else if (c.type === 'supply_dc12') {
@@ -735,6 +811,85 @@ export function stepSimulation(
         if (measured.volts > 0) {
           connectNodes(termKey(c.id, 'L'), termKey(c.id, 'OUT'));
           proxChanged = true;
+        }
+      } else if (c.type === 'forklift_controller_48v') {
+        const pPlus = Array.from(rootPots.get(uf.find(termKey(c.id, 'B+'))) ?? []);
+        const pMinus = Array.from(rootPots.get(uf.find(termKey(c.id, 'B-'))) ?? []);
+        const pKey = Array.from(rootPots.get(uf.find(termKey(c.id, 'KEY'))) ?? []);
+        const pSeat = Array.from(rootPots.get(uf.find(termKey(c.id, 'DEADMAN'))) ?? []);
+        const pEstop = Array.from(rootPots.get(uf.find(termKey(c.id, 'ESTOP'))) ?? []);
+        const estopWired = wires.some(
+          (w) =>
+            (w.fromComponentId === c.id && w.fromTerminalId === 'ESTOP') ||
+            (w.toComponentId === c.id && w.toTerminalId === 'ESTOP')
+        );
+        const estopOk = !estopWired || hasAnyLive(pEstop);
+        const power = measureVoltage(pPlus, pMinus);
+        if (power.volts === 48 && hasAnyLive(pKey) && hasAnyLive(pSeat) && estopOk) {
+          connectNodes(termKey(c.id, 'B+'), termKey(c.id, 'PUMP_OUT'));
+          connectNodes(termKey(c.id, 'B+'), termKey(c.id, 'LIFT_VALVE'));
+          proxChanged = true;
+        }
+      } else if (c.type === 'time_clock') {
+        const pL = Array.from(rootPots.get(uf.find(termKey(c.id, 'L'))) ?? []);
+        const pN = Array.from(rootPots.get(uf.find(termKey(c.id, 'N'))) ?? []);
+        const power = measureVoltage(pL, pN);
+        const powered = power.volts > 0 || (hasAnyLive(pL) && pN.length > 0);
+        const prevClock = prevCompRuntime[c.id]?.clockTimeSec ?? 8 * 3600;
+        const speed = Math.max(1, c.props.clockSpeedMultiplier ?? 3600);
+        const clockSec = powered ? (prevClock + dt * speed) % 86400 : prevClock;
+        const hour = clockSec / 3600;
+        const startHr = c.props.clockStartHour ?? 8;
+        const stopHr = c.props.clockStopHour ?? 17;
+        const inSchedule = startHr <= stopHr ? hour >= startHr && hour < stopHr : hour >= startHr || hour < stopHr;
+        const manualInvert = Boolean(interactive.switches[c.id]);
+        const active = powered && (manualInvert ? !inSchedule : inSchedule);
+        timeClockState.set(c.id, { powered, active, clockSec });
+        if (powered) {
+          connectNodes(termKey(c.id, 'COM'), termKey(c.id, active ? 'NO' : 'NC'));
+          proxChanged = true;
+        }
+      } else if (isPlcComponentType(c.type)) {
+        const pL = Array.from(rootPots.get(uf.find(termKey(c.id, 'L+'))) ?? []);
+        const pM = Array.from(rootPots.get(uf.find(termKey(c.id, 'M'))) ?? []);
+        const power = measureVoltage(pL, pM);
+        const powered =
+          power.volts > 10 || (hasAnyLive(pL) && pM.some((p) => p === 'N' || p === 'N24' || p === 'N12' || p === 'N48'));
+        const { ins, outs } = getPlcIoTerminals(c.type);
+        const inputs: Record<string, boolean> = {};
+        ins.forEach((tId, idx) => {
+          const pots = Array.from(rootPots.get(uf.find(termKey(c.id, tId))) ?? []);
+          inputs[`I${idx}`] = hasAnyLive(pots);
+        });
+        const isRun = c.props.runMode !== false;
+        const prevMem = prevCompRuntime[c.id]?.plcMemory;
+        const program = c.props.plcProgram ?? getDefaultPlcProgram('conveyor_sorter');
+        const nextMem =
+          powered && isRun
+            ? executePlcScan(program, inputs, prevMem, dt, 0, interactive.hmiBits)
+            : executePlcScan(
+                { activeLanguage: 'st', rungs: [], fbdBlocks: [], stCode: '' },
+                powered ? inputs : {},
+                prevMem,
+                0,
+                0,
+                interactive.hmiBits
+              );
+        if (!powered || !isRun) {
+          nextMem.outputs = { Q0: false, Q1: false, Q2: false, Q3: false };
+          nextMem.rungEnergized = {};
+        }
+        plcScanResults.set(c.id, nextMem);
+        if (powered && isRun) {
+          const outSrc = wiredElectricKeys.has(termKey(c.id, '1L'))
+            ? termKey(c.id, '1L')
+            : termKey(c.id, 'L+');
+          outs.forEach((qId, idx) => {
+            if (nextMem.outputs[`Q${idx}`]) {
+              connectNodes(outSrc, termKey(c.id, qId));
+              proxChanged = true;
+            }
+          });
         }
       }
     }
@@ -1128,6 +1283,76 @@ export function stepSimulation(
           const tauCoast = 1.1 + 0.07 * kw;
           const nextRpm = prevRpm * Math.exp(-dt / tauCoast);
           rt.rpm = nextRpm < 4 ? 0 : Math.round(nextRpm);
+        }
+        break;
+      }
+
+      case 'mechanical_gearbox': {
+        const pU = getPhase(getTermPots(c.id, 'U'));
+        const pV = getPhase(getTermPots(c.id, 'V'));
+        const pW = getPhase(getTermPots(c.id, 'W'));
+        const kw = c.props.ratedPowerKw ?? 5.5;
+        const load = c.props.loadFactor ?? 1;
+        const specs = computeMotorNominalSpecs('mechanical_gearbox', kw);
+        const prevRpm = prevRt?.rpm ?? 0;
+
+        if (pU && pV && pW && pU !== pV && pV !== pW && pU !== pW) {
+          rt.energized = true;
+          rt.active = true;
+          rt.appliedVoltage = 380;
+          rt.direction = isCyclicForward(pU, pV, pW) ? 'cw' : 'ccw';
+          const jammed = load > 1.85;
+          const targetRpm = jammed ? 0 : 1480 * (1 - 0.03 * load);
+          const nextRpm = prevRpm + (targetRpm - prevRpm) * (1 - Math.exp(-dt / 0.45));
+          rt.rpm = nextRpm < 4 ? 0 : Math.round(nextRpm);
+
+          const cosPhi = Number(
+            Math.min(0.88, 0.45 + (specs.ratedCosPhi - 0.45) * Math.min(1.2, Math.max(0.25, load))).toFixed(2)
+          );
+          const slip = Math.max(0.03, (1500 - rt.rpm) / 1500);
+          const iSteady = specs.nominalAmps * Math.max(0.4, load * (specs.ratedCosPhi / cosPhi));
+          const iInstant = iSteady + (specs.nominalAmps * 5.2 - iSteady) * Math.pow(slip, 1.35);
+
+          rt.currentAmps = Number(iInstant.toFixed(1));
+          rt.powerFactor = cosPhi;
+          rt.activePowerKw = Number(((Math.sqrt(3) * 380 * rt.currentAmps * cosPhi) / 1000).toFixed(2));
+          if (jammed) rt.fault = 'إعاقة ميكانيكية في التروس (تيار بدء عالٍ)';
+
+          addInjection(c.id, 'U', pU, rt.currentAmps);
+          addInjection(c.id, 'V', pV, rt.currentAmps);
+          addInjection(c.id, 'W', pW, rt.currentAmps);
+        } else if (pU || pV || pW) {
+          rt.energized = false;
+          rt.active = false;
+          rt.appliedVoltage = 220;
+          rt.direction = 'none';
+          rt.fault = 'فقدان طور في محرك صندوق التروس';
+          const nextRpm = prevRpm * Math.exp(-dt / 0.8);
+          rt.rpm = nextRpm < 4 ? 0 : Math.round(nextRpm);
+
+          const distinctPhases = [pU, pV, pW].filter((x, i, a): x is Potential => Boolean(x) && a.indexOf(x) === i);
+          if (distinctPhases.length >= 2) {
+            rt.currentAmps = Number((specs.nominalAmps * 1.73 * Math.max(0.8, load)).toFixed(1));
+            rt.powerFactor = 0.55;
+            rt.activePowerKw = Number(((380 * rt.currentAmps * 0.55) / 1000).toFixed(2));
+            if (pU) addInjection(c.id, 'U', pU, rt.currentAmps);
+            if (pV) addInjection(c.id, 'V', pV, rt.currentAmps);
+            if (pW) addInjection(c.id, 'W', pW, rt.currentAmps);
+          } else {
+            rt.currentAmps = 0;
+            rt.powerFactor = 0;
+            rt.activePowerKw = 0;
+          }
+        } else {
+          rt.energized = false;
+          rt.active = false;
+          rt.appliedVoltage = 0;
+          rt.direction = 'none';
+          const nextRpm = prevRpm * Math.exp(-dt / 0.9);
+          rt.rpm = nextRpm < 4 ? 0 : Math.round(nextRpm);
+          rt.currentAmps = 0;
+          rt.powerFactor = 0;
+          rt.activePowerKw = 0;
         }
         break;
       }
@@ -1927,7 +2152,8 @@ export function stepSimulation(
 
       case 'hydraulic_pump': {
         const measured = measureVoltage(getTermPots(c.id, 'L'), getTermPots(c.id, 'N'));
-        const check = checkVoltageRating(measured, '220V AC', true);
+        const isDc48 = measured.kind === 'DC' && measured.volts === 48;
+        const check = checkVoltageRating(measured, isDc48 ? '48V DC' : (c.props.coilVoltage ?? '220V AC'), true);
         const kw = c.props.ratedPowerKw ?? 5.5;
         const specs = computeMotorNominalSpecs('motor_1ph', kw);
         const running = check.ok || Boolean(c.props.standaloneSource);
@@ -1942,9 +2168,16 @@ export function stepSimulation(
           const nextRpm = prevRpm + (1450 - prevRpm) * (1 - Math.exp(-dt / 0.3));
           rt.rpm = Math.round(nextRpm);
           if (check.ok) {
-            rt.currentAmps = Number(specs.nominalAmps.toFixed(1));
-            rt.powerFactor = 0.86;
-            rt.activePowerKw = Number(((220 * rt.currentAmps * 0.86) / 1000).toFixed(2));
+            if (isDc48) {
+              const dcAmps = (kw * 1000) / (48 * 0.88);
+              rt.currentAmps = Number(dcAmps.toFixed(1));
+              rt.powerFactor = 1.0;
+              rt.activePowerKw = Number(((48 * rt.currentAmps) / 1000).toFixed(2));
+            } else {
+              rt.currentAmps = Number(specs.nominalAmps.toFixed(1));
+              rt.powerFactor = 0.86;
+              rt.activePowerKw = Number(((220 * rt.currentAmps * 0.86) / 1000).toFixed(2));
+            }
             const hotTerm = getHotPotential(getTermPots(c.id, 'L')) ? 'L' : 'N';
             addInjection(c.id, hotTerm, getHotPotential(getTermPots(c.id, hotTerm)), rt.currentAmps);
           } else {
@@ -2099,6 +2332,10 @@ export function stepSimulation(
       }
     } else if (c.type === 'supply_1ph') {
       const k = termKey(c.id, 'L');
+      distFromSupply.set(k, 0);
+      bfsQueue.push(k);
+    } else if (c.type === 'supply_dc48') {
+      const k = termKey(c.id, 'P48');
       distFromSupply.set(k, 0);
       bfsQueue.push(k);
     } else if (c.type === 'supply_dc24') {
@@ -2387,13 +2624,21 @@ export function stepSimulation(
       }
       const pMax = Math.max(a.p, b.p);
       const med = a.p >= b.p ? (a.medium !== 'none' ? a.medium : b.medium) : b.medium !== 'none' ? b.medium : a.medium;
-      const flw = Math.min(a.flow, b.flow) * flowScale;
+      if (flowScale < 0.999) {
+        if (a.p >= b.p) {
+          b.flow = Math.min(b.flow, a.flow * flowScale);
+        } else {
+          a.flow = Math.min(a.flow, b.flow * flowScale);
+        }
+      } else {
+        const flw = Math.min(a.flow, b.flow);
+        a.flow = flw;
+        b.flow = flw;
+      }
       a.p = pMax;
       b.p = pMax;
       a.medium = med;
       b.medium = med;
-      a.flow = flw;
-      b.flow = flw;
     };
 
     for (let iter = 0; iter < 8; iter++) {
@@ -2443,6 +2688,8 @@ export function stepSimulation(
         } else if (c.type === 'flow_control_valve') {
           const factor = Math.max(0.1, Math.min(1, (c.props.flowPct ?? 50) / 100));
           connectFluidPair(termKey(c.id, 'IN'), termKey(c.id, 'OUT'), factor);
+        } else if (c.type === 'hydraulic_return_filter') {
+          connectFluidPair(termKey(c.id, 'IN'), termKey(c.id, 'OUT'), 0.96);
         } else if (c.type === 'valve_3_2_sol') {
           if (rt.valveSpoolPos === 'a') {
             connectFluidPair(termKey(c.id, 'P'), termKey(c.id, 'A'));
@@ -2620,6 +2867,17 @@ export function stepSimulation(
         rt.fluidMedium = nP.medium;
         break;
       }
+      case 'hydraulic_return_filter': {
+        const nIn = getFluidNode(termKey(c.id, 'IN'));
+        const nOut = getFluidNode(termKey(c.id, 'OUT'));
+        const pumpRunning = components.some(
+          (x) => x.type === 'hydraulic_pump' && nextCompRuntime[x.id]?.active
+        );
+        rt.pressureBar = Number(Math.max(nIn.p, nOut.p).toFixed(1));
+        rt.active = pumpRunning && (nIn.medium === 'oil' || nOut.medium === 'oil' || nIn.isDrain || nOut.isDrain);
+        rt.fluidMedium = 'oil';
+        break;
+      }
       case 'pressure_gauge': {
         const nP = getFluidNode(termKey(c.id, 'P'));
         rt.pressureBar = Number(nP.p.toFixed(1));
@@ -2657,7 +2915,8 @@ export function stepSimulation(
         break;
       }
       case 'cylinder_double':
-      case 'hydraulic_tilt_cyl': {
+      case 'hydraulic_tilt_cyl':
+      case 'hydraulic_sideshift_cyl': {
         const nA = getFluidNode(termKey(c.id, 'A'));
         const nB = getFluidNode(termKey(c.id, 'B'));
         const pA = nA.p;
@@ -2665,7 +2924,9 @@ export function stepSimulation(
         const bore = Math.max(10, c.props.boreMm ?? 50);
         const rod = Math.min(bore - 4, Math.max(6, c.props.rodMm ?? 20));
         const load = Math.max(0.4, c.props.loadFactor ?? 1);
-        const prevStroke = prevRt?.strokePct ?? 0;
+        const defaultCenter =
+          c.type === 'hydraulic_tilt_cyl' || c.type === 'hydraulic_sideshift_cyl' ? 50 : 0;
+        const prevStroke = prevRt?.strokePct ?? defaultCenter;
         const med = nA.medium !== 'none' ? nA.medium : nB.medium;
         const flowScale = Math.max(0.15, pA > pB ? nA.flow : nB.flow);
         const speed = ((med === 'oil' ? 45 : 95) * flowScale) / load;
@@ -2686,6 +2947,94 @@ export function stepSimulation(
         rt.forceKn = Number(forceKn.toFixed(2));
         rt.active = (pA > 0.5 && !nA.isDrain) || (pB > 0.5 && !nB.isDrain);
         rt.fluidMedium = med;
+        break;
+      }
+      case 'forklift_mast_forks': {
+        const load = Math.max(0.4, c.props.loadFactor ?? 1);
+        const solveAxis = (
+          portA: string,
+          portB: string,
+          prevPct: number,
+          axisSpeed: number
+        ) => {
+          const nA = getFluidNode(termKey(c.id, portA));
+          const nB = getFluidNode(termKey(c.id, portB));
+          const pA = nA.p;
+          const pB = nB.p;
+          let nextPct = prevPct;
+          const flowScale = Math.max(0.2, pA > pB ? nA.flow : nB.flow);
+          const v = (axisSpeed * flowScale) / load;
+          if (pA > pB + 0.5 && !nA.isDrain) {
+            nextPct = Math.min(100, prevPct + v * dt);
+          } else if (pB > pA + 0.5 && !nB.isDrain) {
+            nextPct = Math.max(0, prevPct - v * dt);
+          }
+          const moving = Math.abs(nextPct - prevPct) > 0.05;
+          const activeP = Math.max(pA, pB);
+          return {
+            pct: Number(nextPct.toFixed(1)),
+            moving,
+            activeP: Number(activeP.toFixed(1)),
+            pressurized: (pA > 0.5 && !nA.isDrain) || (pB > 0.5 && !nB.isDrain),
+          };
+        };
+
+        const liftWired =
+          wiredFluidTerms.has(termKey(c.id, 'LA')) ||
+          wiredFluidTerms.has(termKey(c.id, 'LB'));
+        const shiftWired =
+          wiredFluidTerms.has(termKey(c.id, 'SA')) ||
+          wiredFluidTerms.has(termKey(c.id, 'SB'));
+        const tiltWired =
+          wiredFluidTerms.has(termKey(c.id, 'TA')) ||
+          wiredFluidTerms.has(termKey(c.id, 'TB'));
+
+        const liftRes = solveAxis('LA', 'LB', prevRt?.strokePct ?? 0, 32);
+        const shiftRes = solveAxis('SA', 'SB', prevRt?.sideShiftPct ?? 50, 42);
+        const tiltRes = solveAxis('TA', 'TB', prevRt?.tiltPct ?? 50, 42);
+
+        // Optional fallback to sibling cylinders if direct ports aren't wired
+        let liftPct = liftRes.pct;
+        let shiftPct = shiftRes.pct;
+        let tiltPct = tiltRes.pct;
+        if (!liftWired) {
+          const sibLift = components.find(
+            (x) => x.id !== c.id && (x.type === 'cylinder_double' || x.type === 'cylinder_single')
+          );
+          if (sibLift && nextCompRuntime[sibLift.id]) {
+            liftPct = nextCompRuntime[sibLift.id].strokePct ?? liftPct;
+          }
+        }
+        if (!shiftWired) {
+          const sibShift = components.find((x) => x.id !== c.id && x.type === 'hydraulic_sideshift_cyl');
+          if (sibShift && nextCompRuntime[sibShift.id]) {
+            shiftPct = nextCompRuntime[sibShift.id].strokePct ?? shiftPct;
+          }
+        }
+        if (!tiltWired) {
+          const sibTilt = components.find((x) => x.id !== c.id && x.type === 'hydraulic_tilt_cyl');
+          if (sibTilt && nextCompRuntime[sibTilt.id]) {
+            tiltPct = nextCompRuntime[sibTilt.id].strokePct ?? tiltPct;
+          }
+        }
+
+        if (liftRes.moving || shiftRes.moving || tiltRes.moving) {
+          anyCylinderMoving = true;
+        }
+        const bore = Math.max(10, c.props.boreMm ?? 80);
+        const areaExt = Math.PI * Math.pow(bore / 2000, 2);
+        const maxP = Math.max(liftRes.activeP, shiftRes.activeP, tiltRes.activeP);
+        rt.strokePct = liftPct;
+        rt.sideShiftPct = shiftPct;
+        rt.tiltPct = tiltPct;
+        rt.liftPressureBar = liftRes.activeP;
+        rt.shiftPressureBar = shiftRes.activeP;
+        rt.tiltPressureBar = tiltRes.activeP;
+        rt.pressureBar = maxP;
+        rt.forceKn = Number(((liftRes.activeP * 1e5 * areaExt) / 1000).toFixed(2));
+        rt.active = liftRes.pressurized || shiftRes.pressurized || tiltRes.pressurized;
+        rt.energized = rt.active;
+        rt.fluidMedium = 'oil';
         break;
       }
       case 'hydraulic_motor': {
@@ -2712,12 +3061,123 @@ export function stepSimulation(
         break;
       }
 
-      case 'plc_cpu': {
+      case 'plc_cpu':
+      case 'plc_logo':
+      case 'plc_schneider':
+      case 'plc_delta':
+      case 'plc_ab': {
         const pL = getTermPots(c.id, 'L+');
         const pM = getTermPots(c.id, 'M');
-        const hasDc24 = (pL.includes('P24') && pM.includes('N24')) || (pL.length > 0 && pM.length > 0);
-        rt.energized = Boolean(hasDc24);
-        rt.active = Boolean(hasDc24);
+        const power = measureVoltage(pL, pM);
+        const powered =
+          power.volts > 10 ||
+          (hasAnyLive(pL) && pM.some((p) => p === 'N' || p === 'N24' || p === 'N12' || p === 'N48'));
+        rt.appliedVoltage = power.volts;
+        rt.energized = powered;
+        rt.active = powered && c.props.runMode !== false;
+        rt.plcMemory = plcScanResults.get(c.id);
+        if (powered) {
+          addInjection(c.id, 'L+', getHotPotential(pL), rt.active ? 0.25 : 0.08);
+        }
+        break;
+      }
+
+      case 'hmi_touch': {
+        const p24 = getTermPots(c.id, '24V+');
+        const p0 = getTermPots(c.id, '0V');
+        const power = measureVoltage(p24, p0);
+        const powered = power.volts > 0 || (hasAnyLive(p24) && p0.length > 0);
+        rt.appliedVoltage = power.volts;
+        rt.energized = powered;
+        rt.active = powered;
+        break;
+      }
+
+      case 'programming_pc': {
+        const ethWired = wiredElectricKeys.has(termKey(c.id, 'ETH')) || wiredElectricKeys.has(termKey(c.id, 'USB'));
+        const anyPlcActive = Array.from(plcScanResults.values()).some((m) => m.scanCount > 0);
+        rt.energized = true;
+        rt.active = ethWired || anyPlcActive;
+        break;
+      }
+
+      case 'time_clock': {
+        const st = timeClockState.get(c.id);
+        rt.energized = Boolean(st?.powered);
+        rt.active = Boolean(st?.active);
+        rt.clockTimeSec = st?.clockSec ?? prevRt?.clockTimeSec ?? 8 * 3600;
+        break;
+      }
+
+      case 'hour_meter': {
+        const m = measureVoltage(getTermPots(c.id, 'A1'), getTermPots(c.id, 'A2'));
+        const powered = m.volts > 0;
+        rt.appliedVoltage = m.volts;
+        rt.energized = powered;
+        rt.active = powered;
+        const prevSec = prevRt?.elapsedSeconds ?? 0;
+        const prevClk = prevRt?.clockTimeSec ?? 10 * 3600 + 10 * 60;
+        rt.elapsedSeconds = powered ? Number((prevSec + dt).toFixed(2)) : prevSec;
+        rt.clockTimeSec = powered ? (prevClk + dt) % 86400 : prevClk;
+        break;
+      }
+
+      case 'digital_display': {
+        const pL = getTermPots(c.id, 'L');
+        const pN = getTermPots(c.id, 'N');
+        const power = measureVoltage(pL, pN);
+        const powered = power.volts > 0 || (hasAnyLive(pL) && pN.length > 0);
+        const inMeas = measureVoltage(getTermPots(c.id, 'IN+'), getTermPots(c.id, 'IN-'));
+        rt.energized = powered;
+        rt.active = powered;
+        const unit = c.props.displayUnit ?? 'V';
+        if (!powered) {
+          rt.voltageReadout = 0;
+          rt.displayValueStr = '---';
+        } else if (unit === 'V') {
+          const val = inMeas.volts > 0 ? inMeas.volts : power.volts;
+          rt.voltageReadout = val;
+          rt.displayValueStr = `${val.toFixed(0)}V`;
+        } else if (unit === 'A') {
+          let totalAmps = 0;
+          for (const other of components) {
+            if (other.id !== c.id) totalAmps = Math.max(totalAmps, nextCompRuntime[other.id]?.currentAmps ?? 0);
+          }
+          rt.voltageReadout = Number(totalAmps.toFixed(1));
+          rt.displayValueStr = `${totalAmps.toFixed(1)}A`;
+        } else if (unit === 'bar') {
+          let maxP = 0;
+          for (const other of components) {
+            maxP = Math.max(maxP, nextCompRuntime[other.id]?.pressureBar ?? 0);
+          }
+          rt.voltageReadout = Number(maxP.toFixed(1));
+          rt.displayValueStr = `${maxP.toFixed(1)}b`;
+        } else if (unit === 'RPM') {
+          let maxRpm = 0;
+          for (const other of components) {
+            maxRpm = Math.max(maxRpm, nextCompRuntime[other.id]?.rpm ?? 0);
+          }
+          rt.voltageReadout = maxRpm;
+          rt.displayValueStr = `${Math.round(maxRpm)}`;
+        } else if (unit === '°C') {
+          let maxT = 25;
+          for (const other of components) {
+            const t = nextCompRuntime[other.id]?.temperature;
+            if (typeof t === 'number' && t !== 25) maxT = Math.max(maxT, t);
+          }
+          rt.voltageReadout = Number(maxT.toFixed(0));
+          rt.displayValueStr = `${Math.round(maxT)}°C`;
+        } else {
+          let cnt = 0;
+          for (const m of plcScanResults.values()) {
+            cnt = Math.max(cnt, m.counters.C0?.cv ?? m.words.MW0 ?? 0);
+          }
+          for (const other of components) {
+            if (other.type === 'counter') cnt = Math.max(cnt, nextCompRuntime[other.id]?.count ?? 0);
+          }
+          rt.voltageReadout = cnt;
+          rt.displayValueStr = `${cnt}`;
+        }
         break;
       }
 
@@ -2778,9 +3238,23 @@ export function stepSimulation(
       case 'forklift_controller_48v': {
         const pPlus = getTermPots(c.id, 'B+');
         const pMinus = getTermPots(c.id, 'B-');
-        const has48v = (pPlus.includes('P48') && pMinus.includes('N48')) || (pPlus.length > 0 && pMinus.length > 0);
+        const pKey = getTermPots(c.id, 'KEY');
+        const pSeat = getTermPots(c.id, 'DEADMAN');
+        const pEstop = getTermPots(c.id, 'ESTOP');
+        const estopWired = wires.some(
+          (w) =>
+            (w.fromComponentId === c.id && w.fromTerminalId === 'ESTOP') ||
+            (w.toComponentId === c.id && w.toTerminalId === 'ESTOP')
+        );
+        const estopOk = !estopWired || hasAnyLive(pEstop);
+        const power = measureVoltage(pPlus, pMinus);
+        const has48v = power.volts === 48 || (pPlus.includes('P48') && pMinus.includes('N48'));
+        rt.appliedVoltage = power.volts;
         rt.energized = Boolean(has48v);
-        rt.active = Boolean(has48v);
+        rt.active = Boolean(has48v && hasAnyLive(pKey) && hasAnyLive(pSeat) && estopOk);
+        if (has48v) {
+          addInjection(c.id, 'B+', getHotPotential(pPlus), rt.active ? 0.6 : 0.12);
+        }
         break;
       }
     }
@@ -2836,11 +3310,17 @@ export function stepSimulation(
     terminalPotentials[k1] = p1;
     terminalPotentials[k2] = p2;
 
-    const live = p1.find((p) => LIVE_AC.includes(p) || p === 'P24' || p === 'P12');
+    const live = p1.find((p) => LIVE_AC.includes(p) || p === 'P48' || p === 'P24' || p === 'P12');
     if (live) {
       energizedWires[w.id] = live;
-    } else if (p1.includes('N') || p1.includes('N24') || p1.includes('N12')) {
-      energizedWires[w.id] = p1.includes('N') ? 'N' : p1.includes('N24') ? 'N24' : 'N12';
+    } else if (p1.includes('N') || p1.includes('N48') || p1.includes('N24') || p1.includes('N12')) {
+      energizedWires[w.id] = p1.includes('N')
+        ? 'N'
+        : p1.includes('N48')
+        ? 'N48'
+        : p1.includes('N24')
+        ? 'N24'
+        : 'N12';
     }
   }
 

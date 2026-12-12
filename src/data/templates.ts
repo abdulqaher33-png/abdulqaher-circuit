@@ -741,6 +741,145 @@ export const CIRCUIT_TEMPLATES: CircuitTemplate[] = [
     ],
   },
 
+  // === 13. SMART PLC INTEGRATED AUTOMATION STATION (3 LANGUAGES, SCREENS, CLOCKS & PC) ===
+  {
+    id: 'plc_all_languages_station',
+    titleAr: 'محطة أتمتة PLC متكاملة بجميع اللغات والشاشات والساعات',
+    subtitleAr: 'PLC سيمنز + شاشة HMI + شاشة رقمية + ساعة توقيت RTC + عداد ساعات تشغيل + كمبيوتر SCADA',
+    categoryAr: 'الميكاترونكس والتحكم المتقدم',
+    descriptionAr:
+      'نظام أتمتة صناعي متكامل يجمع وحدة PLC مبرمجة تدعم اللغات الثلاث (LAD السلمي، FBD كتل الدوال، ST النص المهيكل) مع شاشة لمس HMI تفاعلية، شاشة قياس رقمية Digital Panel Display، ساعة توقيت مبرمجة RTC Time Clock، عداد ساعات التشغيل التراكمي Hour Meter، ومحطة برمجة SCADA PC مع محرك وسير وصمام.',
+    components: [
+      { id: 'ps24', type: 'supply_dc24', tag: 'G1', label: 'تغذية 24V DC', x: 120, y: 90, rotation: 0, props: {} },
+      {
+        id: 'plc1',
+        type: 'plc_cpu',
+        tag: 'PLC1',
+        label: 'معالج Siemens S7-1200',
+        x: 440,
+        y: 220,
+        rotation: 0,
+        props: {
+          runMode: 'run',
+          plcBrand: 'siemens_s7_1200',
+          plcProgram: {
+            activeLanguage: 'lad',
+            brand: 'siemens_s7_1200',
+            rungs: [
+              {
+                id: 'r1',
+                comment: 'تشغيل المحرك عبر زر اللوحة أو شاشة HMI مع استمرارية وحماية',
+                contacts: [
+                  { id: 'c1', kind: 'NO', operand: 'I0.0' },
+                  { id: 'c2', kind: 'NC', operand: 'I0.1' },
+                ],
+                orBranch: [
+                  { id: 'c3', kind: 'NO', operand: 'Q0.0' },
+                  { id: 'c4', kind: 'NO', operand: 'M0' },
+                ],
+                coil: { kind: 'COIL', operand: 'Q0.0' },
+              },
+              {
+                id: 'r2',
+                comment: 'مؤقت تشغيل TON لمدة 3 ثوان لتفعيل صمام الفرز ومصباح البيان',
+                contacts: [{ id: 'c5', kind: 'NO', operand: 'Q0.0' }],
+                coil: { kind: 'TON', operand: 'T0', preset: 3 },
+              },
+              {
+                id: 'r3',
+                comment: 'مخرج المؤقت يغذي صمام الفرز Q0.1',
+                contacts: [{ id: 'c6', kind: 'TIMER_Q', operand: 'T0' }],
+                coil: { kind: 'COIL', operand: 'Q0.1' },
+              },
+              {
+                id: 'r4',
+                comment: 'إشارة ساعة التوقيت المجدولة I0.3 لتفعيل وضع الأتمتة المتقدم M2',
+                contacts: [{ id: 'c7', kind: 'NO', operand: 'I0.3' }],
+                coil: { kind: 'COIL', operand: 'M2' },
+              },
+            ],
+            fbdBlocks: [
+              { id: 'b1', type: 'OR', in1: 'I0.0', in2: 'M0' },
+              { id: 'b2', type: 'NOT', in1: 'I0.1' },
+              { id: 'b3', type: 'AND', in1: 'b1', in2: 'b2', outputTag: 'Q0.0' },
+              { id: 'b4', type: 'TON', in1: 'Q0.0', preset: 3, outputTag: 'Q0.1' },
+            ],
+            stCode: `(* برنامج محطة الأتمتة الذكية — يدعم LAD و FBD و ST *)
+(* التحكم عبر اللوحة وأزرار HMI اللمسية *)
+
+IF (I0.0 OR M0) AND NOT (I0.1 OR M1) THEN
+    Q0.0 := TRUE;  (* تشغيل المحرك الرئيسي *)
+ELSIF (I0.1 OR M1) THEN
+    Q0.0 := FALSE; (* إيقاف فوري *)
+END_IF;
+
+(* مؤقت تشغيل TON لمدة 3 ثوان لتشغيل مخرج الفرز Q0.1 *)
+TON(IN := Q0.0, PT := 3.0, Q => Q0.1);
+
+(* تفعيل علامة الأتمتة عند إغلاق تلامس ساعة التوقيت *)
+IF I0.3 THEN
+    M2 := TRUE;
+ELSE
+    M2 := FALSE;
+END_IF;`,
+          },
+        },
+      },
+      { id: 'hmi1', type: 'hmi_touch', tag: 'HMI1', label: 'شاشة اللمس 7" الصناعية', x: 740, y: 150, rotation: 0, props: {} },
+      { id: 'pc1', type: 'programming_pc', tag: 'PC1', label: 'محطة هندسة SCADA و PLC', x: 970, y: 150, rotation: 0, props: {} },
+      { id: 'disp1', type: 'digital_display', tag: 'DISP1', label: 'شاشة رقمية للسرعة والجهد', x: 740, y: 340, rotation: 0, props: { displayUnit: 'RPM' } },
+      { id: 'clk1', type: 'time_clock', tag: 'CLK1', label: 'ساعة توقيت مبرمجة RTC', x: 120, y: 240, rotation: 0, props: { clockStartHour: 8, clockStopHour: 17, clockSpeedMultiplier: 60 } },
+      { id: 'meter1', type: 'hour_meter', tag: 'HM1', label: 'عداد ساعات تشغيل تراكمي', x: 740, y: 490, rotation: 0, props: {} },
+      { id: 'sb_start', type: 'pushbutton_no', tag: 'SB1', label: 'زر تشغيل اللوحة', x: 120, y: 380, rotation: 0, props: {} },
+      { id: 'sb_stop', type: 'pushbutton_no', tag: 'SB2', label: 'زر إيقاف اللوحة', x: 120, y: 500, rotation: 0, props: {} },
+      { id: 'km_m', type: 'contactor_coil', tag: 'KM1', label: 'كنتاكتور المحرك الرئيسي', x: 440, y: 460, rotation: 0, props: { coilVoltage: '24V DC' } },
+      { id: 'hl_run', type: 'pilot_lamp', tag: 'HL1', label: 'لمبة دوران المحرك', x: 570, y: 460, rotation: 0, props: { lampColor: 'green' } },
+      { id: 'yv_sort', type: 'solenoid_valve', tag: 'YV1', label: 'صمام فرز المنتجات', x: 440, y: 600, rotation: 0, props: { coilVoltage: '24V DC' } },
+      { id: 'hl_sort', type: 'pilot_lamp', tag: 'HL2', label: 'بيان تشغيل الفرز', x: 570, y: 600, rotation: 0, props: { lampColor: 'amber' } },
+    ],
+    wires: [
+      // 24V DC Power Rails to PLC
+      { id: 'w1', fromComponentId: 'ps24', fromTerminalId: 'P24', toComponentId: 'plc1', toTerminalId: 'L+', wireType: 'control' },
+      { id: 'w2', fromComponentId: 'ps24', fromTerminalId: 'N24', toComponentId: 'plc1', toTerminalId: 'M', wireType: 'N' },
+      { id: 'w3', fromComponentId: 'ps24', fromTerminalId: 'P24', toComponentId: 'plc1', toTerminalId: '1L', wireType: 'control', waypoints: [{ x: 120, y: 150 }, { x: 340, y: 150 }, { x: 340, y: 320 }, { x: 380, y: 320 }] },
+
+      // Pushbutton inputs to PLC DI
+      { id: 'w4', fromComponentId: 'ps24', fromTerminalId: 'P24', toComponentId: 'sb_start', toTerminalId: '3', wireType: 'control', waypoints: [{ x: 80, y: 130 }, { x: 80, y: 340 }, { x: 120, y: 340 }] },
+      { id: 'w5', fromComponentId: 'sb_start', fromTerminalId: '4', toComponentId: 'plc1', toTerminalId: 'I0.0', wireType: 'control', waypoints: [{ x: 120, y: 420 }, { x: 280, y: 420 }, { x: 280, y: 140 }, { x: 410, y: 140 }] },
+      { id: 'w6', fromComponentId: 'ps24', fromTerminalId: 'P24', toComponentId: 'sb_stop', toTerminalId: '3', wireType: 'control', waypoints: [{ x: 80, y: 130 }, { x: 80, y: 460 }, { x: 120, y: 460 }] },
+      { id: 'w7', fromComponentId: 'sb_stop', fromTerminalId: '4', toComponentId: 'plc1', toTerminalId: 'I0.1', wireType: 'control', waypoints: [{ x: 120, y: 540 }, { x: 300, y: 540 }, { x: 300, y: 150 }, { x: 430, y: 150 }] },
+
+      // Time Clock power and schedule output to PLC DI I0.3
+      { id: 'w8', fromComponentId: 'ps24', fromTerminalId: 'P24', toComponentId: 'clk1', toTerminalId: 'L', wireType: 'control', waypoints: [{ x: 100, y: 130 }, { x: 100, y: 200 }] },
+      { id: 'w9', fromComponentId: 'ps24', fromTerminalId: 'N24', toComponentId: 'clk1', toTerminalId: 'N', wireType: 'N', waypoints: [{ x: 140, y: 130 }, { x: 140, y: 200 }] },
+      { id: 'w10', fromComponentId: 'ps24', fromTerminalId: 'P24', toComponentId: 'clk1', toTerminalId: 'COM', wireType: 'control', waypoints: [{ x: 100, y: 130 }, { x: 100, y: 280 }] },
+      { id: 'w11', fromComponentId: 'clk1', fromTerminalId: 'NO', toComponentId: 'plc1', toTerminalId: 'I0.3', wireType: 'control', waypoints: [{ x: 160, y: 280 }, { x: 320, y: 280 }, { x: 320, y: 170 }, { x: 470, y: 170 }] },
+
+      // Digital Output Q0.0 (Main Motor KM1 & Pilot Lamp & Hour Meter & Digital Display)
+      { id: 'w12', fromComponentId: 'plc1', fromTerminalId: 'Q0.0', toComponentId: 'km_m', toTerminalId: 'A1', wireType: 'control' },
+      { id: 'w13', fromComponentId: 'km_m', fromTerminalId: 'A1', toComponentId: 'hl_run', toTerminalId: 'X1', wireType: 'control' },
+      { id: 'w14', fromComponentId: 'km_m', fromTerminalId: 'A1', toComponentId: 'meter1', toTerminalId: '1', wireType: 'control', waypoints: [{ x: 440, y: 460 }, { x: 670, y: 460 }, { x: 670, y: 490 }] },
+      { id: 'w15', fromComponentId: 'km_m', fromTerminalId: 'A1', toComponentId: 'disp1', toTerminalId: 'V+', wireType: 'control', waypoints: [{ x: 440, y: 460 }, { x: 670, y: 460 }, { x: 670, y: 340 }] },
+
+      // Digital Output Q0.1 (Sorting Valve YV1 & Pilot Lamp HL2)
+      { id: 'w16', fromComponentId: 'plc1', fromTerminalId: 'Q0.1', toComponentId: 'yv_sort', toTerminalId: 'A1', wireType: 'control', waypoints: [{ x: 440, y: 320 }, { x: 400, y: 320 }, { x: 400, y: 600 }] },
+      { id: 'w17', fromComponentId: 'yv_sort', fromTerminalId: 'A1', toComponentId: 'hl_sort', toTerminalId: 'X1', wireType: 'control' },
+
+      // DC 0V Neutral Return
+      { id: 'w18', fromComponentId: 'ps24', fromTerminalId: 'N24', toComponentId: 'km_m', toTerminalId: 'A2', wireType: 'N', waypoints: [{ x: 220, y: 130 }, { x: 220, y: 500 }, { x: 440, y: 500 }] },
+      { id: 'w19', fromComponentId: 'km_m', fromTerminalId: 'A2', toComponentId: 'hl_run', toTerminalId: 'X2', wireType: 'N' },
+      { id: 'w20', fromComponentId: 'km_m', fromTerminalId: 'A2', toComponentId: 'meter1', toTerminalId: '2', wireType: 'N', waypoints: [{ x: 440, y: 500 }, { x: 670, y: 500 }, { x: 670, y: 530 }] },
+      { id: 'w21', fromComponentId: 'km_m', fromTerminalId: 'A2', toComponentId: 'disp1', toTerminalId: 'V-', wireType: 'N', waypoints: [{ x: 440, y: 500 }, { x: 670, y: 500 }, { x: 670, y: 380 }] },
+      { id: 'w22', fromComponentId: 'km_m', fromTerminalId: 'A2', toComponentId: 'yv_sort', toTerminalId: 'A2', wireType: 'N', waypoints: [{ x: 440, y: 500 }, { x: 440, y: 640 }] },
+      { id: 'w23', fromComponentId: 'yv_sort', fromTerminalId: 'A2', toComponentId: 'hl_sort', toTerminalId: 'X2', wireType: 'N' },
+
+      // Ethernet & HMI / SCADA Workstation Bus
+      { id: 'w24', fromComponentId: 'ps24', fromTerminalId: 'P24', toComponentId: 'hmi1', toTerminalId: '24V+', wireType: 'control', waypoints: [{ x: 120, y: 40 }, { x: 695, y: 40 }] },
+      { id: 'w25', fromComponentId: 'ps24', fromTerminalId: 'N24', toComponentId: 'hmi1', toTerminalId: '0V', wireType: 'N', waypoints: [{ x: 140, y: 30 }, { x: 740, y: 30 }] },
+      { id: 'w26', fromComponentId: 'hmi1', fromTerminalId: 'ETH', toComponentId: 'pc1', toTerminalId: 'ETH', wireType: 'control', waypoints: [{ x: 785, y: 230 }, { x: 970, y: 230 }] },
+    ],
+  },
+
   // === 13. ELECTRIC HOIST & CRANE WITH BRAKE & DUAL LIMITS ===
   {
     id: 'electric_hoist_crane',
@@ -998,77 +1137,220 @@ export const CIRCUIT_TEMPLATES: CircuitTemplate[] = [
   {
     id: 'toyota_forklift_48v',
     titleAr: 'رافعة هيدروليكية تويوتا شوكية على بطاريات 48 فولت',
-    subtitleAr: 'حزمة بطاريات جر 48V + كمبيوتر Toyota SAS + مضخة رفع هيدروليكية 180 Bar + صاري رفع وإمالة',
+    subtitleAr: 'حزمة بطاريات 48V + كمبيوتر Toyota SAS + 3 صمامات هيدروليك + سكاكين رفع (أعلى/جنب/إمالة)',
     categoryAr: 'الميكاترونكس والتحكم المتقدم',
     descriptionAr:
-      'الدائرة الهيدروليكية والكهربائية الشاملة لرافعة شوكية تويوتا الكهربائية الأصلية (Toyota 8FB Series 48V): تغذية من بطارية جر 48V، حماية فيوز 250A، زر فصل طوارئ ميكانيكي، كمبيوتر الأمان الفعال Toyota SAS، مضخة هيدروليك الرفع، صمام توجيه هيدروليكي 4/3 بمركز مغلق، أسطوانة الرفع الرئيسية للصاري وأسطوانة إمالة الصاري للأمام والخلف.',
+      'الدائرة الكهربائية والهيدروليكية الكاملة لرافعة شوكية تويوتا الكهربائية (Toyota 8FB 48V): بطارية جر 48V، مفتاح طوارئ وفيوز 250A، سويتش مفتاح التشغيل وحساس المقعد (Deadman)، كمبيوتر الأمان Toyota SAS، مضخة هيدروليك 185 بار مع صمام أمان وساعة ضغط، وثلاثة أذرع وصمامات هيدروليك 4/3 مستقلة لتحريك سكاكين الرفع (رفع للأعلى/تنزيل، إزاحة للجنب يمين/يسار، وإمالة الصاري للأمام/الخلف).',
     components: [
-      { id: 'gb1', type: 'supply_dc48', tag: 'GB1', label: 'بطارية تويوتا 48V (600Ah)', x: 160, y: 80, rotation: 0, props: {} },
-      { id: 'es_main', type: 'estop_nc', tag: 'EMG', label: 'مفتاح فصل طوارئ البطارية', x: 160, y: 190, rotation: 0, props: {} },
-      { id: 'f1', type: 'fuse', tag: 'FU1', label: 'فيوز رئيسي 250A', x: 160, y: 300, rotation: 0, props: { tripCurrent: 250 } },
+      // 48V Traction Battery & Main Protection (Left Column)
+      { id: 'gb1', type: 'supply_dc48', tag: 'GB1', label: 'بطارية تويوتا 48V (600Ah)', x: 120, y: 80, rotation: 0, props: {} },
+      { id: 'es_main', type: 'estop_nc', tag: 'EMG', label: 'مفتاح فصل طوارئ البطارية', x: 120, y: 210, rotation: 0, props: {} },
+      { id: 'f1', type: 'fuse', tag: 'FU1', label: 'فيوز رئيسي 250A', x: 120, y: 330, rotation: 0, props: { tripCurrent: 250 } },
 
-      // ECU & Control
-      { id: 'ecu1', type: 'forklift_controller_48v', tag: 'ECU1', label: 'كمبيوتر Toyota SAS', x: 440, y: 220, rotation: 0, props: { runMode: true } },
-      { id: 'sw_key', type: 'selector_switch', tag: 'KEY', label: 'سويتش مفتاح التشغيل', x: 440, y: 80, rotation: 0, props: {} },
-      { id: 'sb_seat', type: 'pushbutton_no', tag: 'SEAT', label: 'حساس مقعد السائق (Deadman)', x: 620, y: 80, rotation: 0, props: {} },
-      { id: 'hl_sas', type: 'pilot_lamp', tag: 'HL_SAS', label: 'بيان نظام SAS نشط', x: 780, y: 80, rotation: 0, props: { lampColor: 'green' } },
-      { id: 'hl_lift', type: 'pilot_lamp', tag: 'HL_PMP', label: 'بيان تشغيل مضخة الرفع', x: 440, y: 390, rotation: 0, props: { lampColor: 'amber' } },
+      // Cabin Ignition, Deadman Seat Switch & Indicators (Top Row)
+      { id: 'sw_key', type: 'selector_switch', tag: 'KEY', label: 'مفتاح الكونتاكت (KEY)', x: 340, y: 80, rotation: 0, props: { initialPos: 1 } },
+      { id: 'sb_seat', type: 'limit_switch_no', tag: 'SEAT', label: 'حساس مقعد السائق (Deadman)', x: 490, y: 80, rotation: 0, props: { initialOn: true } },
+      { id: 'hl_sas', type: 'pilot_lamp', tag: 'HL_SAS', label: 'بيان نظام SAS نشط', x: 640, y: 80, rotation: 0, props: { lampColor: 'green' } },
+      { id: 'hl_pmp', type: 'pilot_lamp', tag: 'HL_PMP', label: 'بيان مضخة الهيدروليك 48V', x: 780, y: 80, rotation: 0, props: { lampColor: 'amber' } },
 
-      // Hydraulic System
-      { id: 'tank_hyd', type: 'hydraulic_tank', tag: 'HTK1', label: 'خزان الزيت الهيدروليكي', x: 100, y: 460, rotation: 0, props: {} },
-      { id: 'pmp_hyd', type: 'hydraulic_pump', tag: 'PMP1', label: 'مضخة هيدروليك الرفع 48V', x: 260, y: 460, rotation: 0, props: { maxPressureBar: 180 } },
-      { id: 'prv1', type: 'pressure_relief_valve', tag: 'PRV1', label: 'صمام أمان 175 Bar', x: 260, y: 590, rotation: 0, props: { setPressureBar: 175 } },
-      { id: 'pg_mast', type: 'pressure_gauge', tag: 'PG1', label: 'ساعة ضغط هيدروليك الصاري', x: 420, y: 590, rotation: 0, props: { maxPressureBar: 250 } },
-      { id: 'hv_mast', type: 'valve_4_3_hyd', tag: 'HV1', label: 'صمام هيدروليكي توجيه الصاري', x: 600, y: 460, rotation: 0, props: { coilVoltage: '48V DC' } },
+      // Toyota SAS 48V ECU
+      { id: 'ecu1', type: 'forklift_controller_48v', tag: 'ECU1', label: 'كمبيوتر Toyota SAS 48V', x: 430, y: 260, rotation: 0, props: { runMode: true } },
 
-      // Mast Actuators
-      { id: 'cyl_lift', type: 'cylinder_double', tag: 'CYL_LIFT', label: 'أسطوانة صاري الرفع الرئيسي', x: 840, y: 400, rotation: 0, props: { boreMm: 70, strokeMm: 450 } },
-      { id: 'cyl_tilt', type: 'hydraulic_tilt_cyl', tag: 'CYL_TILT', label: 'أسطوانة إمالة الصاري للأمام/الخلف', x: 840, y: 560, rotation: 0, props: { boreMm: 63, strokeMm: 200 } },
+      // 3 Cabin Hydraulic Lever Switches (Lift, Side-Shift, Tilt)
+      { id: 'sa_lift', type: 'selector_switch', tag: 'SA_LIFT', label: 'ذراع الرفع (1:أعلى / 2:تنزيل)', x: 340, y: 410, rotation: 0, props: { initialPos: 0 } },
+      { id: 'sa_shift', type: 'selector_switch', tag: 'SA_SHIFT', label: 'ذراع الجنب (1:يمين / 2:يسار)', x: 560, y: 410, rotation: 0, props: { initialPos: 0 } },
+      { id: 'sa_tilt', type: 'selector_switch', tag: 'SA_TILT', label: 'ذراع الإمالة (1:أمام / 2:خلف)', x: 780, y: 410, rotation: 0, props: { initialPos: 0 } },
+
+      // Hydraulic Power Unit (Pump, Tank, Relief Valve, Gauge)
+      { id: 'pmp_hyd', type: 'hydraulic_pump', tag: 'PMP1', label: 'مضخة هيدروليك 48V DC', x: 120, y: 510, rotation: 0, props: { ratedPowerKw: 8.5, maxPressureBar: 185, flowLpm: 35 } },
+      { id: 'tank_hyd', type: 'hydraulic_tank', tag: 'HTK1', label: 'خزان الزيت الهيدروليكي', x: 120, y: 680, rotation: 0, props: {} },
+      { id: 'prv1', type: 'pressure_relief_valve', tag: 'PRV1', label: 'صمام أمان 175 Bar', x: 240, y: 560, rotation: 0, props: { setPressureBar: 175 } },
+      { id: 'pg_mast', type: 'pressure_gauge', tag: 'PG1', label: 'ساعة ضغط الزيت الرئيسي', x: 240, y: 680, rotation: 0, props: { maxPressureBar: 250 } },
+
+      // 3-Spool 4/3 Hydraulic Directional Valve Manifold Bank
+      { id: 'hv_lift', type: 'valve_4_3_hyd', tag: 'HV_LIFT', label: 'صمام الرفع العمودي 4/3', x: 380, y: 590, rotation: 0, props: { coilVoltage: '48V DC' } },
+      { id: 'hv_shift', type: 'valve_4_3_hyd', tag: 'HV_SHIFT', label: 'صمام الإزاحة الجانبية 4/3', x: 600, y: 590, rotation: 0, props: { coilVoltage: '48V DC' } },
+      { id: 'hv_tilt', type: 'valve_4_3_hyd', tag: 'HV_TILT', label: 'صمام إمالة الصاري 4/3', x: 820, y: 590, rotation: 0, props: { coilVoltage: '48V DC' } },
+
+      // Realistic Toyota 8FB Forklift Mast, Carriage & 3-Axis Forks
+      { id: 'fork1', type: 'forklift_mast_forks', tag: 'FORK1', label: 'صاري وسكاكين الرفع تويوتا (رفع / جنب / إمالة)', x: 1070, y: 210, rotation: 0, props: { boreMm: 80, rodMm: 45, strokeMm: 4500, loadFactor: 1 } },
     ],
     wires: [
-      // 48V Battery Power Line -> Estop -> Fuse -> ECU B+
-      { id: 'w1', fromComponentId: 'gb1', fromTerminalId: 'P48', toComponentId: 'es_main', toTerminalId: '1', wireType: 'control' },
+      // 48V Main Battery -> E-Stop -> 250A Fuse -> ECU B+ & ESTOP
+      { id: 'w1', fromComponentId: 'gb1', fromTerminalId: 'P48', toComponentId: 'es_main', toTerminalId: '1', wireType: 'control', waypoints: [{ x: 85, y: 145 }, { x: 120, y: 145 }] },
       { id: 'w2', fromComponentId: 'es_main', fromTerminalId: '2', toComponentId: 'f1', toTerminalId: '1', wireType: 'control' },
-      { id: 'w3', fromComponentId: 'f1', fromTerminalId: '2', toComponentId: 'ecu1', toTerminalId: 'B+', wireType: 'control', waypoints: [{ x: 160, y: 350 }, { x: 370, y: 350 }, { x: 370, y: 160 }] },
-      { id: 'w4', fromComponentId: 'gb1', fromTerminalId: 'N48', toComponentId: 'ecu1', toTerminalId: 'B-', wireType: 'N', waypoints: [{ x: 195, y: 120 }, { x: 395, y: 120 }, { x: 395, y: 160 }] },
+      { id: 'w3', fromComponentId: 'f1', fromTerminalId: '2', toComponentId: 'ecu1', toTerminalId: 'B+', wireType: 'control', waypoints: [{ x: 120, y: 385 }, { x: 250, y: 385 }, { x: 250, y: 175 }, { x: 360, y: 175 }] },
+      { id: 'w4', fromComponentId: 'f1', fromTerminalId: '2', toComponentId: 'ecu1', toTerminalId: 'ESTOP', wireType: 'control', waypoints: [{ x: 120, y: 385 }, { x: 250, y: 385 }, { x: 250, y: 175 }, { x: 500, y: 175 }] },
+      { id: 'w5', fromComponentId: 'gb1', fromTerminalId: 'N48', toComponentId: 'ecu1', toTerminalId: 'B-', wireType: 'N', waypoints: [{ x: 155, y: 155 }, { x: 385, y: 155 }] },
 
-      // Key Switch Ignition & Seat Sensor
-      { id: 'w5', fromComponentId: 'f1', fromTerminalId: '2', toComponentId: 'sw_key', toTerminalId: 'COM', wireType: 'control', waypoints: [{ x: 160, y: 330 }, { x: 340, y: 330 }, { x: 340, y: 40 }, { x: 440, y: 40 }] },
-      { id: 'w6', fromComponentId: 'sw_key', fromTerminalId: 'P1', toComponentId: 'ecu1', toTerminalId: 'KEY', wireType: 'control' },
-      { id: 'w7', fromComponentId: 'sw_key', fromTerminalId: 'P1', toComponentId: 'sb_seat', toTerminalId: '3', wireType: 'control', waypoints: [{ x: 420, y: 130 }, { x: 580, y: 130 }, { x: 580, y: 40 }, { x: 620, y: 40 }] },
-      { id: 'w8', fromComponentId: 'sb_seat', fromTerminalId: '4', toComponentId: 'ecu1', toTerminalId: 'DEADMAN', wireType: 'control', waypoints: [{ x: 620, y: 130 }, { x: 485, y: 130 }, { x: 485, y: 160 }] },
+      // Key Ignition & Seat Deadman Safety Loop
+      { id: 'w6', fromComponentId: 'f1', fromTerminalId: '2', toComponentId: 'sw_key', toTerminalId: 'COM', wireType: 'control', waypoints: [{ x: 120, y: 385 }, { x: 250, y: 385 }, { x: 250, y: 20 }, { x: 340, y: 20 }] },
+      { id: 'w7', fromComponentId: 'sw_key', fromTerminalId: 'P1', toComponentId: 'ecu1', toTerminalId: 'KEY', wireType: 'control', waypoints: [{ x: 320, y: 140 }, { x: 415, y: 140 }] },
+      { id: 'w8', fromComponentId: 'sw_key', fromTerminalId: 'P1', toComponentId: 'sb_seat', toTerminalId: '13', wireType: 'control', waypoints: [{ x: 320, y: 140 }, { x: 420, y: 140 }, { x: 420, y: 25 }, { x: 490, y: 25 }] },
+      { id: 'w9', fromComponentId: 'sb_seat', fromTerminalId: '14', toComponentId: 'ecu1', toTerminalId: 'DEADMAN', wireType: 'control', waypoints: [{ x: 490, y: 140 }, { x: 475, y: 140 }] },
 
-      // SAS Indicator Lamp
-      { id: 'w9', fromComponentId: 'sw_key', fromTerminalId: 'P1', toComponentId: 'hl_sas', toTerminalId: 'X1', wireType: 'control', waypoints: [{ x: 420, y: 130 }, { x: 740, y: 130 }, { x: 740, y: 40 }, { x: 780, y: 40 }] },
-      { id: 'w10', fromComponentId: 'hl_sas', fromTerminalId: 'X2', toComponentId: 'ecu1', toTerminalId: 'B-', wireType: 'N', waypoints: [{ x: 780, y: 120 }, { x: 395, y: 120 }] },
+      // SAS Ready & Pump Active Indicator Lamps
+      { id: 'w10', fromComponentId: 'sw_key', fromTerminalId: 'P1', toComponentId: 'hl_sas', toTerminalId: 'X1', wireType: 'control', waypoints: [{ x: 320, y: 140 }, { x: 420, y: 140 }, { x: 420, y: 25 }, { x: 640, y: 25 }] },
+      { id: 'w11', fromComponentId: 'hl_sas', fromTerminalId: 'X2', toComponentId: 'ecu1', toTerminalId: 'B-', wireType: 'N', waypoints: [{ x: 640, y: 155 }, { x: 385, y: 155 }] },
+      { id: 'w12', fromComponentId: 'ecu1', fromTerminalId: 'PUMP_OUT', toComponentId: 'hl_pmp', toTerminalId: 'X1', wireType: 'control', waypoints: [{ x: 380, y: 340 }, { x: 705, y: 340 }, { x: 705, y: 25 }, { x: 780, y: 25 }] },
+      { id: 'w13', fromComponentId: 'hl_pmp', fromTerminalId: 'X2', toComponentId: 'ecu1', toTerminalId: 'B-', wireType: 'N', waypoints: [{ x: 780, y: 155 }, { x: 385, y: 155 }] },
 
-      // Hydraulic Pump Motor Output from ECU
-      { id: 'w11', fromComponentId: 'ecu1', fromTerminalId: 'PUMP_OUT', toComponentId: 'pmp_hyd', toTerminalId: 'L', wireType: 'control', waypoints: [{ x: 390, y: 300 }, { x: 260, y: 300 }, { x: 260, y: 420 }] },
-      { id: 'w12', fromComponentId: 'ecu1', fromTerminalId: 'B-', toComponentId: 'pmp_hyd', toTerminalId: 'N', wireType: 'N', waypoints: [{ x: 395, y: 120 }, { x: 300, y: 120 }, { x: 300, y: 420 }] },
-      { id: 'w13', fromComponentId: 'ecu1', fromTerminalId: 'PUMP_OUT', toComponentId: 'hl_lift', toTerminalId: 'X1', wireType: 'control', waypoints: [{ x: 390, y: 300 }, { x: 440, y: 300 }, { x: 440, y: 350 }] },
-      { id: 'w14', fromComponentId: 'hl_lift', fromTerminalId: 'X2', toComponentId: 'ecu1', toTerminalId: 'B-', wireType: 'N', waypoints: [{ x: 440, y: 430 }, { x: 395, y: 430 }, { x: 395, y: 160 }] },
+      // ECU -> 48V Hydraulic Pump Motor Power
+      { id: 'w14', fromComponentId: 'ecu1', fromTerminalId: 'PUMP_OUT', toComponentId: 'pmp_hyd', toTerminalId: 'L', wireType: 'control', waypoints: [{ x: 380, y: 340 }, { x: 215, y: 340 }, { x: 215, y: 445 }, { x: 80, y: 445 }] },
+      { id: 'w15', fromComponentId: 'ecu1', fromTerminalId: 'B-', toComponentId: 'pmp_hyd', toTerminalId: 'N', wireType: 'N', waypoints: [{ x: 385, y: 155 }, { x: 230, y: 155 }, { x: 230, y: 455 }, { x: 120, y: 455 }] },
 
-      // Hydraulic Piping: Tank -> Pump -> PRV -> Valve
-      { id: 'w15', fromComponentId: 'tank_hyd', fromTerminalId: 'OUT', toComponentId: 'pmp_hyd', toTerminalId: 'T', wireType: 'hydraulic' },
-      { id: 'w16', fromComponentId: 'pmp_hyd', fromTerminalId: 'P', toComponentId: 'prv1', toTerminalId: 'P', wireType: 'hydraulic', waypoints: [{ x: 260, y: 520 }, { x: 240, y: 520 }, { x: 240, y: 630 }, { x: 260, y: 630 }] },
-      { id: 'w17', fromComponentId: 'prv1', fromTerminalId: 'T', toComponentId: 'tank_hyd', toTerminalId: 'RET', wireType: 'hydraulic', waypoints: [{ x: 280, y: 630 }, { x: 100, y: 630 }] },
-      { id: 'w18', fromComponentId: 'pmp_hyd', fromTerminalId: 'P', toComponentId: 'pg_mast', toTerminalId: 'P', wireType: 'hydraulic', waypoints: [{ x: 260, y: 520 }, { x: 420, y: 520 }] },
-      { id: 'w19', fromComponentId: 'pmp_hyd', fromTerminalId: 'P', toComponentId: 'hv_mast', toTerminalId: 'P', wireType: 'hydraulic', waypoints: [{ x: 260, y: 520 }, { x: 580, y: 520 }] },
-      { id: 'w20', fromComponentId: 'hv_mast', fromTerminalId: 'T', toComponentId: 'tank_hyd', toTerminalId: 'RET', wireType: 'hydraulic', waypoints: [{ x: 620, y: 520 }, { x: 620, y: 640 }, { x: 100, y: 640 }] },
+      // ECU Valve Enable -> 3 Cabin Lever Switches (COM)
+      { id: 'w16', fromComponentId: 'ecu1', fromTerminalId: 'LIFT_VALVE', toComponentId: 'sa_lift', toTerminalId: 'COM', wireType: 'control', waypoints: [{ x: 415, y: 350 }, { x: 340, y: 350 }] },
+      { id: 'w17', fromComponentId: 'ecu1', fromTerminalId: 'LIFT_VALVE', toComponentId: 'sa_shift', toTerminalId: 'COM', wireType: 'control', waypoints: [{ x: 415, y: 350 }, { x: 560, y: 350 }] },
+      { id: 'w18', fromComponentId: 'ecu1', fromTerminalId: 'LIFT_VALVE', toComponentId: 'sa_tilt', toTerminalId: 'COM', wireType: 'control', waypoints: [{ x: 415, y: 350 }, { x: 780, y: 350 }] },
 
-      // Hydraulic Lines to Mast Lift Cylinder
-      { id: 'w21', fromComponentId: 'hv_mast', fromTerminalId: 'A', toComponentId: 'cyl_lift', toTerminalId: 'A', wireType: 'hydraulic', waypoints: [{ x: 580, y: 400 }, { x: 780, y: 400 }, { x: 780, y: 440 }] },
-      { id: 'w22', fromComponentId: 'hv_mast', fromTerminalId: 'B', toComponentId: 'cyl_lift', toTerminalId: 'B', wireType: 'hydraulic', waypoints: [{ x: 620, y: 400 }, { x: 880, y: 400 }, { x: 880, y: 440 }] },
+      // Lever Switches -> 3x 4/3 Solenoid Coils (A/B directions)
+      { id: 'w19', fromComponentId: 'sa_lift', fromTerminalId: 'P1', toComponentId: 'hv_lift', toTerminalId: 'Y1A', wireType: 'control', waypoints: [{ x: 320, y: 495 }, { x: 320, y: 550 }] },
+      { id: 'w20', fromComponentId: 'sa_lift', fromTerminalId: 'P2', toComponentId: 'hv_lift', toTerminalId: 'Y2A', wireType: 'control', waypoints: [{ x: 360, y: 495 }, { x: 440, y: 495 }] },
+      { id: 'w21', fromComponentId: 'sa_shift', fromTerminalId: 'P1', toComponentId: 'hv_shift', toTerminalId: 'Y1A', wireType: 'control', waypoints: [{ x: 540, y: 495 }, { x: 540, y: 550 }] },
+      { id: 'w22', fromComponentId: 'sa_shift', fromTerminalId: 'P2', toComponentId: 'hv_shift', toTerminalId: 'Y2A', wireType: 'control', waypoints: [{ x: 580, y: 495 }, { x: 660, y: 495 }] },
+      { id: 'w23', fromComponentId: 'sa_tilt', fromTerminalId: 'P1', toComponentId: 'hv_tilt', toTerminalId: 'Y1A', wireType: 'control', waypoints: [{ x: 760, y: 495 }, { x: 760, y: 550 }] },
+      { id: 'w24', fromComponentId: 'sa_tilt', fromTerminalId: 'P2', toComponentId: 'hv_tilt', toTerminalId: 'Y2A', wireType: 'control', waypoints: [{ x: 800, y: 495 }, { x: 880, y: 495 }] },
 
-      // Hydraulic Lines to Mast Tilt Cylinder
-      { id: 'w23', fromComponentId: 'hv_mast', fromTerminalId: 'A', toComponentId: 'cyl_tilt', toTerminalId: 'A', wireType: 'hydraulic', waypoints: [{ x: 580, y: 400 }, { x: 740, y: 400 }, { x: 740, y: 600 }, { x: 790, y: 600 }] },
-      { id: 'w24', fromComponentId: 'hv_mast', fromTerminalId: 'B', toComponentId: 'cyl_tilt', toTerminalId: 'B', wireType: 'hydraulic', waypoints: [{ x: 620, y: 400 }, { x: 760, y: 400 }, { x: 760, y: 600 }, { x: 890, y: 600 }] },
+      // 48V Return (B-) Bus to All 6 Valve Solenoids
+      { id: 'w25', fromComponentId: 'pmp_hyd', fromTerminalId: 'N', toComponentId: 'hv_lift', toTerminalId: 'Y1B', wireType: 'N', waypoints: [{ x: 120, y: 455 }, { x: 290, y: 455 }, { x: 290, y: 650 }, { x: 320, y: 650 }] },
+      { id: 'w26', fromComponentId: 'hv_lift', fromTerminalId: 'Y1B', toComponentId: 'hv_lift', toTerminalId: 'Y2B', wireType: 'N', waypoints: [{ x: 320, y: 650 }, { x: 440, y: 650 }] },
+      { id: 'w27', fromComponentId: 'hv_lift', fromTerminalId: 'Y2B', toComponentId: 'hv_shift', toTerminalId: 'Y1B', wireType: 'N', waypoints: [{ x: 440, y: 650 }, { x: 540, y: 650 }] },
+      { id: 'w28', fromComponentId: 'hv_shift', fromTerminalId: 'Y1B', toComponentId: 'hv_shift', toTerminalId: 'Y2B', wireType: 'N', waypoints: [{ x: 540, y: 650 }, { x: 660, y: 650 }] },
+      { id: 'w29', fromComponentId: 'hv_shift', fromTerminalId: 'Y2B', toComponentId: 'hv_tilt', toTerminalId: 'Y1B', wireType: 'N', waypoints: [{ x: 660, y: 650 }, { x: 760, y: 650 }] },
+      { id: 'w30', fromComponentId: 'hv_tilt', fromTerminalId: 'Y1B', toComponentId: 'hv_tilt', toTerminalId: 'Y2B', wireType: 'N', waypoints: [{ x: 760, y: 650 }, { x: 880, y: 650 }] },
 
-      // ECU Solenoid Pilot Control
-      { id: 'w25', fromComponentId: 'ecu1', fromTerminalId: 'LIFT_VALVE', toComponentId: 'hv_mast', toTerminalId: 'Y1A', wireType: 'control', waypoints: [{ x: 425, y: 280 }, { x: 540, y: 280 }, { x: 540, y: 420 }] },
-      { id: 'w26', fromComponentId: 'ecu1', fromTerminalId: 'TILT_FWD', toComponentId: 'hv_mast', toTerminalId: 'Y2A', wireType: 'control', waypoints: [{ x: 460, y: 280 }, { x: 660, y: 280 }, { x: 660, y: 420 }] },
-      { id: 'w27', fromComponentId: 'ecu1', fromTerminalId: 'B-', toComponentId: 'hv_mast', toTerminalId: 'Y1B', wireType: 'N', waypoints: [{ x: 395, y: 120 }, { x: 540, y: 120 }, { x: 540, y: 500 }] },
-      { id: 'w28', fromComponentId: 'hv_mast', fromTerminalId: 'Y1B', toComponentId: 'hv_mast', toTerminalId: 'Y2B', wireType: 'N', waypoints: [{ x: 540, y: 500 }, { x: 660, y: 500 }] },
+      // Hydraulic Oil Supply: Tank -> Pump -> Relief Valve -> Gauge -> 3-Spool Manifold (P)
+      { id: 'w31', fromComponentId: 'tank_hyd', fromTerminalId: 'OUT', toComponentId: 'pmp_hyd', toTerminalId: 'T', wireType: 'hydraulic' },
+      { id: 'w32', fromComponentId: 'pmp_hyd', fromTerminalId: 'P', toComponentId: 'prv1', toTerminalId: 'P', wireType: 'hydraulic', waypoints: [{ x: 160, y: 580 }, { x: 195, y: 580 }, { x: 195, y: 505 }, { x: 240, y: 505 }] },
+      { id: 'w33', fromComponentId: 'prv1', fromTerminalId: 'T', toComponentId: 'tank_hyd', toTerminalId: 'RET', wireType: 'hydraulic', waypoints: [{ x: 240, y: 620 }, { x: 160, y: 620 }] },
+      { id: 'w34', fromComponentId: 'pmp_hyd', fromTerminalId: 'P', toComponentId: 'pg_mast', toTerminalId: 'P', wireType: 'hydraulic', waypoints: [{ x: 160, y: 580 }, { x: 195, y: 580 }, { x: 195, y: 740 }, { x: 240, y: 740 }] },
+      { id: 'w35', fromComponentId: 'pmp_hyd', fromTerminalId: 'P', toComponentId: 'hv_lift', toTerminalId: 'P', wireType: 'hydraulic', waypoints: [{ x: 160, y: 580 }, { x: 295, y: 580 }, { x: 295, y: 670 }, { x: 360, y: 670 }] },
+      { id: 'w36', fromComponentId: 'hv_lift', fromTerminalId: 'P', toComponentId: 'hv_shift', toTerminalId: 'P', wireType: 'hydraulic', waypoints: [{ x: 360, y: 670 }, { x: 580, y: 670 }] },
+      { id: 'w37', fromComponentId: 'hv_shift', fromTerminalId: 'P', toComponentId: 'hv_tilt', toTerminalId: 'P', wireType: 'hydraulic', waypoints: [{ x: 580, y: 670 }, { x: 800, y: 670 }] },
+
+      // Hydraulic Oil Return Header (T -> Tank)
+      { id: 'w38', fromComponentId: 'hv_tilt', fromTerminalId: 'T', toComponentId: 'hv_shift', toTerminalId: 'T', wireType: 'hydraulic', waypoints: [{ x: 840, y: 690 }, { x: 620, y: 690 }] },
+      { id: 'w39', fromComponentId: 'hv_shift', fromTerminalId: 'T', toComponentId: 'hv_lift', toTerminalId: 'T', wireType: 'hydraulic', waypoints: [{ x: 620, y: 690 }, { x: 400, y: 690 }] },
+      { id: 'w40', fromComponentId: 'hv_lift', fromTerminalId: 'T', toComponentId: 'tank_hyd', toTerminalId: 'RET', wireType: 'hydraulic', waypoints: [{ x: 400, y: 690 }, { x: 280, y: 690 }, { x: 280, y: 620 }, { x: 160, y: 620 }] },
+
+      // Hydraulic Hoses to Toyota Forklift Mast & Forks (LA/LB Lift, SA/SB Side-Shift, TA/TB Tilt)
+      { id: 'w41', fromComponentId: 'hv_lift', fromTerminalId: 'A', toComponentId: 'fork1', toTerminalId: 'LA', wireType: 'hydraulic', waypoints: [{ x: 360, y: 525 }, { x: 490, y: 525 }, { x: 490, y: 470 }, { x: 945, y: 470 }] },
+      { id: 'w42', fromComponentId: 'hv_lift', fromTerminalId: 'B', toComponentId: 'fork1', toTerminalId: 'LB', wireType: 'hydraulic', waypoints: [{ x: 400, y: 515 }, { x: 500, y: 515 }, { x: 500, y: 455 }, { x: 995, y: 455 }] },
+      { id: 'w43', fromComponentId: 'hv_shift', fromTerminalId: 'A', toComponentId: 'fork1', toTerminalId: 'SA', wireType: 'hydraulic', waypoints: [{ x: 580, y: 525 }, { x: 710, y: 525 }, { x: 710, y: 440 }, { x: 1045, y: 440 }] },
+      { id: 'w44', fromComponentId: 'hv_shift', fromTerminalId: 'B', toComponentId: 'fork1', toTerminalId: 'SB', wireType: 'hydraulic', waypoints: [{ x: 620, y: 515 }, { x: 720, y: 515 }, { x: 720, y: 425 }, { x: 1095, y: 425 }] },
+      { id: 'w45', fromComponentId: 'hv_tilt', fromTerminalId: 'A', toComponentId: 'fork1', toTerminalId: 'TA', wireType: 'hydraulic', waypoints: [{ x: 800, y: 525 }, { x: 915, y: 525 }, { x: 915, y: 410 }, { x: 1145, y: 410 }] },
+      { id: 'w46', fromComponentId: 'hv_tilt', fromTerminalId: 'B', toComponentId: 'fork1', toTerminalId: 'TB', wireType: 'hydraulic', waypoints: [{ x: 840, y: 515 }, { x: 925, y: 515 }, { x: 925, y: 395 }, { x: 1195, y: 395 }] },
+    ],
+  },
+
+  // === 18. BASIC HYDRAULIC CIRCUIT - WORKING PRINCIPLE CUTAWAY DISPLAY ===
+  {
+    id: 'hydraulic_cutaway_basic',
+    titleAr: 'دائرة هيدروليك أساسية — مبدأ العمل المقطعي (Cutaway Display)',
+    subtitleAr: 'خزان بفلتر سحب + محرك ومضخة + ساعة ضغط + صمام تنفيس + صمام 4/3 + خانق أحادي + فلتر راجع + أسطوانة',
+    categoryAr: 'النيوماتيك والهيدروليك',
+    descriptionAr:
+      'محاكاة تعليمية مقطعية لمبدأ عمل الدائرة الهيدروليكية الأساسية: خزان زيت مع فلتر امتصاص، محرك ومضخة زيت بكوبلنغ، ساعة قياس الضغط، صمام أمان وتنفيس الضغط بنابض، صمام توجيه 4/3 بملفين، صمام خانق أحادي الاتجاه لتنظيم سرعة الأسطوانة مزدوجة الفعل، وفلتر تنقية خط الراجع مع أسهم تدفق الزيت الحية.',
+    components: [
+      // Electrical 220V Drive & Valve Selector (Far Left)
+      { id: 'sup1', type: 'supply_1ph', tag: 'X1', label: 'تغذية 220V', x: 90, y: 90, rotation: 0, props: {} },
+      { id: 'mcb1', type: 'mcb_1p', tag: 'Q1', label: 'قاطع التشغيل (25A)', x: 90, y: 215, rotation: 0, props: { initialOn: true, tripCurrent: 25 } },
+      { id: 'sa1', type: 'selector_switch', tag: 'SA1', label: 'توجيه الصمام (1:تمدد / 2:رجوع)', x: 90, y: 355, rotation: 0, props: { initialPos: 1 } },
+
+      // Top Double-Acting Cutaway Hydraulic Cylinder & One-Way Throttle Valve
+      { id: 'cyl1', type: 'cylinder_double', tag: 'CYL1', label: 'أسطوانة هيدروليك مزدوجة الفعل', x: 560, y: 110, rotation: 0, props: { boreMm: 63, rodMm: 32, strokeMm: 300, medium: 'oil' } },
+      { id: 'fc1', type: 'flow_control_valve', tag: 'FC1', label: 'صمام خانق أحادي الاتجاه', x: 600, y: 240, rotation: 0, props: { flowPct: 55, medium: 'oil' } },
+
+      // Center 4/3 Directional Cutaway Solenoid Valve
+      { id: 'hv1', type: 'valve_4_3_hyd', tag: 'HV1', label: 'صمام توجيه 4/3 مقطعي', x: 540, y: 360, rotation: 0, props: { coilVoltage: '220V AC', medium: 'oil' } },
+
+      // Hydraulic Power Unit, Pressure Gauge, Relief Valve, Return Filter & Reservoir
+      { id: 'pmp1', type: 'hydraulic_pump', tag: 'PMP1', label: 'محرك + كوبلنغ + مضخة هيدروليك', x: 280, y: 500, rotation: 0, props: { ratedPowerKw: 2.2, maxPressureBar: 165, flowLpm: 28 } },
+      { id: 'pg1', type: 'pressure_gauge', tag: 'PG1', label: 'ساعة ضغط الزيت', x: 410, y: 480, rotation: 0, props: { maxPressureBar: 200 } },
+      { id: 'prv1', type: 'pressure_relief_valve', tag: 'PRV1', label: 'صمام تنفيس الضغط (Relief)', x: 720, y: 500, rotation: 0, props: { setPressureBar: 140 } },
+      { id: 'flt1', type: 'hydraulic_return_filter', tag: 'FLT1', label: 'فلتر زيت خط الراجع', x: 840, y: 620, rotation: 0, props: { medium: 'oil' } },
+      { id: 'tank1', type: 'hydraulic_tank', tag: 'HTK1', label: 'خزان الزيت + فلتر السحب', x: 280, y: 690, rotation: 0, props: {} },
+    ],
+    wires: [
+      // Electrical 220V Circuit
+      { id: 'w1', fromComponentId: 'sup1', fromTerminalId: 'L', toComponentId: 'mcb1', toTerminalId: '1', wireType: 'L1', waypoints: [{ x: 50, y: 155 }, { x: 90, y: 155 }] },
+      { id: 'w2', fromComponentId: 'mcb1', fromTerminalId: '2', toComponentId: 'sa1', toTerminalId: 'COM', wireType: 'control' },
+      { id: 'w3', fromComponentId: 'mcb1', fromTerminalId: '2', toComponentId: 'pmp1', toTerminalId: 'L', wireType: 'control', waypoints: [{ x: 90, y: 285 }, { x: 240, y: 285 }] },
+      { id: 'w4', fromComponentId: 'sup1', fromTerminalId: 'N', toComponentId: 'pmp1', toTerminalId: 'N', wireType: 'N', waypoints: [{ x: 90, y: 145 }, { x: 280, y: 145 }] },
+
+      // Valve Solenoid Control (SA1 -> Y1 / Y2)
+      { id: 'w5', fromComponentId: 'sa1', fromTerminalId: 'P1', toComponentId: 'hv1', toTerminalId: 'Y1A', wireType: 'control', waypoints: [{ x: 70, y: 425 }, { x: 430, y: 425 }, { x: 430, y: 320 }] },
+      { id: 'w6', fromComponentId: 'sa1', fromTerminalId: 'P2', toComponentId: 'hv1', toTerminalId: 'Y2A', wireType: 'control', waypoints: [{ x: 110, y: 435 }, { x: 450, y: 435 }, { x: 450, y: 295 }, { x: 600, y: 295 }] },
+      { id: 'w7', fromComponentId: 'pmp1', fromTerminalId: 'N', toComponentId: 'hv1', toTerminalId: 'Y1B', wireType: 'N', waypoints: [{ x: 280, y: 445 }, { x: 480, y: 445 }] },
+      { id: 'w8', fromComponentId: 'hv1', fromTerminalId: 'Y1B', toComponentId: 'hv1', toTerminalId: 'Y2B', wireType: 'N', waypoints: [{ x: 480, y: 420 }, { x: 600, y: 420 }] },
+
+      // Suction Pipe: Tank -> Pump
+      { id: 'w9', fromComponentId: 'tank1', fromTerminalId: 'OUT', toComponentId: 'pmp1', toTerminalId: 'T', wireType: 'hydraulic' },
+
+      // High-Pressure Supply: Pump -> Pressure Gauge + 4/3 Valve (P) + Relief Valve (P)
+      { id: 'w10', fromComponentId: 'pmp1', fromTerminalId: 'P', toComponentId: 'pg1', toTerminalId: 'P', wireType: 'hydraulic', waypoints: [{ x: 320, y: 565 }, { x: 410, y: 565 }] },
+      { id: 'w11', fromComponentId: 'pmp1', fromTerminalId: 'P', toComponentId: 'hv1', toTerminalId: 'P', wireType: 'hydraulic', waypoints: [{ x: 320, y: 565 }, { x: 520, y: 565 }] },
+      { id: 'w12', fromComponentId: 'pmp1', fromTerminalId: 'P', toComponentId: 'prv1', toTerminalId: 'P', wireType: 'hydraulic', waypoints: [{ x: 320, y: 565 }, { x: 650, y: 565 }, { x: 650, y: 440 }, { x: 720, y: 440 }] },
+
+      // Return Oil Lines: 4/3 Valve (T) & Relief Valve (T) -> Return Oil Filter -> Tank
+      { id: 'w13', fromComponentId: 'hv1', fromTerminalId: 'T', toComponentId: 'flt1', toTerminalId: 'IN', wireType: 'hydraulic', waypoints: [{ x: 560, y: 430 }, { x: 840, y: 430 }] },
+      { id: 'w14', fromComponentId: 'prv1', fromTerminalId: 'T', toComponentId: 'flt1', toTerminalId: 'IN', wireType: 'hydraulic', waypoints: [{ x: 720, y: 560 }, { x: 840, y: 560 }] },
+      { id: 'w15', fromComponentId: 'flt1', fromTerminalId: 'OUT', toComponentId: 'tank1', toTerminalId: 'RET', wireType: 'hydraulic', waypoints: [{ x: 840, y: 695 }, { x: 320, y: 695 }] },
+
+      // Actuator Lines: 4/3 Valve A -> Cylinder A, 4/3 Valve B -> One-Way Throttle -> Cylinder B
+      { id: 'w16', fromComponentId: 'hv1', fromTerminalId: 'A', toComponentId: 'cyl1', toTerminalId: 'A', wireType: 'hydraulic', waypoints: [{ x: 520, y: 240 }, { x: 500, y: 240 }] },
+      { id: 'w17', fromComponentId: 'hv1', fromTerminalId: 'B', toComponentId: 'fc1', toTerminalId: 'IN', wireType: 'hydraulic', waypoints: [{ x: 560, y: 295 }, { x: 600, y: 295 }] },
+      { id: 'w18', fromComponentId: 'fc1', fromTerminalId: 'OUT', toComponentId: 'cyl1', toTerminalId: 'B', wireType: 'hydraulic' },
+    ],
+  },
+
+  // === 19. 3D HELICAL GEARBOX MECHANISM ASSEMBLY & EXPLODED VIEW ===
+  {
+    id: 'gearbox_mechanism_assembly',
+    titleAr: 'تجميع ميكانزم صندوق تروس حلزوني 3D (Gearbox Assembly)',
+    subtitleAr: 'محرك ثلاثي الطور + تروس حلزونية متعشقة + أعمدة مسننة + رولمان بلي + تفكيك الأجزاء 3D',
+    categoryAr: 'الميكاترونكس والتحكم المتقدم',
+    descriptionAr:
+      'نموذج ميكانزم صناعي ثلاثي الأبعاد لصندوق تروس حلزوني بنسبة تخفيض 7.5:1 مع دائرة تشغيل كنتاكتور وحماية أوفرلود. افتح المعاينة ثلاثية الأبعاد 3D واستخدم شريط "تفكيك الأجزاء 3D" لفصل الأغطية، التروس، الأعمدة المسننة، الرولمان بلي، مانع التسرب، والمسامير أثناء الدوران الحي.',
+    components: [
+      { id: 'sup_g', type: 'supply_3ph', tag: 'X1', label: 'مصدر 380V 3Ph', x: 180, y: 80, rotation: 0, props: {} },
+      { id: 'q_g', type: 'mcb_3p', tag: 'Q1', label: 'قاطع رئيسي 3P', x: 180, y: 210, rotation: 0, props: { initialOn: true } },
+      { id: 'km_p', type: 'contactor_poles', tag: 'KM1', label: 'أقطاب الكنتاكتور', x: 180, y: 340, rotation: 0, props: {} },
+      { id: 'fr_g', type: 'overload_power', tag: 'FR1', label: 'أوفرلود حراري', x: 180, y: 470, rotation: 0, props: { tripCurrent: 12 } },
+      { id: 'gbx1', type: 'mechanical_gearbox', tag: 'GBX1', label: 'تجميع ميكانزم صندوق التروس 7.5:1', x: 200, y: 650, rotation: 0, props: { ratedPowerKw: 5.5, gearRatio: 7.5, loadFactor: 1 } },
+
+      // Control Circuit
+      { id: 'q_c', type: 'mcb_1p', tag: 'Q2', label: 'قاطع التحكم', x: 410, y: 210, rotation: 0, props: { initialOn: true } },
+      { id: 'sa_g', type: 'selector_switch', tag: 'SA1', label: 'تشغيل الميكانزم', x: 410, y: 340, rotation: 0, props: { initialPos: 1 } },
+      { id: 'km_c', type: 'contactor_coil', tag: 'KM1', label: 'ملف تشغيل KM1', x: 410, y: 470, rotation: 0, props: { coilVoltage: '220V AC' } },
+      { id: 'hl_g', type: 'pilot_lamp', tag: 'HL1', label: 'بيان دوران صندوق التروس', x: 560, y: 470, rotation: 0, props: { lampColor: 'green' } },
+    ],
+    wires: [
+      // 3-Phase Power Wiring
+      { id: 'w1', fromComponentId: 'sup_g', fromTerminalId: 'L1', toComponentId: 'q_g', toTerminalId: '1', wireType: 'L1', waypoints: [{ x: 100, y: 145 }, { x: 140, y: 145 }] },
+      { id: 'w2', fromComponentId: 'sup_g', fromTerminalId: 'L2', toComponentId: 'q_g', toTerminalId: '3', wireType: 'L2', waypoints: [{ x: 140, y: 135 }, { x: 180, y: 135 }] },
+      { id: 'w3', fromComponentId: 'sup_g', fromTerminalId: 'L3', toComponentId: 'q_g', toTerminalId: '5', wireType: 'L3', waypoints: [{ x: 180, y: 125 }, { x: 220, y: 125 }] },
+
+      { id: 'w4', fromComponentId: 'q_g', fromTerminalId: '2', toComponentId: 'km_p', toTerminalId: '1', wireType: 'L1' },
+      { id: 'w5', fromComponentId: 'q_g', fromTerminalId: '4', toComponentId: 'km_p', toTerminalId: '3', wireType: 'L2' },
+      { id: 'w6', fromComponentId: 'q_g', fromTerminalId: '6', toComponentId: 'km_p', toTerminalId: '5', wireType: 'L3' },
+
+      { id: 'w7', fromComponentId: 'km_p', fromTerminalId: '2', toComponentId: 'fr_g', toTerminalId: '1', wireType: 'L1' },
+      { id: 'w8', fromComponentId: 'km_p', fromTerminalId: '4', toComponentId: 'fr_g', toTerminalId: '3', wireType: 'L2' },
+      { id: 'w9', fromComponentId: 'km_p', fromTerminalId: '6', toComponentId: 'fr_g', toTerminalId: '5', wireType: 'L3' },
+
+      { id: 'w10', fromComponentId: 'fr_g', fromTerminalId: '2', toComponentId: 'gbx1', toTerminalId: 'U', wireType: 'L1', waypoints: [{ x: 140, y: 545 }, { x: 150, y: 545 }] },
+      { id: 'w11', fromComponentId: 'fr_g', fromTerminalId: '4', toComponentId: 'gbx1', toTerminalId: 'V', wireType: 'L2', waypoints: [{ x: 180, y: 550 }, { x: 200, y: 550 }] },
+      { id: 'w12', fromComponentId: 'fr_g', fromTerminalId: '6', toComponentId: 'gbx1', toTerminalId: 'W', wireType: 'L3', waypoints: [{ x: 220, y: 545 }, { x: 250, y: 545 }] },
+
+      // 220V Control Wiring
+      { id: 'w13', fromComponentId: 'sup_g', fromTerminalId: 'L1', toComponentId: 'q_c', toTerminalId: '1', wireType: 'control', waypoints: [{ x: 100, y: 145 }, { x: 410, y: 145 }] },
+      { id: 'w14', fromComponentId: 'q_c', fromTerminalId: '2', toComponentId: 'sa_g', toTerminalId: 'COM', wireType: 'control' },
+      { id: 'w15', fromComponentId: 'sa_g', fromTerminalId: 'P1', toComponentId: 'km_c', toTerminalId: 'A1', wireType: 'control', waypoints: [{ x: 390, y: 405 }, { x: 410, y: 405 }] },
+      { id: 'w16', fromComponentId: 'sa_g', fromTerminalId: 'P1', toComponentId: 'hl_g', toTerminalId: 'X1', wireType: 'control', waypoints: [{ x: 390, y: 405 }, { x: 560, y: 405 }] },
+      { id: 'w17', fromComponentId: 'sup_g', fromTerminalId: 'N', toComponentId: 'km_c', toTerminalId: 'A2', wireType: 'N', waypoints: [{ x: 220, y: 115 }, { x: 320, y: 115 }, { x: 320, y: 530 }, { x: 410, y: 530 }] },
+      { id: 'w18', fromComponentId: 'km_c', fromTerminalId: 'A2', toComponentId: 'hl_g', toTerminalId: 'X2', wireType: 'N', waypoints: [{ x: 410, y: 530 }, { x: 560, y: 530 }] },
     ],
   },
 ];

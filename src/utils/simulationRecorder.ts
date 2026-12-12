@@ -126,18 +126,46 @@ function inlineSvgForFrame(svgEl: SVGSVGElement, darkMode: boolean, frameIdx: nu
   return new XMLSerializer().serializeToString(clone);
 }
 
+export async function queryMicrophonePermission(): Promise<'granted' | 'denied' | 'prompt' | 'unknown'> {
+  try {
+    if (!navigator.permissions || typeof navigator.permissions.query !== 'function') {
+      return 'unknown';
+    }
+    const status = await navigator.permissions.query({
+      name: 'microphone' as PermissionName,
+    });
+    if (status.state === 'granted' || status.state === 'denied' || status.state === 'prompt') {
+      return status.state;
+    }
+    return 'unknown';
+  } catch {
+    return 'unknown';
+  }
+}
+
 export async function requestExternalMicStream(): Promise<MediaStream> {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
     throw new Error('المتصفح لا يدعم تسجيل الصوت من الميكروفون.');
   }
-  return navigator.mediaDevices.getUserMedia({
-    audio: {
-      echoCancellation: true,
-      noiseSuppression: true,
-      autoGainControl: true,
-    },
-    video: false,
-  });
+  try {
+    return await navigator.mediaDevices.getUserMedia({
+      audio: {
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+      },
+      video: false,
+    });
+  } catch (err) {
+    const errName = err instanceof Error ? err.name : '';
+    if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError') {
+      throw err;
+    }
+    return navigator.mediaDevices.getUserMedia({
+      audio: true,
+      video: false,
+    });
+  }
 }
 
 export function startSimulationRecording(options: StartRecordingOptions): ActiveSimulationRecorder {

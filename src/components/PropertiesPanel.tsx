@@ -10,12 +10,22 @@ import {
   Gauge,
   ChevronLeft,
   RotateCcw,
+  Cpu,
+  Clock,
+  Monitor,
+  Play,
+  Square,
+  Code2,
+  Sparkles,
+  Sliders,
 } from 'lucide-react';
 import { COMPONENT_CATALOG } from '../data/componentCatalog';
 import { DISTINCT_WIRE_OPTIONS } from '../data/wireColors';
 import { computeHeaterNominalAmps, computeMotorNominalSpecs } from '../engine/simulator';
 import { CircuitComponent, CircuitProject, CircuitWire, SimulationState } from '../types/circuit';
 import { SmartNumberInput } from './SmartNumberInput';
+import { PLC_BRAND_INFO, inferBrandFromType } from '../engine/plcEngine';
+import { PlcBrandId } from '../types/plc';
 
 function rtModeLabel(mode?: 'cool' | 'defrost') {
   if (mode === 'defrost') {
@@ -44,6 +54,8 @@ interface PropertiesPanelProps {
   components: CircuitComponent[];
   wires: CircuitWire[];
   onCollapse?: () => void;
+  onOpenPlcIde?: (compId: string) => void;
+  onToggleHmiBit?: (bit: string) => void;
 }
 
 export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
@@ -66,6 +78,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
   components,
   wires,
   onCollapse,
+  onOpenPlcIde,
+  onToggleHmiBit,
 }) => {
   const runtime = selectedComponent ? simState.components[selectedComponent.id] : undefined;
   const def = selectedComponent ? COMPONENT_CATALOG[selectedComponent.type] : undefined;
@@ -82,7 +96,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
         c.type === 'condenser_fan' ||
         c.type === 'evaporator_fan' ||
         c.type === 'ac_split_unit' ||
-        c.type === 'fridge_unit') &&
+        c.type === 'fridge_unit' ||
+        c.type === 'mechanical_gearbox') &&
       simState.components[c.id]?.energized
   );
   const activeHeaters = components.filter(
@@ -259,10 +274,13 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                 selectedComponent.type === 'condenser_fan' ||
                 selectedComponent.type === 'evaporator_fan' ||
                 selectedComponent.type === 'ac_split_unit' ||
-                selectedComponent.type === 'fridge_unit') && (
+                selectedComponent.type === 'fridge_unit' ||
+                selectedComponent.type === 'mechanical_gearbox') && (
                 <>
                   <div className="flex items-center justify-between">
-                    <span className="text-slate-600 dark:text-slate-300">سرعة الدوران</span>
+                    <span className="text-slate-600 dark:text-slate-300">
+                      {selectedComponent.type === 'mechanical_gearbox' ? 'سرعة عمود الدخل' : 'سرعة الدوران'}
+                    </span>
                     <span className="font-mono tabular-nums font-semibold text-emerald-700 dark:text-emerald-400">
                       {runtime.rpm ?? 0} RPM
                       {runtime.direction && runtime.direction !== 'none'
@@ -272,6 +290,20 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                         : ''}
                     </span>
                   </div>
+                  {selectedComponent.type === 'mechanical_gearbox' && (() => {
+                    const ratio = Math.max(1, selectedComponent.props.gearRatio ?? 7.5);
+                    const outRpm = Math.round((runtime.rpm ?? 0) / ratio);
+                    return (
+                      <div className="flex items-center justify-between">
+                        <span className="text-slate-600 dark:text-slate-300">
+                          عمود الخرج ({ratio}:1)
+                        </span>
+                        <span className="font-mono tabular-nums font-semibold text-amber-600 dark:text-amber-400">
+                          {outRpm} RPM
+                        </span>
+                      </div>
+                    );
+                  })()}
                   {(runtime.powerFactor ?? 0) > 0 && (
                     <div className="flex items-center justify-between">
                       <span className="text-slate-600 dark:text-slate-300">معامل القدرة / الفعالة</span>
@@ -361,6 +393,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                 selectedComponent.type === 'hydraulic_pump' ||
                 selectedComponent.type === 'hydraulic_tank' ||
                 selectedComponent.type === 'hydraulic_accumulator' ||
+                selectedComponent.type === 'hydraulic_return_filter' ||
                 selectedComponent.type === 'pressure_relief_valve' ||
                 selectedComponent.type === 'flow_control_valve' ||
                 selectedComponent.type === 'check_valve' ||
@@ -371,6 +404,9 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                 selectedComponent.type === 'valve_4_3_hyd' ||
                 selectedComponent.type === 'cylinder_single' ||
                 selectedComponent.type === 'cylinder_double' ||
+                selectedComponent.type === 'hydraulic_tilt_cyl' ||
+                selectedComponent.type === 'hydraulic_sideshift_cyl' ||
+                selectedComponent.type === 'forklift_mast_forks' ||
                 selectedComponent.type === 'hydraulic_motor') && (
                 <div className="space-y-1.5 pt-1 border-t border-sky-200/60 dark:border-sky-800/40">
                   {runtime.pressureBar !== undefined && (
@@ -392,7 +428,9 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                     </div>
                   )}
                   {(selectedComponent.type === 'cylinder_single' ||
-                    selectedComponent.type === 'cylinder_double') && (
+                    selectedComponent.type === 'cylinder_double' ||
+                    selectedComponent.type === 'hydraulic_tilt_cyl' ||
+                    selectedComponent.type === 'hydraulic_sideshift_cyl') && (
                     <>
                       <div className="space-y-1">
                         <div className="flex items-center justify-between text-[11px]">
@@ -418,6 +456,36 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                       </div>
                     </>
                   )}
+                  {selectedComponent.type === 'forklift_mast_forks' && (() => {
+                    const liftPct = runtime.strokePct ?? 0;
+                    const shiftPct = runtime.sideShiftPct ?? 50;
+                    const tiltPct = runtime.tiltPct ?? 50;
+                    const liftMm = Math.round((liftPct / 100) * 4500);
+                    const shiftMm = Math.round(((shiftPct - 50) / 50) * 100);
+                    const tiltDeg = tiltPct >= 50 ? ((tiltPct - 50) / 50) * 6 : ((tiltPct - 50) / 50) * 10;
+                    return (
+                      <div className="space-y-1.5 pt-1">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="text-slate-600 dark:text-slate-300">ارتفاع السكاكين (Lift)</span>
+                          <span className="font-mono font-bold text-orange-600 dark:text-orange-400">
+                            {liftMm} mm ({Math.round(liftPct)}%)
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="text-slate-600 dark:text-slate-300">إزاحة الجنب (Side-Shift)</span>
+                          <span className="font-mono font-bold text-amber-600 dark:text-amber-400">
+                            {shiftMm >= 0 ? `+${shiftMm}` : shiftMm} mm
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="text-slate-600 dark:text-slate-300">إمالة الصاري (Tilt)</span>
+                          <span className="font-mono font-bold text-indigo-600 dark:text-indigo-400">
+                            {tiltDeg >= 0 ? `+${tiltDeg.toFixed(1)}` : tiltDeg.toFixed(1)}°
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })()}
                   {(selectedComponent.type === 'valve_3_2_sol' ||
                     selectedComponent.type === 'valve_5_2_sol' ||
                     selectedComponent.type === 'valve_5_2_dbl' ||
@@ -591,7 +659,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                   جهد تشغيل الملف (Coil Voltage)
                 </label>
                 <div className="grid grid-cols-4 gap-1.5">
-                  {(['220V AC', '380V AC', '24V DC', '12V DC'] as const).map((vOpt) => {
+                  {(['220V AC', '380V AC', '48V DC', '24V DC', '12V DC'] as const).map((vOpt) => {
                     const active = (selectedComponent.props.coilVoltage ?? '220V AC') === vOpt;
                     return (
                       <button
@@ -864,7 +932,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
               selectedComponent.type === 'condenser_fan' ||
               selectedComponent.type === 'evaporator_fan' ||
               selectedComponent.type === 'ac_split_unit' ||
-              selectedComponent.type === 'fridge_unit') && (() => {
+              selectedComponent.type === 'fridge_unit' ||
+              selectedComponent.type === 'mechanical_gearbox') && (() => {
                 const defaultKw =
                   selectedComponent.type === 'motor_1ph'
                     ? 1.5
@@ -880,13 +949,16 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                     ? 2.2
                     : selectedComponent.type === 'fridge_unit'
                     ? 0.35
+                    : selectedComponent.type === 'mechanical_gearbox'
+                    ? 5.5
                     : 4;
                 const kw = selectedComponent.props.ratedPowerKw ?? defaultKw;
                 const nom = computeMotorNominalSpecs(selectedComponent.type, kw);
                 const isHeavy3Ph =
                   selectedComponent.type === 'motor_3ph' ||
                   selectedComponent.type === 'motor_3ph_sd' ||
-                  selectedComponent.type === 'compressor_3ph';
+                  selectedComponent.type === 'compressor_3ph' ||
+                  selectedComponent.type === 'mechanical_gearbox';
                 const isSmall = defaultKw < 1;
                 const maxKw = isHeavy3Ph ? 300 : isSmall ? 10 : 30;
                 const kwPresets = isHeavy3Ph
@@ -1027,6 +1099,48 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                         رفع الحمل يفعل منحنى الفصل الحراري I²t للأوفرلود تلقائياً؛ وفوق 185% يعيق الدوران.
                       </p>
                     </div>
+                    {selectedComponent.type === 'mechanical_gearbox' && (
+                      <div>
+                        <div className="flex items-center justify-between gap-2 mb-1">
+                          <label className="text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                            نسبة التخفيض (Gear Ratio :1):
+                          </label>
+                          <SmartNumberInput
+                            min={1.5}
+                            max={40}
+                            step={0.5}
+                            fallback={7.5}
+                            value={selectedComponent.props.gearRatio ?? 7.5}
+                            onChange={(val) =>
+                              onUpdateComponent(selectedComponent.id, {
+                                props: {
+                                  ...selectedComponent.props,
+                                  gearRatio: val,
+                                },
+                              })
+                            }
+                            className="w-24 h-6"
+                            inputClassName="text-[11px] px-1"
+                          />
+                        </div>
+                        <input
+                          type="range"
+                          min={1.5}
+                          max={40}
+                          step={0.5}
+                          value={selectedComponent.props.gearRatio ?? 7.5}
+                          onChange={(e) =>
+                            onUpdateComponent(selectedComponent.id, {
+                              props: {
+                                ...selectedComponent.props,
+                                gearRatio: Number(e.target.value),
+                              },
+                            })
+                          }
+                          className="w-full accent-indigo-600"
+                        />
+                      </div>
+                    )}
                   </>
                 );
               })()}
@@ -1547,6 +1661,475 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                   </div>
                 );
               })()}
+
+            {/* PLC Controllers & SCADA Programming Workstation */}
+            {(selectedComponent.type === 'plc_cpu' ||
+              selectedComponent.type === 'plc_logo' ||
+              selectedComponent.type === 'plc_schneider' ||
+              selectedComponent.type === 'plc_delta' ||
+              selectedComponent.type === 'plc_ab' ||
+              selectedComponent.type === 'programming_pc') && (() => {
+              const brand = inferBrandFromType(selectedComponent.type, selectedComponent.props.plcBrand);
+              const info = PLC_BRAND_INFO[brand];
+              const isRun = (selectedComponent.props.runMode ?? 'run') === 'run';
+              const mem = runtime?.plcMemory;
+              const activeLang = selectedComponent.props.plcProgram?.activeLanguage ?? 'lad';
+              const langLabel =
+                activeLang === 'lad'
+                  ? 'مخطط سلمي (LAD)'
+                  : activeLang === 'fbd'
+                  ? 'مخطط كتل (FBD)'
+                  : 'نص مهيكل (ST)';
+
+              return (
+                <div className="p-2.5 rounded-lg border border-sky-300 dark:border-sky-800 bg-sky-50/60 dark:bg-sky-950/25 space-y-2.5 text-right">
+                  <div className="flex items-center justify-between border-b border-sky-200 dark:border-sky-800/60 pb-1.5">
+                    <span className="text-[11px] font-bold text-sky-900 dark:text-sky-200 flex items-center gap-1.5">
+                      <Cpu className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+                      برمجة وتشغيل الـ PLC
+                    </span>
+                    <span
+                      className="text-[10px] px-1.5 py-0.5 rounded font-mono font-bold text-white shadow-xs"
+                      style={{ backgroundColor: info.accentHex }}
+                    >
+                      {info.modelCode}
+                    </span>
+                  </div>
+
+                  {/* Primary IDE Launcher Button */}
+                  <button
+                    type="button"
+                    onClick={() => onOpenPlcIde?.(selectedComponent.id)}
+                    className="w-full flex items-center justify-center gap-2 py-2 px-3 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-bold text-xs shadow-md shadow-sky-600/25 transition-all cursor-pointer"
+                  >
+                    <Code2 className="w-4 h-4" />
+                    <span>فتح محرر برمجة PLC (LAD / FBD / ST)</span>
+                    <Sparkles className="w-3.5 h-3.5 opacity-80" />
+                  </button>
+
+                  {/* Brand & Language Selection */}
+                  <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+                    <div>
+                      <label className="block text-slate-600 dark:text-slate-400 text-[10px] mb-0.5">
+                        نوع وموديل الـ PLC:
+                      </label>
+                      <select
+                        disabled={simState.running}
+                        value={brand}
+                        onChange={(e) =>
+                          onUpdateComponent(selectedComponent.id, {
+                            props: {
+                              ...selectedComponent.props,
+                              plcBrand: e.target.value as PlcBrandId,
+                            },
+                          })
+                        }
+                        className="w-full px-1.5 py-1 text-[10px] rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900"
+                      >
+                        <option value="siemens_s7_1200">Siemens S7-1200</option>
+                        <option value="siemens_logo_8">Siemens LOGO! 8</option>
+                        <option value="schneider_m221">Schneider M221</option>
+                        <option value="delta_dvp_fx">Delta / FX3U</option>
+                        <option value="ab_micro850">Allen-Bradley Micro850</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-slate-600 dark:text-slate-400 text-[10px] mb-0.5">
+                        لغة البرمجة النشطة:
+                      </label>
+                      <div className="px-1.5 py-1 text-[10px] font-semibold rounded border border-slate-200 dark:border-slate-700 bg-white/70 dark:bg-slate-900/60 truncate">
+                        {langLabel}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Run / Stop Mode Switch */}
+                  <div className="flex items-center justify-between pt-1 border-t border-sky-200 dark:border-sky-800/40">
+                    <span className="text-[11px] text-slate-700 dark:text-slate-300 font-medium">
+                      حالة المعالج (CPU Mode):
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onUpdateComponent(selectedComponent.id, {
+                          props: {
+                            ...selectedComponent.props,
+                            runMode: isRun ? 'stop' : 'run',
+                          },
+                        })
+                      }
+                      className={`flex items-center gap-1 px-2.5 py-1 rounded text-[11px] font-bold transition-colors cursor-pointer ${
+                        isRun
+                          ? 'bg-emerald-600 text-white hover:bg-emerald-700 shadow-xs'
+                          : 'bg-amber-600 text-white hover:bg-amber-700 shadow-xs'
+                      }`}
+                    >
+                      {isRun ? (
+                        <>
+                          <Play className="w-3 h-3 fill-current" />
+                          RUN (تشغيل)
+                        </>
+                      ) : (
+                        <>
+                          <Square className="w-3 h-3 fill-current" />
+                          STOP (إيقاف)
+                        </>
+                      )}
+                    </button>
+                  </div>
+
+                  {/* Live I/O Status Preview */}
+                  <div className="space-y-1 pt-1 border-t border-sky-200 dark:border-sky-800/40">
+                    <div className="text-[10px] text-slate-600 dark:text-slate-400 font-semibold flex items-center justify-between">
+                      <span>مداخل الـ PLC المباشرة:</span>
+                      <span className="font-mono text-[9px] text-slate-500">
+                        دورات الفحص: {mem?.scanCount ?? 0}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-6 gap-1 font-mono text-[10px]">
+                      {['I0', 'I1', 'I2', 'I3', 'I4', 'I5'].map((ch, idx) => {
+                        const lbl = info.inLabels[idx] || ch;
+                        const on = Boolean(mem?.inputs[ch]);
+                        return (
+                          <div
+                            key={ch}
+                            title={`${lbl}: ${on ? '1 (مضغوط/موصل)' : '0 (مفصول)'}`}
+                            className={`py-0.5 text-center rounded border transition-colors ${
+                              on
+                                ? 'bg-emerald-500 text-white border-emerald-600 font-bold shadow-xs'
+                                : 'bg-slate-100 dark:bg-slate-800 text-slate-500 border-slate-300 dark:border-slate-700'
+                            }`}
+                          >
+                            {lbl}
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <div className="text-[10px] text-slate-600 dark:text-slate-400 font-semibold pt-1">
+                      <span>مخارج الـ PLC المباشرة:</span>
+                    </div>
+                    <div className="grid grid-cols-4 gap-1 font-mono text-[10px]">
+                      {['Q0', 'Q1', 'Q2', 'Q3'].map((ch, idx) => {
+                        const lbl = info.outLabels[idx] || ch;
+                        const on = Boolean(mem?.outputs[ch]);
+                        return (
+                          <div
+                            key={ch}
+                            title={`${lbl}: ${on ? '1 (مفعل)' : '0 (مفصول)'}`}
+                            className={`py-0.5 text-center rounded border transition-colors ${
+                              on
+                                ? 'bg-amber-500 text-white border-amber-600 font-bold shadow-xs'
+                                : 'bg-slate-100 dark:bg-slate-800 text-slate-500 border-slate-300 dark:border-slate-700'
+                            }`}
+                          >
+                            {lbl}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+
+            {/* HMI Touch Screen */}
+            {selectedComponent.type === 'hmi_touch' && (() => {
+              const hmiBits = simState.interactive.hmiBits ?? {};
+              return (
+                <div className="p-2.5 rounded-lg border border-cyan-300 dark:border-cyan-800 bg-cyan-50/60 dark:bg-cyan-950/25 space-y-2 text-right">
+                  <div className="flex items-center justify-between border-b border-cyan-200 dark:border-cyan-800/60 pb-1.5">
+                    <span className="text-[11px] font-bold text-cyan-900 dark:text-cyan-200 flex items-center gap-1.5">
+                      <Monitor className="w-3.5 h-3.5 text-cyan-600 dark:text-cyan-400" />
+                      شاشة لمس صناعية (HMI Touch Panel)
+                    </span>
+                    <span className="text-[10px] px-1.5 py-0.5 rounded font-mono font-bold bg-cyan-700 text-white">
+                      7 INCH
+                    </span>
+                  </div>
+
+                  <p className="text-[10px] text-slate-600 dark:text-slate-400 leading-tight">
+                    أزرار تفاعلية لمسية ترسل إشارات برمجية (M0, M1, M2) لمعالج الـ PLC مباشرة:
+                  </p>
+
+                  <div className="grid grid-cols-3 gap-1.5 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => onToggleHmiBit?.('M0')}
+                      className={`py-1.5 px-1 rounded text-[10px] font-bold border transition-all cursor-pointer ${
+                        hmiBits['M0']
+                          ? 'bg-emerald-600 text-white border-emerald-700 shadow-sm ring-2 ring-emerald-400'
+                          : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
+                      }`}
+                    >
+                      M0: تشغيل
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onToggleHmiBit?.('M1')}
+                      className={`py-1.5 px-1 rounded text-[10px] font-bold border transition-all cursor-pointer ${
+                        hmiBits['M1']
+                          ? 'bg-red-600 text-white border-red-700 shadow-sm ring-2 ring-red-400'
+                          : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
+                      }`}
+                    >
+                      M1: إيقاف
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onToggleHmiBit?.('M2')}
+                      className={`py-1.5 px-1 rounded text-[10px] font-bold border transition-all cursor-pointer ${
+                        hmiBits['M2']
+                          ? 'bg-amber-600 text-white border-amber-700 shadow-sm ring-2 ring-amber-400'
+                          : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
+                      }`}
+                    >
+                      M2: نبضة Jog
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => onOpenPlcIde?.(selectedComponent.id)}
+                    className="w-full flex items-center justify-center gap-1.5 py-1.5 px-2 rounded border border-cyan-400 dark:border-cyan-700 bg-white dark:bg-slate-900 text-cyan-800 dark:text-cyan-300 font-semibold text-[11px] hover:bg-cyan-50 dark:hover:bg-cyan-900/30 cursor-pointer"
+                  >
+                    <Code2 className="w-3.5 h-3.5" />
+                    <span>برمجة PLC والتحكم بالـ HMI</span>
+                  </button>
+                </div>
+              );
+            })()}
+
+            {/* Digital LED / OLED Panel Display */}
+            {selectedComponent.type === 'digital_display' && (() => {
+              const currentUnit = selectedComponent.props.displayUnit ?? 'V';
+              const units = [
+                { id: 'V', label: 'V (فولت)' },
+                { id: 'A', label: 'A (أمبير)' },
+                { id: 'bar', label: 'bar (ضغط)' },
+                { id: 'RPM', label: 'RPM (سرعة)' },
+                { id: '°C', label: '°C (حرارة)' },
+                { id: 'CNT', label: 'CNT (عداد)' },
+                { id: 'Hz', label: 'Hz (تردد)' },
+                { id: 'kW', label: 'kW (قدرة)' },
+              ];
+              const reading = runtime?.displayValueStr ?? '00.0';
+
+              return (
+                <div className="p-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/40 space-y-2 text-right">
+                  <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-1.5">
+                    <span className="text-[11px] font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
+                      <Gauge className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+                      شاشة رقمية (Digital Panel Meter)
+                    </span>
+                  </div>
+
+                  {/* Neon screen preview */}
+                  <div className="bg-slate-950 p-2 rounded-lg border border-slate-800 flex items-center justify-between font-mono">
+                    <span className="text-[10px] text-slate-400 font-sans">{selectedComponent.tag}</span>
+                    <div className="text-right">
+                      <span className="text-xl font-bold tracking-widest text-emerald-400 drop-shadow-[0_0_8px_rgba(52,211,153,0.8)]">
+                        {reading}
+                      </span>
+                      <span className="text-xs text-emerald-300 ml-1.5 font-bold">{currentUnit}</span>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-slate-600 dark:text-slate-400 text-[10px] mb-1">
+                      وحدة القياس المعروضة:
+                    </label>
+                    <div className="grid grid-cols-4 gap-1">
+                      {units.map((u) => (
+                        <button
+                          key={u.id}
+                          type="button"
+                          onClick={() =>
+                            onUpdateComponent(selectedComponent.id, {
+                              props: {
+                                ...selectedComponent.props,
+                                displayUnit: u.id as 'V' | 'A' | 'bar' | 'RPM' | '°C' | 'CNT' | 'Hz' | 'kW',
+                              },
+                            })
+                          }
+                          className={`py-1 px-1 rounded text-[10px] font-bold border transition-colors cursor-pointer ${
+                            currentUnit === u.id
+                              ? 'bg-sky-600 text-white border-sky-700'
+                              : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
+                          }`}
+                        >
+                          {u.id}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+
+            {/* Time Clock (RTC Programmable Switch) */}
+            {selectedComponent.type === 'time_clock' && (() => {
+              const startH = selectedComponent.props.clockStartHour ?? 8;
+              const stopH = selectedComponent.props.clockStopHour ?? 17;
+              const speed = selectedComponent.props.clockSpeedMultiplier ?? 60;
+              const clkSec = runtime?.clockTimeSec ?? 8 * 3600;
+              const curH = Math.floor((clkSec / 3600) % 24);
+              const curM = Math.floor((clkSec % 3600) / 60);
+              const curS = Math.floor(clkSec % 60);
+              const timeStr = `${String(curH).padStart(2, '0')}:${String(curM).padStart(2, '0')}:${String(curS).padStart(2, '0')}`;
+              const isEnergized = Boolean(runtime?.energized);
+              const isActive = Boolean(runtime?.active);
+
+              return (
+                <div className="p-2.5 rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-50/60 dark:bg-amber-950/25 space-y-2 text-right">
+                  <div className="flex items-center justify-between border-b border-amber-200 dark:border-amber-800/60 pb-1.5">
+                    <span className="text-[11px] font-bold text-amber-900 dark:text-amber-200 flex items-center gap-1.5">
+                      <Clock className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                      ساعة زمنية مبرمجة (Time Switch RTC)
+                    </span>
+                    <span
+                      className={`text-[10px] px-1.5 py-0.5 rounded font-mono font-bold ${
+                        isActive
+                          ? 'bg-emerald-600 text-white'
+                          : isEnergized
+                          ? 'bg-amber-600 text-white'
+                          : 'bg-slate-300 dark:bg-slate-700 text-slate-700 dark:text-slate-300'
+                      }`}
+                    >
+                      {isActive ? 'تلامس NO مغلق' : 'تلامس NC مغلق'}
+                    </span>
+                  </div>
+
+                  {/* LCD Display Preview */}
+                  <div className="bg-slate-900 p-2 rounded-lg border border-slate-800 flex items-center justify-between font-mono text-emerald-400">
+                    <span className="text-[10px] text-slate-400 font-sans">الوقت الفعلي:</span>
+                    <span className="text-lg font-bold tracking-widest">{timeStr}</span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <div>
+                      <label className="block text-slate-600 dark:text-slate-400 text-[10px] mb-0.5">
+                        ساعة بدء التشغيل (Start):
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={23}
+                        value={startH}
+                        onChange={(e) =>
+                          onUpdateComponent(selectedComponent.id, {
+                            props: {
+                              ...selectedComponent.props,
+                              clockStartHour: Math.max(0, Math.min(23, Number(e.target.value))),
+                            },
+                          })
+                        }
+                        className="w-full px-2 py-1 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-slate-600 dark:text-slate-400 text-[10px] mb-0.5">
+                        ساعة إيقاف التشغيل (Stop):
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={23}
+                        value={stopH}
+                        onChange={(e) =>
+                          onUpdateComponent(selectedComponent.id, {
+                            props: {
+                              ...selectedComponent.props,
+                              clockStopHour: Math.max(0, Math.min(23, Number(e.target.value))),
+                            },
+                          })
+                        }
+                        className="w-full px-2 py-1 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Speed test acceleration */}
+                  <div>
+                    <label className="block text-slate-600 dark:text-slate-400 text-[10px] mb-1">
+                      سرعة تقدم الوقت للمحاكاة والاختبار:
+                    </label>
+                    <div className="grid grid-cols-3 gap-1">
+                      {[
+                        { val: 1, lbl: '1× حقيقي' },
+                        { val: 60, lbl: '60× (1ث=1د)' },
+                        { val: 3600, lbl: '3600× (1ث=1س)' },
+                      ].map((sp) => (
+                        <button
+                          key={sp.val}
+                          type="button"
+                          onClick={() =>
+                            onUpdateComponent(selectedComponent.id, {
+                              props: { ...selectedComponent.props, clockSpeedMultiplier: sp.val },
+                            })
+                          }
+                          className={`py-1 px-0.5 text-[10px] rounded border font-semibold transition-colors cursor-pointer ${
+                            speed === sp.val
+                              ? 'bg-amber-600 text-white border-amber-700'
+                              : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700'
+                          }`}
+                        >
+                          {sp.lbl}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+
+            {/* Hour Meter (Analog Panel Totalizer) */}
+            {selectedComponent.type === 'hour_meter' && (() => {
+              const sec = runtime?.elapsedSeconds ?? 0;
+              const hrs = (sec / 3600).toFixed(1);
+              const isEnergized = Boolean(runtime?.energized);
+
+              return (
+                <div className="p-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/40 space-y-2 text-right">
+                  <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-1.5">
+                    <span className="text-[11px] font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
+                      <Clock className="w-3.5 h-3.5 text-slate-600 dark:text-slate-400" />
+                      ساعة عداد ساعات التشغيل (Hour Meter)
+                    </span>
+                    <span
+                      className={`text-[10px] px-1.5 py-0.5 rounded font-mono font-bold ${
+                        isEnergized ? 'bg-emerald-600 text-white' : 'bg-slate-300 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
+                      }`}
+                    >
+                      {isEnergized ? 'يسجل الآن' : 'متوقف'}
+                    </span>
+                  </div>
+
+                  <div className="bg-slate-900 p-2.5 rounded-lg border border-slate-800 flex items-center justify-between font-mono">
+                    <span className="text-[10px] text-slate-400 font-sans">إجمالي الساعات:</span>
+                    <div className="text-right">
+                      <span className="text-xl font-bold tracking-widest text-white">
+                        {String(hrs).padStart(7, '0')}
+                      </span>
+                      <span className="text-xs text-slate-400 ml-1">h</span>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUpdateComponent(selectedComponent.id, {
+                        props: { ...selectedComponent.props, initialHours: 0 },
+                      })
+                    }
+                    className="w-full py-1 px-2 rounded border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-[10px] text-slate-600 dark:text-slate-300 font-semibold cursor-pointer"
+                  >
+                    إعادة ضبط وتصفير العداد
+                  </button>
+                </div>
+              );
+            })()}
 
             {!simState.running && (
               <div className="pt-2 flex gap-2">

@@ -46,6 +46,8 @@ const POT_HEX: Record<Potential, number> = {
   L3: 0x8b5cf6,
   N: 0x3b82f6,
   PE: 0x22c55e,
+  P48: 0xea580c,
+  N48: 0x1e293b,
   P24: 0xef4444,
   N24: 0x3b82f6,
   P12: 0xf97316,
@@ -70,16 +72,21 @@ export const ThreePanelView: React.FC<ThreePanelViewProps> = ({
 }) => {
   const mountRef = useRef<HTMLDivElement>(null);
   const [dockCollapsed, setDockCollapsed] = useState(false);
+  const [explodePct, setExplodePct] = useState(0);
   const [webglError, setWebglError] = useState<string | null>(null);
   const [activePreset, setActivePreset] = useState<CameraPreset>('iso');
 
   // Keep latest props in refs so WebGL lifecycle never tears down on sim ticks
   const simStateRef = useRef(simState);
   simStateRef.current = simState;
+  const explodeRef = useRef(0);
+  explodeRef.current = explodePct / 100;
   const componentsRef = useRef(components);
   componentsRef.current = components;
   const darkModeRef = useRef(darkMode);
   darkModeRef.current = darkMode;
+
+  const hasGearbox = components.some((c) => c.type === 'mechanical_gearbox');
 
   const callbacksRef = useRef({
     onSelectComponent,
@@ -639,11 +646,102 @@ export const ThreePanelView: React.FC<ThreePanelViewProps> = ({
           }
         }
 
+        // Helical Gearbox Shafts Rotation & Smooth Exploded-View Assembly Damping
+        if (built.gearboxShafts) {
+          const rawRpm = sim.running ? rt?.rpm ?? 0 : 0;
+          const dirSign = rt?.direction === 'ccw' ? 1 : -1;
+          if (Math.abs(rawRpm) > 2) {
+            const baseSpin = Math.min(18, (Math.abs(rawRpm) / 1480) * 14) * dirSign * delta;
+            for (const sh of built.gearboxShafts) {
+              sh.obj.rotation.z += baseSpin * sh.ratio;
+            }
+          }
+        }
+        if (built.gearboxExplodeParts) {
+          const ef = explodeRef.current;
+          for (const ep of built.gearboxExplodeParts) {
+            const tx = ep.basePos.x + ep.explodeOffset.x * ef;
+            const ty = ep.basePos.y + ep.explodeOffset.y * ef;
+            const tz = ep.basePos.z + ep.explodeOffset.z * ef;
+            ep.obj.position.x = THREE.MathUtils.damp(ep.obj.position.x, tx, 10, delta);
+            ep.obj.position.y = THREE.MathUtils.damp(ep.obj.position.y, ty, 10, delta);
+            ep.obj.position.z = THREE.MathUtils.damp(ep.obj.position.z, tz, 10, delta);
+          }
+        }
+
         // Pneumatic / hydraulic cylinder rod stroke
         if (built.pistonRod && built.pistonBaseX !== undefined) {
-          const pct = sim.running ? rt?.strokePct ?? 0 : 0;
+          const isCentered =
+            c.type === 'hydraulic_tilt_cyl' || c.type === 'hydraulic_sideshift_cyl';
+          const pct = sim.running ? rt?.strokePct ?? (isCentered ? 50 : 0) : isCentered ? 50 : 0;
           const targetX = built.pistonBaseX + (pct / 100) * 0.65;
           built.pistonRod.position.x = THREE.MathUtils.damp(built.pistonRod.position.x, targetX, 16, delta);
+        }
+
+        // 3-Axis Toyota Forklift Mast, Side-Shift & Tilt Animation
+        if (built.forkliftMastTiltPivot) {
+          const liftPct = sim.running ? rt?.strokePct ?? 0 : 0;
+          const shiftPct = sim.running ? rt?.sideShiftPct ?? 50 : 50;
+          const tiltPct = sim.running ? rt?.tiltPct ?? 50 : 50;
+
+          const tiltDeg =
+            tiltPct >= 50 ? ((tiltPct - 50) / 50) * 6 : ((tiltPct - 50) / 50) * 10;
+          const targetTiltRad = (tiltDeg * Math.PI) / 180;
+          built.forkliftMastTiltPivot.rotation.x = THREE.MathUtils.damp(
+            built.forkliftMastTiltPivot.rotation.x,
+            targetTiltRad,
+            14,
+            delta
+          );
+
+          if (built.forkliftTiltRod) {
+            const targetRodZ = ((tiltPct - 50) / 50) * 0.08;
+            built.forkliftTiltRod.position.z = THREE.MathUtils.damp(
+              built.forkliftTiltRod.position.z,
+              targetRodZ,
+              14,
+              delta
+            );
+          }
+
+          if (built.forkliftInnerMast) {
+            const targetInnerY = Math.max(0, (liftPct - 35) / 65) * 0.74;
+            built.forkliftInnerMast.position.y = THREE.MathUtils.damp(
+              built.forkliftInnerMast.position.y,
+              targetInnerY,
+              14,
+              delta
+            );
+          }
+
+          if (built.forkliftCarriage) {
+            const targetLiftY = 0.08 + (liftPct / 100) * 1.48;
+            built.forkliftCarriage.position.y = THREE.MathUtils.damp(
+              built.forkliftCarriage.position.y,
+              targetLiftY,
+              14,
+              delta
+            );
+          }
+
+          if (built.forkliftSideShift) {
+            const targetShiftX = ((shiftPct - 50) / 50) * 0.26;
+            built.forkliftSideShift.position.x = THREE.MathUtils.damp(
+              built.forkliftSideShift.position.x,
+              targetShiftX,
+              16,
+              delta
+            );
+          }
+
+          if (built.forkliftBeaconMat) {
+            const pulse = sim.running && (active || (rt?.pressureBar ?? 0) > 2)
+              ? 0.4 + 0.9 * (0.5 + 0.5 * Math.sin(sim.simTimeSeconds * 9))
+              : sim.running
+              ? 0.25
+              : 0.08;
+            built.forkliftBeaconMat.emissiveIntensity = pulse;
+          }
         }
 
         // Heater glowing thermal elements
@@ -754,6 +852,33 @@ export const ThreePanelView: React.FC<ThreePanelViewProps> = ({
           } else if (c.type === 'flow_control_valve') {
             mainStr = `${c.props.flowPct ?? 60}%`;
             col = '#22d3ee';
+          } else if (c.type === 'mechanical_gearbox') {
+            const rpm = Math.round(rt?.rpm ?? 0);
+            const ratio = c.props.gearRatio ?? 7.5;
+            const outRpm = Math.round(rpm / Math.max(0.5, ratio));
+            mainStr = sim.running ? `${outRpm} RPM` : `${ratio}:1`;
+            col = active ? '#38bdf8' : '#94a3b8';
+          } else if (c.type === 'hmi_touch') {
+            const m0 = Boolean(sim.interactive?.hmiBits?.M0);
+            const m1 = Boolean(sim.interactive?.hmiBits?.M1);
+            mainStr = energized ? `M0:${m0 ? '1' : '0'} M1:${m1 ? '1' : '0'}` : 'OFF';
+            col = energized ? '#38bdf8' : '#64748b';
+          } else if (c.type === 'digital_display') {
+            mainStr = sim.running && energized ? rt?.displayValueStr ?? '0' : 'OFF';
+            col = sim.running && energized ? '#22d3ee' : '#64748b';
+          } else if (c.type === 'time_clock') {
+            const clk = rt?.clockTimeSec ?? 8 * 3600;
+            const h = Math.floor((clk / 3600) % 24);
+            const m = Math.floor((clk % 3600) / 60);
+            mainStr = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+            col = active ? '#4ade80' : energized ? '#f59e0b' : '#64748b';
+          } else if (c.type === 'hour_meter') {
+            const hrs = ((rt?.elapsedSeconds ?? 0) / 3600).toFixed(1);
+            mainStr = `${hrs} h`;
+            col = energized ? '#4ade80' : '#94a3b8';
+          } else if (c.type === 'programming_pc') {
+            mainStr = sim.running ? 'ONLINE' : 'STANDBY';
+            col = '#38bdf8';
           }
           const cacheKey = `${c.tag}|${mainStr}|${col}`;
           if (built.screenKey !== cacheKey) {
@@ -761,6 +886,17 @@ export const ThreePanelView: React.FC<ThreePanelViewProps> = ({
             updateDigitalScreenCanvas(built.screenCanvas, c.tag || 'MOD', mainStr, col);
             built.screenTex.needsUpdate = true;
           }
+        }
+
+        // Analog Clock hands rotation
+        if (built.clockHands) {
+          const clk = rt?.clockTimeSec ?? 10 * 3600 + 10 * 60;
+          const hrsAngle = -(((clk / 3600) % 12) / 12) * Math.PI * 2;
+          const minAngle = -(((clk % 3600) / 60) / 60) * Math.PI * 2;
+          const secAngle = -((clk % 60) / 60) * Math.PI * 2;
+          built.clockHands.hour.rotation.z = hrsAngle;
+          built.clockHands.minute.rotation.z = minAngle;
+          built.clockHands.second.rotation.z = secAngle;
         }
       }
 
@@ -773,6 +909,7 @@ export const ThreePanelView: React.FC<ThreePanelViewProps> = ({
             pot === 'L1' ||
             pot === 'L2' ||
             pot === 'L3' ||
+            pot === 'P48' ||
             pot === 'P24' ||
             pot === 'AIR_P' ||
             pot === 'HYD_P';
@@ -859,6 +996,26 @@ export const ThreePanelView: React.FC<ThreePanelViewProps> = ({
                     ({selectedComp.label})
                   </span>
                 )}
+              {simState.running && selectedRt && (
+                <span
+                  className={`font-mono text-[10px] font-semibold ${
+                    selectedRt.fault
+                      ? 'text-red-600 dark:text-red-400'
+                      : selectedRt.energized || selectedRt.active
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : 'text-slate-500 dark:text-slate-400'
+                  }`}
+                >
+                  · {selectedRt.fault ? 'عطل' : selectedRt.energized || selectedRt.active ? 'نشط' : 'متوقف'}
+                  {(selectedRt.pressureBar ?? 0) > 0
+                    ? ` · ${selectedRt.pressureBar?.toFixed(1)} bar`
+                    : (selectedRt.rpm ?? 0) > 0
+                    ? ` · ${selectedRt.rpm} RPM`
+                    : (selectedRt.appliedVoltage ?? 0) > 0
+                    ? ` · ${selectedRt.appliedVoltage}V`
+                    : ''}
+                </span>
+              )}
             </div>
             <div className="hidden sm:block text-[10.5px] text-slate-500 dark:text-slate-400 max-w-md truncate">
               {selectedDef.descriptionAr}
@@ -916,6 +1073,37 @@ export const ThreePanelView: React.FC<ThreePanelViewProps> = ({
                 </button>
               ))}
             </div>
+
+            {hasGearbox && (
+              <>
+                <span className="hidden sm:inline h-4 w-px bg-slate-300 dark:bg-slate-700" />
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setExplodePct((v) => (v > 10 ? 0 : 100))}
+                    className={`px-2.5 py-1 rounded text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      explodePct > 10
+                        ? 'bg-amber-600 text-white'
+                        : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700'
+                    }`}
+                  >
+                    {explodePct > 10 ? 'تجميع الميكانزم' : 'تفكيك الأجزاء 3D'}
+                  </button>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    value={explodePct}
+                    onChange={(e) => setExplodePct(Number(e.target.value))}
+                    aria-label="نسبة تفكيك الميكانزم"
+                    className="w-24 sm:w-28 accent-amber-600 cursor-pointer"
+                  />
+                  <span className="font-mono text-[11px] font-bold text-amber-600 dark:text-amber-400 tabular-nums w-8">
+                    {explodePct}%
+                  </span>
+                </div>
+              </>
+            )}
 
             {selectedComp && selectedDef && (
               <>

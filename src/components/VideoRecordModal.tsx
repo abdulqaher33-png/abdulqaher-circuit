@@ -1,7 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  CheckCircle2,
   Download,
   Film,
+  Lock,
   Mic,
   MicOff,
   Play,
@@ -13,6 +15,8 @@ import {
 import {
   RecordedSimulationVideo,
   VideoQualityPreset,
+  queryMicrophonePermission,
+  requestExternalMicStream,
   triggerVideoDownload,
 } from '../utils/simulationRecorder';
 
@@ -55,17 +59,43 @@ export const VideoRecordModal: React.FC<VideoRecordModalProps> = ({
   onStartRecording,
   errorMsg,
 }) => {
-  const [recordMic, setRecordMic] = useState(true);
   const [includeSimAudio, setIncludeSimAudio] = useState(true);
   const [quality, setQuality] = useState<VideoQualityPreset>('720p');
   const [starting, setStarting] = useState(false);
+  const [micPermState, setMicPermState] = useState<'granted' | 'denied' | 'prompt' | 'unknown'>('unknown');
+  const [micCheckMsg, setMicCheckMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setMicCheckMsg(null);
+    void queryMicrophonePermission().then((st) => setMicPermState(st));
+  }, [open]);
 
   if (!open) return null;
+
+  const handleRequestMicNow = async () => {
+    setMicCheckMsg(null);
+    try {
+      const stream = await requestExternalMicStream();
+      stream.getTracks().forEach((t) => t.stop());
+      setMicPermState('granted');
+    } catch (err) {
+      const errName = err instanceof Error ? err.name : '';
+      setMicPermState('denied');
+      setMicCheckMsg(
+        errName === 'NotAllowedError' || errName === 'PermissionDeniedError'
+          ? 'تم رفض إذن الميكروفون من المتصفح. افتح أذونات الموقع (أيقونة القفل بجانب الرابط) واسمح بالميكروفون ثم أعد المحاولة.'
+          : 'تعذر تفعيل الميكروفون حالياً. تأكد من توصيل الميكروفون ومنح الصلاحية.'
+      );
+    }
+  };
 
   const handleBegin = async () => {
     setStarting(true);
     try {
-      await onStartRecording({ recordMic, includeSimAudio, quality });
+      await onStartRecording({ recordMic: true, includeSimAudio, quality });
+      const st = await queryMicrophonePermission();
+      setMicPermState(st);
     } finally {
       setStarting(false);
     }
@@ -188,25 +218,42 @@ export const VideoRecordModal: React.FC<VideoRecordModalProps> = ({
 
               {/* Audio & Video Options */}
               <div className="space-y-2.5">
-                <label className="flex items-center justify-between gap-3 p-3 rounded-lg border border-slate-200 dark:border-slate-800 hover:border-sky-300 dark:hover:border-sky-700 cursor-pointer transition-colors">
-                  <div className="flex items-center gap-2.5">
+                <div className="flex items-center justify-between gap-3 p-3 rounded-lg border border-red-200 dark:border-red-900/60 bg-red-50/40 dark:bg-red-950/20">
+                  <div className="flex items-center gap-2.5 min-w-0">
                     <Mic className="w-4 h-4 text-red-600 dark:text-red-400 shrink-0" />
-                    <div>
-                      <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                        تسجيل الصوت الخارجي (الميكروفون)
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap text-xs font-semibold text-slate-900 dark:text-slate-100">
+                        <span>تسجيل الصوت الخارجي (الميكروفون)</span>
+                        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-red-600 text-white text-[10px] font-bold">
+                          <Lock className="w-2.5 h-2.5" />
+                          إجباري
+                        </span>
                       </div>
                       <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                        التقاط صوتك لشرح خطوات الدائرة وتأثير المفاتيح أثناء المحاكاة
+                        مفعّل تلقائياً وإجبارياً لشرح الدائرة أثناء تسجيل الفيديو
                       </div>
                     </div>
                   </div>
-                  <input
-                    type="checkbox"
-                    checked={recordMic}
-                    onChange={(e) => setRecordMic(e.target.checked)}
-                    className="w-4 h-4 accent-sky-600 shrink-0"
-                  />
-                </label>
+                  {micPermState === 'granted' ? (
+                    <span className="inline-flex items-center gap-1 px-2 py-1 rounded bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[11px] font-semibold shrink-0">
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      مفعّل
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => void handleRequestMicNow()}
+                      className="px-2.5 py-1 rounded-md bg-sky-600 hover:bg-sky-700 text-white text-[11px] font-semibold shrink-0 cursor-pointer"
+                    >
+                      السماح للميكروفون
+                    </button>
+                  )}
+                </div>
+                {micCheckMsg && (
+                  <div className="p-2.5 rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-[11px] text-amber-800 dark:text-amber-200">
+                    {micCheckMsg}
+                  </div>
+                )}
 
                 <label className="flex items-center justify-between gap-3 p-3 rounded-lg border border-slate-200 dark:border-slate-800 hover:border-sky-300 dark:hover:border-sky-700 cursor-pointer transition-colors">
                   <div className="flex items-center gap-2.5">
