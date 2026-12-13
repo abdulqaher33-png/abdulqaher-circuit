@@ -170,6 +170,8 @@ export default function App() {
   const [recHasMic, setRecHasMic] = useState<boolean>(false);
   const [recMicMuted, setRecMicMuted] = useState<boolean>(false);
   const [recMicLevel, setRecMicLevel] = useState<number>(0);
+  const [autoSortingActive, setAutoSortingActive] = useState<boolean>(false);
+  const autoSortWeightIndexRef = useRef<number>(0);
 
   // Saved Projects
   const [savedProjects, setSavedProjects] = useState<CircuitProject[]>(() => {
@@ -285,6 +287,62 @@ export default function App() {
     }, 50);
     return () => clearInterval(interval);
   }, [simState.running]);
+
+  // Auto Sorting Line Ticker (Speed 35 shackles/min)
+  useEffect(() => {
+    if (!autoSortingActive || !simState.running) return;
+    const interval = setInterval(() => {
+      const weights = [500, 549, 550, 600, 650, 651, 700, 800, 900, 1000, 1100, 1200, 1300, 1400];
+      const w = weights[autoSortWeightIndexRef.current % weights.length];
+      autoSortWeightIndexRef.current += 1;
+
+      setSimState((prev) => {
+        const plcComp = componentsRef.current.find(
+          (c) => c.type === 'plc_s7_1200_ext' || c.props?.plcProgram
+        );
+        if (!plcComp) return prev;
+        const prevAnalog = prev.interactive.plcAnalogInputs ?? {};
+        const prevSwitches = prev.interactive.switches ?? {};
+        const proxComp = componentsRef.current.find((c) => c.type === 'proximity_sensor');
+        const proxId = proxComp?.tag || 'B1';
+
+        return {
+          ...prev,
+          interactive: {
+            ...prev.interactive,
+            plcAnalogInputs: {
+              ...prevAnalog,
+              [plcComp.id]: w,
+            },
+            switches: {
+              ...prevSwitches,
+              [proxId]: true,
+            },
+          },
+        };
+      });
+
+      setTimeout(() => {
+        setSimState((prev) => {
+          const proxComp = componentsRef.current.find((c) => c.type === 'proximity_sensor');
+          const proxId = proxComp?.tag || 'B1';
+          const prevSwitches = prev.interactive.switches ?? {};
+          return {
+            ...prev,
+            interactive: {
+              ...prev.interactive,
+              switches: {
+                ...prevSwitches,
+                [proxId]: false,
+              },
+            },
+          };
+        });
+      }, 400);
+    }, 1700); // 35 items per minute (~1.7s per shackle)
+
+    return () => clearInterval(interval);
+  }, [autoSortingActive, simState.running]);
 
   const clearRecordedVideo = useCallback(() => {
     if (recordedVideoUrlRef.current) {
@@ -1511,6 +1569,7 @@ export default function App() {
             <Download className="w-3.5 h-3.5" />
             <span className="hidden xs:inline">تصدير</span>
           </button>
+          <PWAInstallButton />
         </div>
       </header>
 
@@ -2190,6 +2249,49 @@ export default function App() {
                 onSetSelectorPosition={handleSetSelectorPosition}
                 onInteractiveToggle={handleInteractiveToggle}
               />
+
+              {/* Auto Sorting Line & Load Cell Weight Slider Floating Control Bar */}
+              {components.some((c) => c.type === 'plc_s7_1200_ext' || c.props?.plcProgram) && (() => {
+                const plcComp = components.find((c) => c.type === 'plc_s7_1200_ext' || c.props?.plcProgram);
+                const plcId = plcComp?.id || '';
+                const currentWeight = plcComp ? (simState.interactive.plcAnalogInputs?.[plcId] ?? plcComp.props.initialAnalog ?? 600) : 600;
+                return (
+                  <div className="no-print absolute top-2.5 left-3 z-20 flex flex-wrap items-center gap-3 px-3.5 py-2 rounded-xl bg-slate-900/95 border border-sky-500/40 shadow-xl text-xs text-white">
+                    <div className="flex items-center gap-2">
+                      <span className={`w-2.5 h-2.5 rounded-full ${autoSortingActive ? 'bg-emerald-400 animate-pulse' : 'bg-amber-400'}`} />
+                      <span className="font-bold">خط الفرز (35 معلق/دقيقة)</span>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setAutoSortingActive((v) => !v)}
+                      className={`px-2.5 py-1 rounded-lg font-semibold text-xs transition-all cursor-pointer ${
+                        autoSortingActive
+                          ? 'bg-rose-600 hover:bg-rose-500 text-white shadow'
+                          : 'bg-sky-600 hover:bg-sky-500 text-white shadow'
+                      }`}
+                    >
+                      {autoSortingActive ? 'إيقاف الفرز التلقائي' : 'تشغيل تلقائي ⚡'}
+                    </button>
+
+                    <div className="flex items-center gap-2 border-r border-slate-700 pr-3">
+                      <span className="text-slate-300 font-medium">سحاب خلية الوزن (AI0):</span>
+                      <input
+                        type="range"
+                        min={400}
+                        max={1500}
+                        step={10}
+                        value={currentWeight}
+                        onChange={(e) => {
+                          if (plcId) handleSetPlcAnalog(plcId, Number(e.target.value));
+                        }}
+                        className="w-28 accent-sky-500 cursor-pointer"
+                      />
+                      <span className="font-mono font-bold text-sky-400 min-w-12 text-right">{Math.round(currentWeight)}g</span>
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* Tracing Photo Underlay Floating Control Bar */}
               {tracingBg && (

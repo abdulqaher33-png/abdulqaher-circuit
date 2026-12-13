@@ -809,6 +809,14 @@ export const SCHEMATIC_CATALOG_META: Record<ComponentType, CatalogMetaEntry> = {
     height: 70,
     terminals: ['V+', 'GND', 'SIG'],
   },
+  load_cell: {
+    nameAr: 'حساس خلية وزن صناعية (Load Cell)',
+    hintEn: 'Strain gauge force/weight transducer +EXC, -EXC, +SIG, -SIG',
+    prefix: 'LC',
+    width: 100,
+    height: 70,
+    terminals: ['EXC+', 'EXC-', 'SIG+', 'SIG-'],
+  },
   diesel_pump: {
     nameAr: 'مضخة وقود ديزل',
     hintEn: 'Diesel fuel feed pump motor',

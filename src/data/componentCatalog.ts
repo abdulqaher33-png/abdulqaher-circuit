@@ -1516,6 +1516,23 @@ export const COMPONENT_CATALOG: Record<ComponentType, ComponentDefinition> = {
     descriptionAr: 'حساس ضوئي إلكتروني لكشف اللهب داخل غرفة الاحتراق لحماية الغلاية وفصل الوقود فوراً عند انطفاء الشعلة.',
     defaultProps: { detected: false },
   },
+  load_cell: {
+    type: 'load_cell',
+    nameAr: 'حساس خلية وزن صناعية (Load Cell)',
+    nameEn: 'Industrial Strain Gauge Load Cell',
+    category: 'switches_sensors',
+    defaultTagPrefix: 'LC',
+    width: 100,
+    height: 70,
+    terminals: [
+      { id: 'EXC+', label: '+EXC', dx: -33, dy: 35 },
+      { id: 'EXC-', label: '-EXC', dx: -11, dy: 35 },
+      { id: 'SIG+', label: '+SIG', dx: 11, dy: 35 },
+      { id: 'SIG-', label: '-SIG', dx: 33, dy: 35 },
+    ],
+    descriptionAr: 'حساس قياس وزن وقوة هيدروليكي/إلكتروني بمقاييس انفعال Strain Gauges يوضع أسفل مسار السير لنقل وزن الدجاج كإشارة تناظرية دقيقة.',
+    defaultProps: { initialAnalog: 600, capacityKg: 5 },
+  },
   diesel_pump: {
     type: 'diesel_pump',
     nameAr: 'مضخة وقود ديزل هيدروليكية',

@@ -2061,6 +2061,44 @@ export const SchematicSymbol: React.FC<SchematicSymbolProps> = ({
         );
       }
 
+      case 'load_cell': {
+        const isLive = Boolean(simRunning && (active || energized));
+        return (
+          <g>
+            {/* IEC Force / Strain Gauge Transducer Outline */}
+            <rect x={-42} y={-22} width={84} height={44} rx={2} fill="none" stroke={isLive ? okEmerald : ink} strokeWidth={1.6} />
+            {/* Wheatstone bridge diamond */}
+            <polygon points="0,-13 14,0 0,13 -14,0" fill="none" stroke={ink} strokeWidth={1.3} />
+            {/* Bridge nodes */}
+            <circle cx={0} cy={-13} r={1.5} fill={ink} />
+            <circle cx={14} cy={0} r={1.5} fill={ink} />
+            <circle cx={0} cy={13} r={1.5} fill={ink} />
+            <circle cx={-14} cy={0} r={1.5} fill={ink} />
+            {/* Strain arrow */}
+            <line x1={-15} y1={10} x2={15} y2={-10} stroke={isLive ? liveAmber : ink} strokeWidth={1.4} strokeLinecap="round" />
+            <polygon points="16,-11 10,-12 13,-7" fill={isLive ? liveAmber : ink} />
+
+            {/* External Force Arrow F ↓ */}
+            <line x1={28} y1={-31} x2={28} y2={-23} stroke="#ef4444" strokeWidth={1.8} strokeLinecap="round" />
+            <polygon points="28,-21 25,-25 31,-25" fill="#ef4444" />
+            <text x={35} y={-23} fontSize={6.5} fontWeight={700} fill="#ef4444">F</text>
+
+            <text x={-28} y={-13} fontSize={6.5} fontWeight={700} fill={ink}>LC</text>
+
+            {/* Terminal leads down to y=35 */}
+            <line x1={-33} y1={22} x2={-33} y2={35} stroke={ink} strokeWidth={1.5} />
+            <line x1={-11} y1={22} x2={-11} y2={35} stroke={ink} strokeWidth={1.5} />
+            <line x1={11} y1={22} x2={11} y2={35} stroke={ink} strokeWidth={1.5} />
+            <line x1={33} y1={22} x2={33} y2={35} stroke={ink} strokeWidth={1.5} />
+
+            <text x={-33} y={18} textAnchor="middle" fontSize={5} fontWeight={600} fill={ink}>+E</text>
+            <text x={-11} y={18} textAnchor="middle" fontSize={5} fontWeight={600} fill={ink}>-E</text>
+            <text x={11} y={18} textAnchor="middle" fontSize={5} fontWeight={600} fill={ink}>+S</text>
+            <text x={33} y={18} textAnchor="middle" fontSize={5} fontWeight={600} fill={ink}>-S</text>
+          </g>
+        );
+      }
+
       case 'diesel_pump': {
         const pumping = Boolean(simRunning && active);
         return (

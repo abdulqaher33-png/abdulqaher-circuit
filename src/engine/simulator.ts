@@ -1152,6 +1152,7 @@ export function stepSimulation(
   const addInjection = (compId: string, termId: string, pot: Potential | null, amps: number, scaleSign = 1) => {
     if (!pot || amps <= 0) return;
     const u = PHASE_UNIT_PHASOR[pot];
+    if (!u) return;
     loadInjections.push({
       terminal: termKey(compId, termId),
       phasor: { re: u.re * amps * scaleSign, im: u.im * amps * scaleSign },
@@ -3209,6 +3210,14 @@ export function stepSimulation(
           for (const m of plcScanResults.values()) {
             if (typeof m.words.AI0 === 'number') aiVal = m.words.AI0;
           }
+          if (aiVal === 0 && interactive.plcAnalogInputs) {
+            const vals = Object.values(interactive.plcAnalogInputs);
+            if (vals.length > 0 && typeof vals[0] === 'number') aiVal = vals[0];
+          }
+          if (aiVal === 0) {
+            const lc = components.find((comp) => comp.type === 'load_cell');
+            if (lc && typeof lc.props.initialAnalog === 'number') aiVal = lc.props.initialAnalog;
+          }
           rt.voltageReadout = aiVal;
           rt.displayValueStr = `${Math.round(aiVal)}${unit}`;
         } else {
@@ -3240,6 +3249,19 @@ export function stepSimulation(
         const pSig = getTermPots(c.id, 'SIG');
         rt.energized = pV.length > 0 || pSig.length > 0;
         rt.active = rt.energized;
+        break;
+      }
+
+      case 'load_cell': {
+        const pE1 = getTermPots(c.id, 'EXC+');
+        const pE2 = getTermPots(c.id, 'EXC-');
+        const powered = pE1.length > 0 && pE2.length > 0;
+        rt.energized = powered;
+        rt.active = powered;
+        if (powered) {
+          const hot = getHotPotential(pE1);
+          if (hot) addInjection(c.id, 'EXC+', hot, 0.02);
+        }
         break;
       }
 

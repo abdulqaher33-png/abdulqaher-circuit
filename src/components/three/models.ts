@@ -2709,6 +2709,46 @@ export function buildComponent3D(
       break;
     }
 
+    case 'load_cell': {
+      addDinBase(0.9, 0.65, 0.38);
+      const beamMat = trackMat(
+        new THREE.MeshStandardMaterial({
+          color: 0x94a3b8,
+          metalness: 0.8,
+          roughness: 0.25,
+        })
+      );
+      const beam = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.82, 0.46, 0.22)), beamMat);
+      beam.position.set(0, 0, 0.48);
+      beam.castShadow = true;
+      beam.userData.componentId = comp.id;
+      group.add(beam);
+
+      // Loading button (chrome)
+      const btn = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.12, 0.12, 0.12, 16)), mats.chromeMetal);
+      btn.position.set(0.24, 0.16, 0.62);
+      btn.rotation.x = Math.PI / 2;
+      group.add(btn);
+
+      // Strain relief cutout
+      const cutout = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.08, 0.08, 0.24, 16)), mats.darkPolymer);
+      cutout.position.set(0, 0, 0.48);
+      cutout.rotation.x = Math.PI / 2;
+      group.add(cutout);
+
+      const ledMat = trackMat(
+        new THREE.MeshStandardMaterial({ color: 0x22c55e, emissive: 0x16a34a, roughness: 0.3 })
+      );
+      const led = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.08, 0.08, 0.04)), ledMat);
+      led.position.set(-0.28, 0.12, 0.6);
+      group.add(led);
+      result.ledMat = ledMat;
+
+      addTagPlate(-0.26, 0.6);
+      addTerminals(0.28);
+      break;
+    }
+
     default: {
       // aux contacts, timer contacts, overload contacts, fuse, limit switches, float, thermostat
       addDinBase(0.56, 0.74, 0.42);

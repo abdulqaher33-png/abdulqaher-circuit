@@ -2097,6 +2097,61 @@ export const RealisticComponent2D: React.FC<RealisticComponent2DProps> = ({
         );
       }
 
+      case 'load_cell': {
+        const isLive = Boolean(simRunning && (active || energized));
+        return (
+          <g>
+            {/* Machined stainless steel cantilever shear-beam body */}
+            <rect x={-45} y={-24} width={90} height={48} rx={4} fill="#cbd5e1" stroke="#334155" strokeWidth={1.8} />
+            {/* Chamfered edge highlight */}
+            <rect x={-43} y={-22} width={86} height={44} rx={3} fill="none" stroke="#f1f5f9" strokeWidth={1} />
+
+            {/* Central double-hole shear strain relief cutouts */}
+            <rect x={-16} y={-5} width={32} height={10} rx={5} fill="#1e293b" />
+            <circle cx={-10} cy={0} r={6} fill="#0f172a" stroke="#475569" strokeWidth={1} />
+            <circle cx={10} cy={0} r={6} fill="#0f172a" stroke="#475569" strokeWidth={1} />
+            {/* Strain gauge bridge circuit outline inside cutout */}
+            <polygon points="0,-4 4,0 0,4 -4,0" fill="none" stroke={isLive ? '#38bdf8' : '#64748b'} strokeWidth={1.2} />
+
+            {/* Left rigid mounting bolt counterbores */}
+            <circle cx={-33} cy={-11} r={4.5} fill="#475569" stroke="#1e293b" strokeWidth={1.2} />
+            <circle cx={-33} cy={9} r={4.5} fill="#475569" stroke="#1e293b" strokeWidth={1.2} />
+            <circle cx={-33} cy={-11} r={2.5} fill="#1e293b" />
+            <circle cx={-33} cy={9} r={2.5} fill="#1e293b" />
+
+            {/* Right load application hardened button */}
+            <rect x={22} y={-28} width={16} height={6} rx={2} fill="#94a3b8" stroke="#334155" strokeWidth={1.2} />
+            {/* Mechanical Force Loading Vector Arrow F ↓ */}
+            <path
+              d="M 30,-34 L 30,-22 M 27,-25 L 30,-22 L 33,-25"
+              fill="none"
+              stroke="#ef4444"
+              strokeWidth={1.8}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            <text x={30} y={-36} textAnchor="middle" fontSize={6} fontWeight={800} fill="#dc2626">
+              F ↓
+            </text>
+
+            {/* Laser etched badge */}
+            <rect x={-18} y={-21} width={36} height={9} rx={1.5} fill="#0f172a" />
+            <text x={0} y={-14.5} textAnchor="middle" fontSize={5} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill="#38bdf8">
+              STRAIN LOAD CELL
+            </text>
+
+            {/* Status LED */}
+            <circle cx={-33} cy={-1} r={2.5} fill={isLive ? '#22c55e' : '#64748b'} stroke="#0f172a" strokeWidth={0.8} />
+
+            {/* Terminal labels at bottom */}
+            <text x={-33} y={21} textAnchor="middle" fontSize={5} fontWeight={700} fill="#b91c1c">+EXC</text>
+            <text x={-11} y={21} textAnchor="middle" fontSize={5} fontWeight={700} fill="#1e293b">-EXC</text>
+            <text x={11} y={21} textAnchor="middle" fontSize={5} fontWeight={700} fill="#15803d">+SIG</text>
+            <text x={33} y={21} textAnchor="middle" fontSize={5} fontWeight={700} fill="#475569">-SIG</text>
+          </g>
+        );
+      }
+
       case 'diesel_pump': {
         const pumping = simRunning && active;
         const angle = pumping ? (Date.now() / 8) % 360 : 0;

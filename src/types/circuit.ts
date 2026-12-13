@@ -93,6 +93,7 @@ export type ComponentType =
   | 'programming_pc'
   | 'burner_flame'
   | 'flame_sensor'
+  | 'load_cell'
   | 'diesel_pump'
   | 'air_blower'
   | 'fuel_tank'
@@ -201,6 +202,7 @@ export interface ComponentProps {
   analogUnit?: string;
   analogMin?: number;
   analogMax?: number;
+  capacityKg?: number;
 }
 
 export interface CircuitComponent {

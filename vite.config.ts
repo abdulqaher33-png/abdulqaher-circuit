@@ -14,6 +14,8 @@ export default defineConfig(() => {
         registerType: 'autoUpdate',
         includeAssets: [
           'icon.svg',
+          'favicon.png',
+          'favicon-48x48.png',
           'apple-touch-icon.png',
           'pwa-192x192.png',
           'pwa-512x512.png',
@@ -25,8 +27,8 @@ export default defineConfig(() => {
           short_name: 'دائرة عبدالقاهر',
           description:
             'تطبيق هندسي متكامل لتصميم ومحاكاة الدوائر الكهربائية الصناعية والتكييف والتبريد وحاسبات الكهربائي والتبريد.',
-          theme_color: '#0284c7',
-          background_color: '#0f172a',
+          theme_color: '#0b0f19',
+          background_color: '#0b0f19',
           display: 'standalone',
           orientation: 'any',
           start_url: '/',
@@ -90,7 +92,7 @@ export default defineConfig(() => {
           ],
         },
         devOptions: {
-          enabled: false,
+          enabled: true,
         },
       }),
       // Copies src/assets into dist/ so root-relative URLs like
