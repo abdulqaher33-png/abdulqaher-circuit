@@ -67,6 +67,28 @@ export const PLC_BRAND_INFO: Record<PlcBrandId, PlcBrandInfo> = {
   },
 };
 
+export const SIEMENS_12DO_OUT_LABELS = [
+  'Q0.0',
+  'Q0.1',
+  'Q0.2',
+  'Q0.3',
+  'Q0.4',
+  'Q0.5',
+  'Q0.6',
+  'Q0.7',
+  'Q1.0',
+  'Q1.1',
+  'Q1.2',
+  'Q1.3',
+];
+
+export function getPlcBrandOutLabels(brandId: PlcBrandId, compType?: string): string[] {
+  if (compType === 'plc_s7_1200_ext') {
+    return SIEMENS_12DO_OUT_LABELS;
+  }
+  return PLC_BRAND_INFO[brandId].outLabels;
+}
+
 export function inferBrandFromType(compType: string, propBrand?: PlcBrandId): PlcBrandId {
   if (propBrand && PLC_BRAND_INFO[propBrand]) return propBrand;
   switch (compType) {
@@ -100,16 +122,18 @@ export function normalizePlcAddress(raw: string): string {
   const mAbIn = s.match(/^IN([0-5])$/);
   if (mAbIn) return `I${mAbIn[1]}`;
 
-  // Outputs
-  const mS7Out = s.match(/^Q0\.([0-5])$/);
-  if (mS7Out) return `Q${mS7Out[1]}`;
+  // Outputs (supports Q0..Q11 including Q0.0..Q0.7 and Q1.0..Q1.3)
+  const mS7Out0 = s.match(/^Q0\.([0-7])$/);
+  if (mS7Out0) return `Q${mS7Out0[1]}`;
+  const mS7Out1 = s.match(/^Q1\.([0-3])$/);
+  if (mS7Out1) return `Q${8 + Number(mS7Out1[1])}`;
   const mLogoOut = s.match(/^Q([1-4])$/);
-  if (mLogoOut) return `Q${Number(mLogoOut[1]) - 1}`;
-  const mCanonOut = s.match(/^Q([0-5])$/);
+  if (mLogoOut && !s.includes('.')) return `Q${Number(mLogoOut[1]) - 1}`;
+  const mCanonOut = s.match(/^Q([0-9]|1[01])$/);
   if (mCanonOut) return `Q${mCanonOut[1]}`;
-  const mYOut = s.match(/^Y([0-5])$/);
+  const mYOut = s.match(/^Y([0-9]|1[01])$/);
   if (mYOut) return `Q${mYOut[1]}`;
-  const mAbOut = s.match(/^OUT([0-5])$/);
+  const mAbOut = s.match(/^OUT([0-9]|1[01])$/);
   if (mAbOut) return `Q${mAbOut[1]}`;
 
   // Memory Bits / Words / Timers / Counters
@@ -125,7 +149,20 @@ export function normalizePlcAddress(raw: string): string {
 export function createEmptyPlcMemory(): PlcRuntimeMemory {
   return {
     inputs: { I0: false, I1: false, I2: false, I3: false, I4: false, I5: false },
-    outputs: { Q0: false, Q1: false, Q2: false, Q3: false },
+    outputs: {
+      Q0: false,
+      Q1: false,
+      Q2: false,
+      Q3: false,
+      Q4: false,
+      Q5: false,
+      Q6: false,
+      Q7: false,
+      Q8: false,
+      Q9: false,
+      Q10: false,
+      Q11: false,
+    },
     markers: { M0: false, M1: false, M2: false, M3: false, M4: false, M5: false, M6: false, M7: false },
     words: { MW0: 0, MW1: 0, MW2: 0, MW3: 0, AI0: 0 },
     timers: {
@@ -169,7 +206,10 @@ export const PLC_PROGRAM_PRESETS: PlcPresetItem[] = [
             { id: 'c1', kind: 'NO', operand: 'I0.0' },
             { id: 'c2', kind: 'NO', operand: 'I0.1' },
           ],
-          orBranch: [{ id: 'c_hmi', kind: 'NO', operand: 'M0' }],
+          orBranch: [
+            { id: 'c_hmi', kind: 'NO', operand: 'M0' },
+            { id: 'c_hmi_int', kind: 'NO', operand: 'I0.1' },
+          ],
           coil: { kind: 'COIL', operand: 'Q0.0' },
         },
         {
@@ -204,7 +244,10 @@ export const PLC_PROGRAM_PRESETS: PlcPresetItem[] = [
             { id: 'c1', kind: 'NO', operand: 'I0.0' },
             { id: 'c2', kind: 'NC', operand: 'I0.1' },
           ],
-          orBranch: [{ id: 'c_seal', kind: 'NO', operand: 'Q0.0' }],
+          orBranch: [
+            { id: 'c_seal', kind: 'NO', operand: 'Q0.0' },
+            { id: 'c_seal_stop', kind: 'NC', operand: 'I0.1' },
+          ],
           coil: { kind: 'COIL', operand: 'Q0.0' },
         },
         {
@@ -236,7 +279,10 @@ export const PLC_PROGRAM_PRESETS: PlcPresetItem[] = [
             { id: 'c1', kind: 'NO', operand: 'I0.0' },
             { id: 'c2', kind: 'NC', operand: 'I0.1' },
           ],
-          orBranch: [{ id: 'c_m', kind: 'NO', operand: 'M0' }],
+          orBranch: [
+            { id: 'c_m', kind: 'NO', operand: 'M0' },
+            { id: 'c_m_stop', kind: 'NC', operand: 'I0.1' },
+          ],
           coil: { kind: 'COIL', operand: 'M0' },
         },
         {
@@ -331,12 +377,11 @@ export function getDefaultPlcProgram(presetId = 'latch_motor'): PlcProgram {
   return clonePlcProgram(found.program);
 }
 
-function readBoolOperand(mem: PlcRuntimeMemory, rawOp: string, prevInputs: Record<string, boolean>): boolean {
-  const op = normalizePlcAddress(rawOp);
+function readBoolCanonical(mem: PlcRuntimeMemory, op: string, prevInputs: Record<string, boolean>): boolean {
   if (op === '1' || op === 'TRUE') return true;
   if (op === '0' || op === 'FALSE') return false;
   if (/^I[0-5]$/.test(op)) return Boolean(mem.inputs[op]);
-  if (/^Q[0-3]$/.test(op)) return Boolean(mem.outputs[op]);
+  if (/^Q([0-9]|1[01])$/.test(op)) return Boolean(mem.outputs[op]);
   if (/^M[0-7]$/.test(op)) return Boolean(mem.markers[op]);
   if (/^T[0-3](\.Q)?$/.test(op)) return Boolean(mem.timers[op.slice(0, 2)]?.q);
   if (/^C[0-3](\.Q)?$/.test(op)) return Boolean(mem.counters[op.slice(0, 2)]?.q);
@@ -344,8 +389,11 @@ function readBoolOperand(mem: PlcRuntimeMemory, rawOp: string, prevInputs: Recor
   return false;
 }
 
-function readNumOperand(mem: PlcRuntimeMemory, rawOp: string): number {
-  const op = normalizePlcAddress(rawOp);
+function readBoolOperand(mem: PlcRuntimeMemory, rawOp: string, prevInputs: Record<string, boolean>): boolean {
+  return readBoolCanonical(mem, normalizePlcAddress(rawOp), prevInputs);
+}
+
+function readNumCanonical(mem: PlcRuntimeMemory, op: string): number {
   if (/^-?\d+(\.\d+)?$/.test(op)) return Number(op);
   if (op === 'TRUE') return 1;
   if (op === 'FALSE') return 0;
@@ -355,13 +403,16 @@ function readNumOperand(mem: PlcRuntimeMemory, rawOp: string): number {
   if (/^T[0-3]\.Q$/.test(op)) return mem.timers[op.slice(0, 2)]?.q ? 1 : 0;
   if (/^C[0-3]\.CV$/.test(op)) return mem.counters[op.slice(0, 2)]?.cv ?? 0;
   if (/^C[0-3]\.Q$/.test(op)) return mem.counters[op.slice(0, 2)]?.q ? 1 : 0;
-  return readBoolOperand(mem, op, mem.prevInputs) ? 1 : 0;
+  return readBoolCanonical(mem, op, mem.prevInputs) ? 1 : 0;
+}
+
+function writeBoolCanonical(mem: PlcRuntimeMemory, op: string, val: boolean) {
+  if (/^Q([0-9]|1[01])$/.test(op)) mem.outputs[op] = val;
+  else if (/^M[0-7]$/.test(op)) mem.markers[op] = val;
 }
 
 function writeBoolOperand(mem: PlcRuntimeMemory, rawOp: string, val: boolean) {
-  const op = normalizePlcAddress(rawOp);
-  if (/^Q[0-3]$/.test(op)) mem.outputs[op] = val;
-  else if (/^M[0-7]$/.test(op)) mem.markers[op] = val;
+  writeBoolCanonical(mem, normalizePlcAddress(rawOp), val);
 }
 
 function updateTon(mem: PlcRuntimeMemory, tId: string, inSig: boolean, ptSec: number, dt: number): boolean {
@@ -419,7 +470,7 @@ function updateCtu(mem: PlcRuntimeMemory, cId: string, cuSig: boolean, resetSig:
 
 function evalContact(c: LadderContact, mem: PlcRuntimeMemory): boolean {
   const op = normalizePlcAddress(c.operand);
-  const cur = readBoolOperand(mem, op, mem.prevInputs);
+  const cur = readBoolCanonical(mem, op, mem.prevInputs);
   switch (c.kind) {
     case 'NO':
       return cur;
@@ -457,13 +508,13 @@ function executeLadder(rungs: LadderRung[], mem: PlcRuntimeMemory, dt: number) {
     const target = normalizePlcAddress(rung.coil.operand);
     switch (rung.coil.kind) {
       case 'COIL':
-        writeBoolOperand(mem, target, powerFlow);
+        writeBoolCanonical(mem, target, powerFlow);
         break;
       case 'SET':
-        if (powerFlow) writeBoolOperand(mem, target, true);
+        if (powerFlow) writeBoolCanonical(mem, target, true);
         break;
       case 'RESET':
-        if (powerFlow) writeBoolOperand(mem, target, false);
+        if (powerFlow) writeBoolCanonical(mem, target, false);
         break;
       case 'TON':
         updateTon(mem, target, powerFlow, rung.coil.preset ?? 3, dt);
@@ -564,7 +615,7 @@ function tokenizeSt(code: string): StToken[] {
       continue;
     }
     const two = stripped.slice(i, i + 2);
-    if (two === ':=' || two === '<>' || two === '!=' || two === '>=' || two === '<=') {
+    if (two === ':=' || two === '=>' || two === '<>' || two === '!=' || two === '>=' || two === '<=') {
       tokens.push({ type: 'op', val: two });
       i += 2;
       continue;
@@ -805,9 +856,9 @@ function executeStCode(code: string, mem: PlcRuntimeMemory, dt: number): string 
       if (norm === 'TRUE') return true;
       if (norm === 'FALSE') return false;
       if (/^(MW[0-7]|AI0|T[0-3]\.ET|C[0-3]\.CV)$/.test(norm)) {
-        return readNumOperand(mem, norm);
+        return readNumCanonical(mem, norm);
       }
-      return readBoolOperand(mem, norm, mem.prevInputs);
+      return readBoolCanonical(mem, norm, mem.prevInputs);
     }
     consume();
     return false;
@@ -863,6 +914,7 @@ function executeStCode(code: string, mem: PlcRuntimeMemory, dt: number): string 
       if (tok.type === 'ident' && (tok.val === 'TON' || tok.val === 'TOF' || tok.val === 'CTU' || tok.val === 'SR')) {
         const fn = consume().val;
         const args: Record<string, number | boolean | string> = {};
+        const outArgs: Record<string, string> = {};
         const posArgs: Array<number | boolean | string> = [];
         if (peek()?.type === 'punc' && peek()?.val === '(') {
           consume();
@@ -875,6 +927,12 @@ function executeStCode(code: string, mem: PlcRuntimeMemory, dt: number): string 
               consume(); // :=
               const val = evalExpr();
               args[name] = val;
+            } else if (aTok?.type === 'ident' && nextTok?.type === 'op' && nextTok.val === '=>') {
+              const name = String(consume().val);
+              consume(); // =>
+              if (peek()?.type === 'ident') {
+                outArgs[name] = String(consume().val);
+              }
             } else if (argIdx === 0 && aTok?.type === 'ident') {
               const rawName = consume().val;
               posArgs.push(rawName);
@@ -890,21 +948,25 @@ function executeStCode(code: string, mem: PlcRuntimeMemory, dt: number): string 
         if (fn === 'TON') {
           const inVal = toBool((args.IN ?? posArgs[1] ?? false) as number | boolean);
           const ptVal = toNum((args.PT ?? posArgs[2] ?? 3) as number | boolean);
-          updateTon(mem, targetId, inVal, ptVal, dt);
+          const qOut = updateTon(mem, targetId, inVal, ptVal, dt);
+          if (outArgs.Q) writeBoolOperand(mem, outArgs.Q, qOut);
         } else if (fn === 'TOF') {
           const inVal = toBool((args.IN ?? posArgs[1] ?? false) as number | boolean);
           const ptVal = toNum((args.PT ?? posArgs[2] ?? 3) as number | boolean);
-          updateTof(mem, targetId, inVal, ptVal, dt);
+          const qOut = updateTof(mem, targetId, inVal, ptVal, dt);
+          if (outArgs.Q) writeBoolOperand(mem, outArgs.Q, qOut);
         } else if (fn === 'CTU') {
           const cuVal = toBool((args.CU ?? posArgs[1] ?? false) as number | boolean);
           const rVal = toBool((args.R ?? posArgs[2] ?? false) as number | boolean);
           const pvVal = toNum((args.PV ?? posArgs[3] ?? 5) as number | boolean);
-          updateCtu(mem, targetId, cuVal, rVal, pvVal);
+          const qOut = updateCtu(mem, targetId, cuVal, rVal, pvVal);
+          if (outArgs.Q) writeBoolOperand(mem, outArgs.Q, qOut);
         } else if (fn === 'SR') {
           const s1 = toBool((args.S1 ?? posArgs[1] ?? false) as number | boolean);
           const r1 = toBool((args.R ?? posArgs[2] ?? false) as number | boolean);
-          const cur = readBoolOperand(mem, targetId, mem.prevInputs);
-          writeBoolOperand(mem, targetId, r1 ? false : s1 ? true : cur);
+          const normId = normalizePlcAddress(targetId);
+          const cur = readBoolCanonical(mem, normId, mem.prevInputs);
+          writeBoolCanonical(mem, normId, r1 ? false : s1 ? true : cur);
         }
         continue;
       }
@@ -917,7 +979,7 @@ function executeStCode(code: string, mem: PlcRuntimeMemory, dt: number): string 
           if (/^MW[0-7]$/.test(lhs)) {
             mem.words[lhs] = Number(toNum(val).toFixed(2));
           } else {
-            writeBoolOperand(mem, lhs, toBool(val));
+            writeBoolCanonical(mem, lhs, toBool(val));
           }
         }
         continue;

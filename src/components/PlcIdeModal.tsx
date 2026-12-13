@@ -36,6 +36,7 @@ import {
   PLC_BRAND_INFO,
   PLC_PROGRAM_PRESETS,
   getDefaultPlcProgram,
+  getPlcBrandOutLabels,
   clonePlcProgram,
   validatePlcStCode,
   inferBrandFromType,
@@ -89,10 +90,12 @@ export const PlcIdeModal: React.FC<PlcIdeModalProps> = ({
   const plcComps = components.filter(
     (c) =>
       c.type === 'plc_cpu' ||
+      c.type === 'plc_s7_1200_ext' ||
       c.type === 'plc_logo' ||
       c.type === 'plc_schneider' ||
       c.type === 'plc_delta' ||
       c.type === 'plc_ab' ||
+      c.type === 'plc_eaton' ||
       c.type === 'programming_pc'
   );
 
@@ -101,7 +104,7 @@ export const PlcIdeModal: React.FC<PlcIdeModalProps> = ({
   useEffect(() => {
     if (initialCompId && plcComps.some((c) => c.id === initialCompId)) {
       setSelectedCompId(initialCompId);
-    } else if (plcComps.length > 0 && !selectedCompId) {
+    } else if (plcComps.length > 0 && !plcComps.some((c) => c.id === selectedCompId)) {
       setSelectedCompId(plcComps[0].id);
     }
   }, [initialCompId, plcComps, selectedCompId]);
@@ -111,6 +114,7 @@ export const PlcIdeModal: React.FC<PlcIdeModalProps> = ({
     ? inferBrandFromType(activeComp.type, activeComp.props.plcBrand)
     : 'siemens_s7_1200';
   const brandInfo = PLC_BRAND_INFO[brandId];
+  const outLabels = getPlcBrandOutLabels(brandId, activeComp?.type);
 
   // Local draft of the PLC program
   const [draftProg, setDraftProg] = useState<PlcProgram>(() => {
@@ -141,7 +145,8 @@ export const PlcIdeModal: React.FC<PlcIdeModalProps> = ({
   const compRuntime = simState.components[activeComp.id];
   const plcMem = compRuntime?.plcMemory;
   const isPowered = simState.running && Boolean(compRuntime?.energized);
-  const isRunning = isPowered && activeComp.props.runMode !== false;
+  const isRunning =
+    isPowered && activeComp.props.runMode !== false && activeComp.props.runMode !== 'stop';
 
   const handleApplyProgram = (newProg: PlcProgram) => {
     setDraftProg(newProg);
@@ -164,11 +169,12 @@ export const PlcIdeModal: React.FC<PlcIdeModalProps> = ({
 
   // --- LADDER (LAD) MUTATIONS ---
   const handleAddRung = () => {
+    const outIdx = Math.min(outLabels.length - 1, draftProg.rungs.length);
     const newRung: LadderRung = {
       id: `r_${Date.now()}`,
       comment: `السطر ${draftProg.rungs.length + 1}`,
-      contacts: [{ id: `c_${Date.now()}_1`, kind: 'NO', operand: 'I0.0' }],
-      coil: { kind: 'COIL', operand: `Q0.${Math.min(3, draftProg.rungs.length)}` },
+      contacts: [{ id: `c_${Date.now()}_1`, kind: 'NO', operand: brandInfo.inLabels[0] ?? 'I0.0' }],
+      coil: { kind: 'COIL', operand: outLabels[outIdx] ?? `Q0.${outIdx}` },
     };
     handleApplyProgram({ ...draftProg, rungs: [...draftProg.rungs, newRung] });
   };
@@ -183,7 +189,7 @@ export const PlcIdeModal: React.FC<PlcIdeModalProps> = ({
       const newContact: LadderContact = {
         id: `c_${Date.now()}`,
         kind: 'NO',
-        operand: isOrBranch ? 'M0' : 'I0.1',
+        operand: isOrBranch ? 'M0' : brandInfo.inLabels[1] ?? 'I0.1',
       };
       if (isOrBranch) {
         return { ...r, orBranch: [...(r.orBranch ?? []), newContact] };
@@ -237,12 +243,13 @@ export const PlcIdeModal: React.FC<PlcIdeModalProps> = ({
   // --- FBD MUTATIONS ---
   const handleAddFbdBlock = (type: FbdBlockType = 'AND') => {
     const nextNum = draftProg.fbdBlocks.length + 1;
+    const outIdx = Math.min(3, nextNum - 1);
     const newBlock: FbdBlock = {
       id: `B${nextNum}`,
       type,
-      in1: 'I0.0',
-      in2: type === 'NOT' ? undefined : 'I0.1',
-      outputTag: `Q0.${Math.min(3, nextNum - 1)}`,
+      in1: brandInfo.inLabels[0] ?? 'I0.0',
+      in2: type === 'NOT' ? undefined : brandInfo.inLabels[1] ?? 'I0.1',
+      outputTag: brandInfo.outLabels[outIdx] ?? `Q0.${outIdx}`,
       preset: type === 'TON' || type === 'TOF' ? 3 : type === 'CTU' ? 5 : undefined,
       label: `Block ${nextNum}`,
     };
@@ -974,9 +981,9 @@ export const PlcIdeModal: React.FC<PlcIdeModalProps> = ({
             </div>
 
             {/* Digital Outputs */}
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 flex-wrap">
               <span className="text-[10px] text-slate-400 font-mono">OUTPUTS:</span>
-              {brandInfo.outLabels.map((lbl, idx) => {
+              {outLabels.map((lbl, idx) => {
                 const isHigh = isRunning && Boolean(plcMem?.outputs[`Q${idx}`]);
                 return (
                   <div

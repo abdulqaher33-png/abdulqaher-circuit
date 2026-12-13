@@ -1856,6 +1856,7 @@ export const SchematicSymbol: React.FC<SchematicSymbolProps> = ({
       }
 
       case 'plc_cpu':
+      case 'plc_s7_1200_ext':
       case 'plc_logo':
       case 'plc_schneider':
       case 'plc_delta':
@@ -1886,7 +1887,7 @@ export const SchematicSymbol: React.FC<SchematicSymbolProps> = ({
               {brand.modelCode}
             </text>
             <text x={0} y={15} textAnchor="middle" fontSize={7} fontFamily="IBM Plex Mono, monospace" fill={mutedInk}>
-              {langBadge} • DI6 / DO4
+              {langBadge} • {component.type === 'plc_s7_1200_ext' ? 'DI6 / DO12' : 'DI6 / DO4'}
             </text>
             {topTerms.map((t) => (
               <line key={t.id} x1={t.dx} y1={t.dy} x2={t.dx} y2={-hHalf} stroke={ink} strokeWidth={1.5} />

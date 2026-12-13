@@ -1156,10 +1156,12 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
                   if (
                     onOpenPlcIde &&
                     (comp.type === 'plc_cpu' ||
+                      comp.type === 'plc_s7_1200_ext' ||
                       comp.type === 'plc_logo' ||
                       comp.type === 'plc_schneider' ||
                       comp.type === 'plc_delta' ||
                       comp.type === 'plc_ab' ||
+                      comp.type === 'plc_eaton' ||
                       comp.type === 'programming_pc' ||
                       comp.type === 'hmi_touch')
                   ) {

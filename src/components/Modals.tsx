@@ -9,6 +9,7 @@ import {
   Check,
   Download,
   Film,
+  Cpu,
 } from 'lucide-react';
 import { COMPONENT_CATALOG } from '../data/componentCatalog';
 import { CIRCUIT_TEMPLATES } from '../data/templates';
@@ -28,7 +29,32 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
   onSelectTemplate,
   onNewBlank,
 }) => {
+  const [search, setSearch] = useState('');
+  const [selectedCat, setSelectedCat] = useState<string>('الكل');
+
   if (!open) return null;
+
+  const prioritizedTemplates = [
+    ...CIRCUIT_TEMPLATES.filter((t) => t.categoryAr === 'أنظمة PLC الصناعية الجاهزة'),
+    ...CIRCUIT_TEMPLATES.filter((t) => t.categoryAr !== 'أنظمة PLC الصناعية الجاهزة'),
+  ];
+
+  const categories = [
+    'الكل',
+    ...Array.from(new Set(prioritizedTemplates.map((t) => t.categoryAr))),
+  ];
+
+  const q = search.trim().toLowerCase();
+  const filteredTemplates = prioritizedTemplates.filter((tpl) => {
+    if (selectedCat !== 'الكل' && tpl.categoryAr !== selectedCat) return false;
+    if (!q) return true;
+    return (
+      tpl.titleAr.toLowerCase().includes(q) ||
+      tpl.subtitleAr.toLowerCase().includes(q) ||
+      tpl.descriptionAr.toLowerCase().includes(q) ||
+      tpl.categoryAr.toLowerCase().includes(q)
+    );
+  });
 
   return (
     <div
@@ -36,7 +62,7 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-3xl max-h-[92dvh] flex flex-col rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xl overflow-hidden"
+        className="w-full max-w-4xl max-h-[92dvh] flex flex-col rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 shrink-0">
@@ -57,33 +83,76 @@ export const TemplatesModal: React.FC<TemplatesModalProps> = ({
           </button>
         </div>
 
+        {/* Search & Category Tabs */}
+        <div className="px-4 sm:px-5 py-2.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 space-y-2 shrink-0">
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="ابحث في الدوائر الجاهزة (مثل: الدواجن، 216، خلية الوزن، PLC، تعبئة، ستار دلتا...)"
+            className="w-full px-3 py-1.5 text-xs rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-500/40"
+          />
+          <div className="flex flex-wrap gap-1.5">
+            {categories.map((cat) => {
+              const active = selectedCat === cat;
+              return (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setSelectedCat(cat)}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-sky-600 text-white shadow-xs'
+                      : 'bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-sky-400'
+                  }`}
+                >
+                  {cat}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         <div className="p-3.5 sm:p-5 grid grid-cols-1 md:grid-cols-2 gap-3.5 flex-1 overflow-y-auto">
-          {CIRCUIT_TEMPLATES.map((tpl) => (
-            <button
-              key={tpl.id}
-              type="button"
-              onClick={() => {
-                onSelectTemplate(tpl);
-                onClose();
-              }}
-              className="text-right p-4 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 hover:border-sky-500 dark:hover:border-sky-500 hover:bg-sky-50/40 dark:hover:bg-sky-950/20 transition-colors flex flex-col justify-between gap-2"
-            >
-              <div>
-                <div className="text-[11px] text-sky-700 dark:text-sky-400 font-medium">
-                  {tpl.categoryAr} · {tpl.components.length} قطعة · {tpl.wires.length} سلك
+          {filteredTemplates.map((tpl) => {
+            const isPlcReady = tpl.categoryAr === 'أنظمة PLC الصناعية الجاهزة';
+            return (
+              <button
+                key={tpl.id}
+                type="button"
+                onClick={() => {
+                  onSelectTemplate(tpl);
+                  onClose();
+                }}
+                className={`text-right p-4 rounded-lg border transition-colors flex flex-col justify-between gap-2 cursor-pointer ${
+                  isPlcReady
+                    ? 'border-amber-400/70 dark:border-amber-600/60 bg-amber-50/45 dark:bg-amber-950/20 hover:border-amber-500 hover:bg-amber-50/80 dark:hover:bg-amber-950/35'
+                    : 'border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/50 hover:border-sky-500 dark:hover:border-sky-500 hover:bg-sky-50/40 dark:hover:bg-sky-950/20'
+                }`}
+              >
+                <div>
+                  <div
+                    className={`text-[11px] font-medium ${
+                      isPlcReady
+                        ? 'text-amber-700 dark:text-amber-400 font-bold'
+                        : 'text-sky-700 dark:text-sky-400'
+                    }`}
+                  >
+                    {tpl.categoryAr} · {tpl.components.length} قطعة · {tpl.wires.length} سلك
+                  </div>
+                  <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 mt-1">
+                    {tpl.titleAr}
+                  </div>
+                  <div className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
+                    {tpl.descriptionAr}
+                  </div>
                 </div>
-                <div className="text-sm font-semibold text-slate-900 dark:text-slate-100 mt-1">
-                  {tpl.titleAr}
+                <div className="text-xs font-medium text-sky-600 dark:text-sky-400 pt-1">
+                  فتح الدائرة ←
                 </div>
-                <div className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-                  {tpl.descriptionAr}
-                </div>
-              </div>
-              <div className="text-xs font-medium text-sky-600 dark:text-sky-400 pt-1">
-                فتح الدائرة ←
-              </div>
-            </button>
-          ))}
+              </button>
+            );
+          })}
         </div>
 
         <div className="px-5 py-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/50 flex items-center justify-between">
@@ -181,6 +250,27 @@ export const ExportModal: React.FC<ExportModalProps> = ({
       wires,
     });
     setStatusMsg('تم حفظ ملف المشروع JSON بنجاح.');
+    setErrorMsg(null);
+  };
+
+  const handlePlcCodeExport = () => {
+    const plcComp = components.find((c) => c.props?.plcProgram);
+    if (!plcComp || !plcComp.props?.plcProgram) {
+      setErrorMsg('لا يوجد وحدة PLC معتمدة في هذا المخطط تحتوي على برنامج.');
+      return;
+    }
+    const prog = plcComp.props.plcProgram;
+    const stCode = prog.stCode || '// PLC Structured Text Program\n';
+    const blob = new Blob([stCode], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${(projectName || 'plc-program').trim().replace(/[\\/:*?"<>|]+/g, '-')}.st`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    setStatusMsg('تم تصدير كود PLC (ST) بنجاح.');
     setErrorMsg(null);
   };
 
@@ -337,6 +427,22 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 </div>
                 <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                   لفتح المخطط وتعديله لاحقاً على أي جهاز.
+                </div>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={handlePlcCodeExport}
+              className="flex items-start gap-3 p-3.5 rounded-lg border border-slate-200 dark:border-slate-800 hover:border-sky-500 hover:bg-sky-50/40 dark:hover:bg-sky-950/20 text-right transition-colors cursor-pointer"
+            >
+              <Cpu className="w-5 h-5 text-indigo-600 shrink-0 mt-0.5" />
+              <div>
+                <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                  تصدير كود PLC (ST)
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                  تصدير برنامج التحكم المنطقي كملف نصي Structured Text جاهز.
                 </div>
               </div>
             </button>

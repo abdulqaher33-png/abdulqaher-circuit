@@ -11,10 +11,12 @@ import { executePlcScan, getDefaultPlcProgram } from './plcEngine';
 
 const PLC_COMPONENT_TYPES = new Set<ComponentType>([
   'plc_cpu',
+  'plc_s7_1200_ext',
   'plc_logo',
   'plc_schneider',
   'plc_delta',
   'plc_ab',
+  'plc_eaton',
 ]);
 
 export function isPlcComponentType(type: ComponentType): boolean {
@@ -23,7 +25,13 @@ export function isPlcComponentType(type: ComponentType): boolean {
 
 export function getPlcIoTerminals(type: ComponentType): { ins: string[]; outs: string[] } {
   switch (type) {
+    case 'plc_s7_1200_ext':
+      return {
+        ins: ['I0.0', 'I0.1', 'I0.2', 'I0.3', 'I0.4', 'I0.5'],
+        outs: ['Q0.0', 'Q0.1', 'Q0.2', 'Q0.3', 'Q0.4', 'Q0.5', 'Q0.6', 'Q0.7', 'Q1.0', 'Q1.1', 'Q1.2', 'Q1.3'],
+      };
     case 'plc_logo':
+    case 'plc_eaton':
       return { ins: ['I1', 'I2', 'I3', 'I4', 'I5', 'I6'], outs: ['Q1', 'Q2', 'Q3', 'Q4'] };
     case 'plc_delta':
       return { ins: ['X0', 'X1', 'X2', 'X3', 'X4', 'X5'], outs: ['Y0', 'Y1', 'Y2', 'Y3'] };
@@ -348,6 +356,7 @@ function makeDefaultRuntime(): ComponentSimRuntime {
 export function createInitialSimulationState(components: CircuitComponent[]): SimulationState {
   const switches: Record<string, boolean> = {};
   const selectorPositions: Record<string, 0 | 1 | 2> = {};
+  const plcAnalogInputs: Record<string, number> = {};
   const compRuntime: Record<string, ComponentSimRuntime> = {};
 
   for (const c of components) {
@@ -407,6 +416,9 @@ export function createInitialSimulationState(components: CircuitComponent[]): Si
     } else if (c.type === 'digital_display') {
       rt.displayValueStr = '0';
     }
+    if (typeof c.props.initialAnalog === 'number') {
+      plcAnalogInputs[c.id] = c.props.initialAnalog;
+    }
     compRuntime[c.id] = rt;
   }
 
@@ -423,6 +435,7 @@ export function createInitialSimulationState(components: CircuitComponent[]): Si
       selectorPositions,
       trippedManual: {},
       trippedAuto: {},
+      plcAnalogInputs,
     },
   };
 }
@@ -849,7 +862,15 @@ export function stepSimulation(
           connectNodes(termKey(c.id, 'COM'), termKey(c.id, active ? 'NO' : 'NC'));
           proxChanged = true;
         }
-      } else if (isPlcComponentType(c.type)) {
+      }
+    }
+    if (proxChanged) {
+      rootPots = collectPotentials();
+      proxChanged = false;
+    }
+
+    for (const c of components) {
+      if (isPlcComponentType(c.type)) {
         const pL = Array.from(rootPots.get(uf.find(termKey(c.id, 'L+'))) ?? []);
         const pM = Array.from(rootPots.get(uf.find(termKey(c.id, 'M'))) ?? []);
         const power = measureVoltage(pL, pM);
@@ -859,24 +880,38 @@ export function stepSimulation(
         const inputs: Record<string, boolean> = {};
         ins.forEach((tId, idx) => {
           const pots = Array.from(rootPots.get(uf.find(termKey(c.id, tId))) ?? []);
-          inputs[`I${idx}`] = hasAnyLive(pots);
+          inputs[`I${idx}`] = hasAnyLive(pots) || Boolean(interactive.plcForcedInputs?.[c.id]?.[`I${idx}`]);
         });
-        const isRun = c.props.runMode !== false;
+        const isRun = c.props.runMode !== false && c.props.runMode !== 'stop';
         const prevMem = prevCompRuntime[c.id]?.plcMemory;
         const program = c.props.plcProgram ?? getDefaultPlcProgram('conveyor_sorter');
+        const analogVal = interactive.plcAnalogInputs?.[c.id] ?? c.props.initialAnalog ?? 0;
         const nextMem =
           powered && isRun
-            ? executePlcScan(program, inputs, prevMem, dt, 0, interactive.hmiBits)
+            ? executePlcScan(program, inputs, prevMem, dt, analogVal, interactive.hmiBits)
             : executePlcScan(
                 { activeLanguage: 'st', rungs: [], fbdBlocks: [], stCode: '' },
                 powered ? inputs : {},
                 prevMem,
                 0,
-                0,
+                analogVal,
                 interactive.hmiBits
               );
         if (!powered || !isRun) {
-          nextMem.outputs = { Q0: false, Q1: false, Q2: false, Q3: false };
+          nextMem.outputs = {
+            Q0: false,
+            Q1: false,
+            Q2: false,
+            Q3: false,
+            Q4: false,
+            Q5: false,
+            Q6: false,
+            Q7: false,
+            Q8: false,
+            Q9: false,
+            Q10: false,
+            Q11: false,
+          };
           nextMem.rungEnergized = {};
         }
         plcScanResults.set(c.id, nextMem);
@@ -3062,10 +3097,12 @@ export function stepSimulation(
       }
 
       case 'plc_cpu':
+      case 'plc_s7_1200_ext':
       case 'plc_logo':
       case 'plc_schneider':
       case 'plc_delta':
-      case 'plc_ab': {
+      case 'plc_ab':
+      case 'plc_eaton': {
         const pL = getTermPots(c.id, 'L+');
         const pM = getTermPots(c.id, 'M');
         const power = measureVoltage(pL, pM);
@@ -3074,7 +3111,7 @@ export function stepSimulation(
           (hasAnyLive(pL) && pM.some((p) => p === 'N' || p === 'N24' || p === 'N12' || p === 'N48'));
         rt.appliedVoltage = power.volts;
         rt.energized = powered;
-        rt.active = powered && c.props.runMode !== false;
+        rt.active = powered && c.props.runMode !== false && c.props.runMode !== 'stop';
         rt.plcMemory = plcScanResults.get(c.id);
         if (powered) {
           addInjection(c.id, 'L+', getHotPotential(pL), rt.active ? 0.25 : 0.08);
@@ -3167,6 +3204,13 @@ export function stepSimulation(
           }
           rt.voltageReadout = Number(maxT.toFixed(0));
           rt.displayValueStr = `${Math.round(maxT)}°C`;
+        } else if (unit === 'g' || unit === 'kg') {
+          let aiVal = 0;
+          for (const m of plcScanResults.values()) {
+            if (typeof m.words.AI0 === 'number') aiVal = m.words.AI0;
+          }
+          rt.voltageReadout = aiVal;
+          rt.displayValueStr = `${Math.round(aiVal)}${unit}`;
         } else {
           let cnt = 0;
           for (const m of plcScanResults.values()) {

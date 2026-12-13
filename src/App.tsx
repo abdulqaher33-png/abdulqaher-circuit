@@ -52,6 +52,7 @@ import { FloatingControlDock } from './components/FloatingControlDock';
 import { ThreePanelView } from './components/ThreePanelView';
 import { BomModal, ExportModal, GuideModal, TemplatesModal } from './components/Modals';
 import { PlcIdeModal } from './components/PlcIdeModal';
+import { PlcWorkspaceView } from './components/PlcWorkspaceView';
 import { PlcBrandId, PlcProgram } from './types/plc';
 import { HvacCalculatorModal } from './components/HvacCalculatorModal';
 import { ElectricianCalculatorModal } from './components/ElectricianCalculatorModal';
@@ -123,7 +124,7 @@ export default function App() {
   );
 
   // Selection & Editor Tool State
-  const [viewMode, setViewMode] = useState<'2d' | '3d'>('2d');
+  const [viewMode, setViewMode] = useState<'2d' | '3d' | 'plc'>('2d');
   const [componentStyle, setComponentStyle] = useState<ComponentVisualStyle>('realistic');
   const [tool, setTool] = useState<EditorTool>('select');
   const [activeWireType, setActiveWireType] = useState<WireType>('control');
@@ -1193,10 +1194,12 @@ export default function App() {
       if (
         selectedComponent &&
         (selectedComponent.type === 'plc_cpu' ||
+          selectedComponent.type === 'plc_s7_1200_ext' ||
           selectedComponent.type === 'plc_logo' ||
           selectedComponent.type === 'plc_schneider' ||
           selectedComponent.type === 'plc_delta' ||
           selectedComponent.type === 'plc_ab' ||
+          selectedComponent.type === 'plc_eaton' ||
           selectedComponent.type === 'programming_pc' ||
           selectedComponent.type === 'hmi_touch')
       ) {
@@ -1207,10 +1210,12 @@ export default function App() {
       const plcComp = components.find(
         (c) =>
           c.type === 'plc_cpu' ||
+          c.type === 'plc_s7_1200_ext' ||
           c.type === 'plc_logo' ||
           c.type === 'plc_schneider' ||
           c.type === 'plc_delta' ||
           c.type === 'plc_ab' ||
+          c.type === 'plc_eaton' ||
           c.type === 'programming_pc'
       );
       if (plcComp) {
@@ -1271,7 +1276,7 @@ export default function App() {
     setComponents((prev) =>
       prev.map((c) => {
         if (c.id === compId) {
-          const isRun = (c.props.runMode ?? 'run') === 'run';
+          const isRun = c.props.runMode !== false && c.props.runMode !== 'stop';
           return {
             ...c,
             props: {
@@ -1284,6 +1289,142 @@ export default function App() {
       })
     );
   }, []);
+
+  const handleToggleForcedPlcInput = useCallback((plcId: string, channelKey: string) => {
+    soundEngine.unlock();
+    setSimState((prev) => {
+      const prevMap = prev.interactive.plcForcedInputs ?? {};
+      const plcMap = prevMap[plcId] ?? {};
+      const nextPlcMap = { ...plcMap, [channelKey]: !plcMap[channelKey] };
+      const next: SimulationState = {
+        ...prev,
+        interactive: {
+          ...prev.interactive,
+          plcForcedInputs: {
+            ...prevMap,
+            [plcId]: nextPlcMap,
+          },
+        },
+      };
+      return prev.running
+        ? stepSimulation(componentsRef.current, wiresRef.current, next, 0.02)
+        : next;
+    });
+  }, []);
+
+  const handleSetPlcAnalog = useCallback((plcId: string, value: number) => {
+    setSimState((prev) => {
+      const prevAnalog = prev.interactive.plcAnalogInputs ?? {};
+      const next: SimulationState = {
+        ...prev,
+        interactive: {
+          ...prev.interactive,
+          plcAnalogInputs: {
+            ...prevAnalog,
+            [plcId]: value,
+          },
+        },
+      };
+      return prev.running
+        ? stepSimulation(componentsRef.current, wiresRef.current, next, 0.02)
+        : next;
+    });
+  }, []);
+
+  const handleUpdateComponentBrand = useCallback((compId: string, brand: PlcBrandId) => {
+    setComponents((prev) =>
+      prev.map((c) =>
+        c.id === compId
+          ? {
+              ...c,
+              props: {
+                ...c.props,
+                plcBrand: brand,
+              },
+            }
+          : c
+      )
+    );
+  }, []);
+
+  const handleAutoPowerPlc = useCallback(
+    (plcId: string) => {
+      const currComps = componentsRef.current;
+      const currWires = wiresRef.current;
+      const plcComp = currComps.find((c) => c.id === plcId);
+      if (!plcComp) return;
+
+      let psu = currComps.find((c) => c.type === 'supply_dc24');
+      let nextComps = currComps;
+      if (!psu) {
+        const def = COMPONENT_CATALOG['supply_dc24'];
+        const freePos = findNonOverlappingPosition(
+          'supply_dc24',
+          Math.max(100, plcComp.x - 180),
+          Math.max(100, plcComp.y - 120),
+          currComps,
+          { snapEnabled, margin: 40 }
+        );
+        psu = {
+          id: `c_psu_${Date.now()}`,
+          type: 'supply_dc24',
+          tag: getNextTag(currComps, def.defaultTagPrefix),
+          label: def.nameAr.split(' (')[0],
+          x: freePos.x,
+          y: freePos.y,
+          rotation: 0,
+          props: { ...def.defaultProps },
+        };
+        nextComps = [...currComps, psu];
+      }
+
+      const addWireIfMissing = (
+        list: CircuitWire[],
+        fromCompId: string,
+        fromTerm: string,
+        toCompId: string,
+        toTerm: string,
+        color: string
+      ): CircuitWire[] => {
+        const exists = list.some(
+          (w) =>
+            (w.fromComponentId === fromCompId &&
+              w.fromTerminalId === fromTerm &&
+              w.toComponentId === toCompId &&
+              w.toTerminalId === toTerm) ||
+            (w.fromComponentId === toCompId &&
+              w.fromTerminalId === toTerm &&
+              w.toComponentId === fromCompId &&
+              w.toTerminalId === fromTerm)
+        );
+        if (exists) return list;
+        return [
+          ...list,
+          {
+            id: `w_auto_${Date.now()}_${list.length}_${Math.random().toString(36).slice(2, 5)}`,
+            fromComponentId: fromCompId,
+            fromTerminalId: fromTerm,
+            toComponentId: toCompId,
+            toTerminalId: toTerm,
+            color,
+            wireType: 'control',
+          },
+        ];
+      };
+
+      let nextWires = addWireIfMissing(currWires, psu.id, 'P24', plcComp.id, 'L+', '#dc2626');
+      nextWires = addWireIfMissing(nextWires, psu.id, 'P24', plcComp.id, '1L', '#dc2626');
+      nextWires = addWireIfMissing(nextWires, psu.id, 'N24', plcComp.id, 'M', '#2563eb');
+
+      pushHistory(currComps, currWires);
+      setComponents(nextComps);
+      setWires(nextWires);
+      setSimState((prev) =>
+        prev.running ? stepSimulation(nextComps, nextWires, prev, 0.02) : prev
+      );
+    },
+    [pushHistory, snapEnabled]
+  );
 
   const toggleLibraryDrawer = () => {
     setLibraryOpen((prev) => {
@@ -1626,7 +1767,28 @@ export default function App() {
               <Box className="w-3.5 h-3.5" />
               مجسم 3D واقعي
             </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('plc')}
+              className={`flex items-center gap-1 px-2.5 py-1 rounded text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                viewMode === 'plc'
+                  ? 'bg-emerald-600 text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <Cpu className="w-3.5 h-3.5" />
+              بيئة PLC واللادر
+            </button>
           </div>
+
+          <button
+            type="button"
+            onClick={() => setTemplatesOpen(true)}
+            className="flex items-center gap-1 px-2.5 py-1 rounded text-xs font-semibold bg-amber-500/15 hover:bg-amber-500/25 text-amber-800 dark:text-amber-300 border border-amber-400/50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Layers className="w-3.5 h-3.5" />
+            الدوائر الجاهزة
+          </button>
 
           {viewMode === '2d' && (
             <div className="flex items-center p-0.5 rounded bg-slate-200/70 dark:bg-slate-800">
@@ -1658,19 +1820,19 @@ export default function App() {
           <button
             type="button"
             onClick={() => setZoom((z) => Math.max(0.35, Number((z - 0.1).toFixed(2))))}
-            disabled={viewMode === '3d'}
+            disabled={viewMode !== '2d'}
             title="تصغير"
             className="p-1.5 rounded hover:bg-slate-200 dark:hover:bg-slate-800 disabled:opacity-35 text-slate-700 dark:text-slate-200"
           >
             <ZoomOut className="w-4 h-4" />
           </button>
           <span className="text-xs font-mono tabular-nums px-1 text-slate-600 dark:text-slate-300 w-11 text-center">
-            {viewMode === '3d' ? '3D' : `${Math.round(zoom * 100)}%`}
+            {viewMode === '3d' ? '3D' : viewMode === 'plc' ? 'PLC' : `${Math.round(zoom * 100)}%`}
           </span>
           <button
             type="button"
             onClick={() => setZoom((z) => Math.min(2.2, Number((z + 0.1).toFixed(2))))}
-            disabled={viewMode === '3d'}
+            disabled={viewMode !== '2d'}
             title="تكبير"
             className="p-1.5 rounded hover:bg-slate-200 dark:hover:bg-slate-800 disabled:opacity-35 text-slate-700 dark:text-slate-200"
           >
@@ -1679,7 +1841,7 @@ export default function App() {
           <button
             type="button"
             onClick={handleFitView}
-            disabled={viewMode === '3d'}
+            disabled={viewMode !== '2d'}
             title="ملاءمة المخطط للشاشة"
             className="p-1.5 rounded hover:bg-slate-200 dark:hover:bg-slate-800 disabled:opacity-35 text-slate-700 dark:text-slate-200"
           >
@@ -1688,7 +1850,7 @@ export default function App() {
           <button
             type="button"
             onClick={() => setSnapEnabled((s) => !s)}
-            disabled={viewMode === '3d'}
+            disabled={viewMode !== '2d'}
             title="المحاذاة للشبكة"
             className={`p-1.5 rounded transition-colors disabled:opacity-35 ${
               snapEnabled
@@ -1750,9 +1912,64 @@ export default function App() {
         </div>
       </div>
 
-      {/* Main CAD Workspace (2D 3-Pane Editor OR Unobstructed 3D Cabinet Viewport) */}
+      {/* Main CAD Workspace (2D 3-Pane Editor OR 3D Cabinet Viewport OR PLC Ladder IDE) */}
       <main className="no-print flex-1 flex overflow-hidden relative">
-        {viewMode === '3d' ? (
+        {viewMode === 'plc' ? (
+          <PlcWorkspaceView
+            components={components}
+            wires={wires}
+            simState={simState}
+            initialCompId={plcIdeCompId || selectedComponent?.id}
+            splitCanvas={{
+              tool,
+              componentStyle,
+              activeWireType,
+              activeWireColor,
+              selectedComponentId,
+              selectedWireId,
+              snapEnabled,
+              onToolChange: setTool,
+              onChangeComponentStyle: setComponentStyle,
+              onSelectComponent: (id) => {
+                setSelectedComponentId(id);
+                if (id) setSelectedWireId(null);
+              },
+              onSelectWire: (id) => {
+                setSelectedWireId(id);
+                if (id) setSelectedComponentId(null);
+              },
+              onMoveComponent: handleMoveComponent,
+              onCommitComponentMove: handleCommitMove,
+              onRotateComponent: handleRotateComponent,
+              onDuplicateComponent: handleDuplicateComponent,
+              onDeleteSelected: handleDeleteSelected,
+              onDropNewComponent: addComponentAt,
+              onAddWire: handleAddWire,
+              onUpdateWireWaypoints: handleUpdateWireWaypoints,
+              onCommitWireEdit: handleCommitWireEdit,
+              onSetSelectorPosition: handleSetSelectorPosition,
+              onUpdateComponent: handleUpdateComponent,
+              onOpenPlcIde: handleOpenPlcIde,
+            }}
+            onStartSim={startSimulation}
+            onStopSim={stopSimulation}
+            onResetSim={resetSimulation}
+            onUpdatePlcProgram={handleUpdatePlcProgram}
+            onUpdateComponentBrand={handleUpdateComponentBrand}
+            onTogglePlcRunMode={handleTogglePlcRunMode}
+            onToggleHmiBit={handleToggleHmiBit}
+            onToggleForcedInput={handleToggleForcedPlcInput}
+            onSetPlcAnalog={handleSetPlcAnalog}
+            onInteractivePress={handleInteractivePress}
+            onInteractiveToggle={handleInteractiveToggle}
+            onSelectTemplate={(tpl) =>
+              loadCircuit(tpl.titleAr, authorName, tpl.components, tpl.wires)
+            }
+            onAddPlcComponent={(t) => addComponentAt(t, 440, 220)}
+            onAutoPowerPlc={handleAutoPowerPlc}
+            onSwitchTo2d={() => setViewMode('2d')}
+          />
+        ) : viewMode === '3d' ? (
           <div className="relative flex-1 h-full overflow-hidden">
             <ThreePanelView
               components={components}
@@ -2111,6 +2328,7 @@ export default function App() {
                   onCollapse={() => setPropertiesOpen(false)}
                   onOpenPlcIde={handleOpenPlcIde}
                   onToggleHmiBit={handleToggleHmiBit}
+                  onSetPlcAnalog={handleSetPlcAnalog}
                 />
               </div>
 

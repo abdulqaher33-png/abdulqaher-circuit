@@ -24,7 +24,7 @@ import { DISTINCT_WIRE_OPTIONS } from '../data/wireColors';
 import { computeHeaterNominalAmps, computeMotorNominalSpecs } from '../engine/simulator';
 import { CircuitComponent, CircuitProject, CircuitWire, SimulationState } from '../types/circuit';
 import { SmartNumberInput } from './SmartNumberInput';
-import { PLC_BRAND_INFO, inferBrandFromType } from '../engine/plcEngine';
+import { PLC_BRAND_INFO, getPlcBrandOutLabels, inferBrandFromType } from '../engine/plcEngine';
 import { PlcBrandId } from '../types/plc';
 
 function rtModeLabel(mode?: 'cool' | 'defrost') {
@@ -56,6 +56,7 @@ interface PropertiesPanelProps {
   onCollapse?: () => void;
   onOpenPlcIde?: (compId: string) => void;
   onToggleHmiBit?: (bit: string) => void;
+  onSetPlcAnalog?: (plcId: string, val: number) => void;
 }
 
 export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
@@ -80,6 +81,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
   onCollapse,
   onOpenPlcIde,
   onToggleHmiBit,
+  onSetPlcAnalog,
 }) => {
   const runtime = selectedComponent ? simState.components[selectedComponent.id] : undefined;
   const def = selectedComponent ? COMPONENT_CATALOG[selectedComponent.type] : undefined;
@@ -1664,14 +1666,17 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
 
             {/* PLC Controllers & SCADA Programming Workstation */}
             {(selectedComponent.type === 'plc_cpu' ||
+              selectedComponent.type === 'plc_s7_1200_ext' ||
               selectedComponent.type === 'plc_logo' ||
               selectedComponent.type === 'plc_schneider' ||
               selectedComponent.type === 'plc_delta' ||
               selectedComponent.type === 'plc_ab' ||
+              selectedComponent.type === 'plc_eaton' ||
               selectedComponent.type === 'programming_pc') && (() => {
               const brand = inferBrandFromType(selectedComponent.type, selectedComponent.props.plcBrand);
               const info = PLC_BRAND_INFO[brand];
-              const isRun = (selectedComponent.props.runMode ?? 'run') === 'run';
+              const outLabels = getPlcBrandOutLabels(brand, selectedComponent.type);
+              const isRun = selectedComponent.props.runMode !== false && selectedComponent.props.runMode !== 'stop';
               const mem = runtime?.plcMemory;
               const activeLang = selectedComponent.props.plcProgram?.activeLanguage ?? 'lad';
               const langLabel =
@@ -1731,6 +1736,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                         <option value="schneider_m221">Schneider M221</option>
                         <option value="delta_dvp_fx">Delta / FX3U</option>
                         <option value="ab_micro850">Allen-Bradley Micro850</option>
+                        <option value="eaton_easy">Eaton easyE4</option>
                       </select>
                     </div>
 
@@ -1811,12 +1817,12 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                       <span>مخارج الـ PLC المباشرة:</span>
                     </div>
                     <div className="grid grid-cols-4 gap-1 font-mono text-[10px]">
-                      {['Q0', 'Q1', 'Q2', 'Q3'].map((ch, idx) => {
-                        const lbl = info.outLabels[idx] || ch;
+                      {outLabels.map((lbl, idx) => {
+                        const ch = `Q${idx}`;
                         const on = Boolean(mem?.outputs[ch]);
                         return (
                           <div
-                            key={ch}
+                            key={lbl}
                             title={`${lbl}: ${on ? '1 (مفعل)' : '0 (مفصول)'}`}
                             className={`py-0.5 text-center rounded border transition-colors ${
                               on
@@ -1829,6 +1835,74 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                         );
                       })}
                     </div>
+
+                    {(() => {
+                      const prog = selectedComponent.props.plcProgram;
+                      const usesAnalog =
+                        typeof selectedComponent.props.initialAnalog === 'number' ||
+                        Boolean(
+                          prog?.rungs.some(
+                            (r) =>
+                              r.contacts.some((c) => c.kind === 'GT_AI' || c.kind === 'LT_AI') ||
+                              r.orBranch?.some((c) => c.kind === 'GT_AI' || c.kind === 'LT_AI')
+                          )
+                        );
+                      if (!usesAnalog || !onSetPlcAnalog) return null;
+                      const minVal = selectedComponent.props.analogMin ?? 400;
+                      const maxVal = selectedComponent.props.analogMax ?? 900;
+                      const unit = selectedComponent.props.analogUnit ?? 'g';
+                      const currentAi =
+                        simState.interactive.plcAnalogInputs?.[selectedComponent.id] ??
+                        selectedComponent.props.initialAnalog ??
+                        600;
+                      const presets =
+                        maxVal >= 1400
+                          ? [500, 600, 700, 800, 900, 1000, 1100, 1200, 1300, 1400]
+                          : [500, 600, 700, 800];
+                      return (
+                        <div className="mt-2 p-2 rounded border border-amber-300 dark:border-amber-800 bg-amber-50/70 dark:bg-amber-950/30 space-y-1.5">
+                          <div className="flex items-center justify-between text-[10px]">
+                            <span className="font-bold text-amber-900 dark:text-amber-200">
+                              {selectedComponent.props.analogLabel ?? 'المدخل التناظري AI0'}
+                            </span>
+                            <span className="font-mono font-bold text-amber-700 dark:text-amber-300 tabular-nums">
+                              {currentAi} {unit}
+                            </span>
+                          </div>
+                          <input
+                            type="range"
+                            min={minVal}
+                            max={maxVal}
+                            step={5}
+                            value={currentAi}
+                            onChange={(e) =>
+                              onSetPlcAnalog(selectedComponent.id, Number(e.target.value))
+                            }
+                            className="w-full accent-amber-600 cursor-pointer"
+                          />
+                          <div
+                            className={`grid gap-1 font-mono text-[9.5px] ${
+                              presets.length > 4 ? 'grid-cols-5' : 'grid-cols-4'
+                            }`}
+                          >
+                            {presets.map((preset) => (
+                              <button
+                                key={preset}
+                                type="button"
+                                onClick={() => onSetPlcAnalog(selectedComponent.id, preset)}
+                                className={`py-0.5 rounded border cursor-pointer ${
+                                  Math.abs(currentAi - preset) <= 50
+                                    ? 'bg-amber-600 text-white border-amber-500 font-bold'
+                                    : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700'
+                                }`}
+                              >
+                                {preset}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })()}
                   </div>
                 </div>
               );

@@ -1668,15 +1668,19 @@ export function buildComponent3D(
     }
 
     case 'plc_cpu':
+    case 'plc_s7_1200_ext':
     case 'plc_logo':
     case 'plc_schneider':
     case 'plc_delta':
-    case 'plc_ab': {
+    case 'plc_ab':
+    case 'plc_eaton': {
+      const isExt12 = comp.type === 'plc_s7_1200_ext';
       const isLogo = comp.type === 'plc_logo';
       const isSchneider = comp.type === 'plc_schneider';
       const isDelta = comp.type === 'plc_delta';
       const isAb = comp.type === 'plc_ab';
-      const w = isLogo ? 1.6 : isDelta ? 1.7 : 1.8;
+      const isEaton = comp.type === 'plc_eaton';
+      const w = isExt12 ? 3.2 : isLogo || isEaton ? 1.65 : isDelta ? 1.7 : 1.8;
       const h = isLogo ? 1.05 : 1.15;
       addDinBase(w, h, 0.46);
 
@@ -1693,14 +1697,19 @@ export function buildComponent3D(
         ? mats.blueCap
         : isAb
         ? mats.amberCap
+        : isEaton
+        ? mats.redCap
         : mats.pneumaticCyan;
       const stripe = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(w - 0.14, 0.08, 0.04)), accentMat);
       stripe.position.set(0, 0.34, 0.62);
       group.add(stripe);
 
-      if (isLogo) {
+      if (isLogo || isEaton) {
         // Built-in LCD display window
-        const lcd = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.65, 0.38, 0.05)), mats.pneumaticCyan);
+        const lcd = new THREE.Mesh(
+          trackGeo(new THREE.BoxGeometry(0.65, 0.38, 0.05)),
+          isEaton ? mats.blueCap : mats.pneumaticCyan
+        );
         lcd.position.set(-0.25, 0.02, 0.62);
         group.add(lcd);
         // D-Pad OK button
@@ -1718,7 +1727,9 @@ export function buildComponent3D(
       group.add(runLed);
       result.ledMat = ledMat;
 
-      const modelLabel = isLogo
+      const modelLabel = isExt12
+        ? 'S7-1200+DO'
+        : isLogo
         ? 'LOGO! 8'
         : isSchneider
         ? 'M221 PLC'
@@ -1726,6 +1737,8 @@ export function buildComponent3D(
         ? 'DELTA DVP'
         : isAb
         ? 'MICRO 850'
+        : isEaton
+        ? 'EASY E4'
         : 'S7-1200';
       addTagPlate(-0.25, 0.62, modelLabel);
       addTerminals(0.38);

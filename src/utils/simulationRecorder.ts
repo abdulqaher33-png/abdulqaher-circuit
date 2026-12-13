@@ -6,7 +6,7 @@ export type VideoQualityPreset = '720p' | '1080p';
 
 export interface RecorderLiveSnapshot {
   projectName: string;
-  viewMode: '2d' | '3d';
+  viewMode: '2d' | '3d' | 'plc';
   darkMode: boolean;
   simState: SimulationState;
   selectedComponent: CircuitComponent | null;

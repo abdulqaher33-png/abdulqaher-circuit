@@ -1,6 +1,6 @@
 import React from 'react';
 import { COMPONENT_CATALOG, rotateOffset } from '../data/componentCatalog';
-import { inferBrandFromType, PLC_BRAND_INFO } from '../engine/plcEngine';
+import { getPlcBrandOutLabels, inferBrandFromType, PLC_BRAND_INFO } from '../engine/plcEngine';
 import { CircuitComponent, ComponentSimRuntime, InteractiveStates } from '../types/circuit';
 
 interface RealisticComponent2DProps {
@@ -1670,20 +1670,29 @@ export const RealisticComponent2D: React.FC<RealisticComponent2DProps> = ({
       }
 
       case 'plc_cpu':
+      case 'plc_s7_1200_ext':
       case 'plc_logo':
       case 'plc_schneider':
       case 'plc_delta':
-      case 'plc_ab': {
+      case 'plc_ab':
+      case 'plc_eaton': {
         const brandId = inferBrandFromType(component.type, component.props.plcBrand);
         const brand = PLC_BRAND_INFO[brandId];
+        const outLabels = getPlcBrandOutLabels(brandId, component.type);
+        const isExt12 = component.type === 'plc_s7_1200_ext';
         const wHalf = def.width / 2 - 2;
         const hHalf = def.height / 2 - 2;
         const powered = simRunning && energized;
-        const run = powered && component.props.runMode !== false && !runtime?.fault;
+        const run =
+          powered &&
+          component.props.runMode !== false &&
+          component.props.runMode !== 'stop' &&
+          !runtime?.fault;
         const topTerms = def.terminals.filter((t) => t.dy < 0);
         const botTerms = def.terminals.filter((t) => t.dy > 0);
         const plcMem = runtime?.plcMemory;
         const activeLang = (component.props.plcProgram?.activeLanguage ?? 'lad').toUpperCase();
+        const isMiniScreenPlc = brandId === 'siemens_logo_8' || brandId === 'eaton_easy';
 
         return (
           <g>
@@ -1694,7 +1703,7 @@ export const RealisticComponent2D: React.FC<RealisticComponent2DProps> = ({
               width={wHalf * 2}
               height={hHalf * 2}
               rx={5}
-              fill={brandId === 'siemens_logo_8' ? '#334155' : '#1e293b'}
+              fill={brandId === 'siemens_logo_8' ? '#334155' : brandId === 'eaton_easy' ? '#1f2937' : '#1e293b'}
               stroke="#0f172a"
               strokeWidth={1.8}
             />
@@ -1729,22 +1738,60 @@ export const RealisticComponent2D: React.FC<RealisticComponent2DProps> = ({
               strokeWidth={1}
             />
 
-            {brandId === 'siemens_logo_8' ? (
+            {isMiniScreenPlc ? (
               <>
-                <text x={-wHalf + 14} y={-19} fontSize={7.5} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill="#2dd4bf">
-                  LOGO! 8
+                <text
+                  x={-wHalf + 14}
+                  y={-19}
+                  fontSize={7.5}
+                  fontFamily="IBM Plex Mono, monospace"
+                  fontWeight={700}
+                  fill={brandId === 'eaton_easy' ? '#f87171' : '#2dd4bf'}
+                >
+                  {brandId === 'eaton_easy' ? 'EATON easyE4' : 'LOGO! 8'}
                 </text>
-                {/* LOGO Built-in LCD Screen */}
-                <rect x={-wHalf + 14} y={-14} width={86} height={30} rx={2} fill={powered ? '#14532d' : '#1e293b'} stroke="#475569" strokeWidth={0.8} />
-                <text x={-wHalf + 18} y={-3} fontSize={6.5} fontFamily="IBM Plex Mono, monospace" fill={powered ? '#86efac' : '#64748b'}>
+                {/* Built-in LCD Screen */}
+                <rect
+                  x={-wHalf + 14}
+                  y={-14}
+                  width={86}
+                  height={30}
+                  rx={2}
+                  fill={powered ? (brandId === 'eaton_easy' ? '#172554' : '#14532d') : '#1e293b'}
+                  stroke="#475569"
+                  strokeWidth={0.8}
+                />
+                <text
+                  x={-wHalf + 18}
+                  y={-3}
+                  fontSize={6.5}
+                  fontFamily="IBM Plex Mono, monospace"
+                  fill={powered ? (brandId === 'eaton_easy' ? '#93c5fd' : '#86efac') : '#64748b'}
+                >
                   {run ? `RUN [${activeLang}]` : powered ? 'STOP MODE' : 'NO POWER'}
                 </text>
-                <text x={-wHalf + 18} y={8} fontSize={6} fontFamily="IBM Plex Mono, monospace" fill={powered ? '#bbf7d0' : '#475569'}>
+                <text
+                  x={-wHalf + 18}
+                  y={8}
+                  fontSize={6}
+                  fontFamily="IBM Plex Mono, monospace"
+                  fill={powered ? (brandId === 'eaton_easy' ? '#e0f2fe' : '#bbf7d0') : '#475569'}
+                >
                   Q:{[0, 1, 2, 3].map((i) => (plcMem?.outputs[`Q${i}`] ? '1' : '0')).join('')} I:{[0, 1, 2, 3].map((i) => (plcMem?.inputs[`I${i}`] ? '1' : '0')).join('')}
                 </text>
-                {/* Cursor D-Pad */}
-                <circle cx={48} cy={1} r={9} fill="#1e293b" stroke="#475569" strokeWidth={1} />
+                {/* Cursor D-Pad + Status LED for Eaton */}
+                <circle
+                  cx={48}
+                  cy={1}
+                  r={9}
+                  fill="#1e293b"
+                  stroke={brandId === 'eaton_easy' ? '#dc2626' : '#475569'}
+                  strokeWidth={1}
+                />
                 <text x={48} y={3} textAnchor="middle" fontSize={6} fill="#cbd5e1">OK</text>
+                {brandId === 'eaton_easy' && (
+                  <circle cx={63} cy={-16} r={2.8} fill={run ? '#22c55e' : powered ? '#f59e0b' : '#475569'} />
+                )}
               </>
             ) : (
               <>
@@ -1752,27 +1799,27 @@ export const RealisticComponent2D: React.FC<RealisticComponent2DProps> = ({
                   {brand.modelCode}
                 </text>
                 <text x={-wHalf + 14} y={-7} fontSize={6.5} fontFamily="IBM Plex Mono, monospace" fill="#94a3b8">
-                  LANG: {activeLang} • 6DI/4DO
+                  LANG: {activeLang} • {isExt12 ? '6DI/12DO' : '6DI/4DO'}
                 </text>
                 {/* RUN / STOP / ERR LEDs */}
-                <circle cx={42} cy={-21} r={3.2} fill={run ? '#22c55e' : '#475569'} />
-                <text x={48} y={-19} fontSize={6} fill="#cbd5e1">RUN</text>
-                <circle cx={42} cy={-11} r={3.2} fill={powered && !run ? '#f59e0b' : '#475569'} />
-                <text x={48} y={-9} fontSize={6} fill="#cbd5e1">STOP</text>
-                <circle cx={42} cy={-1} r={3.2} fill={runtime?.fault || plcMem?.lastError ? '#ef4444' : '#475569'} />
-                <text x={48} y={1} fontSize={6} fill="#cbd5e1">ERR</text>
+                <circle cx={isExt12 ? wHalf - 46 : 42} cy={-21} r={3.2} fill={run ? '#22c55e' : '#475569'} />
+                <text x={isExt12 ? wHalf - 40 : 48} y={-19} fontSize={6} fill="#cbd5e1">RUN</text>
+                <circle cx={isExt12 ? wHalf - 46 : 42} cy={-11} r={3.2} fill={powered && !run ? '#f59e0b' : '#475569'} />
+                <text x={isExt12 ? wHalf - 40 : 48} y={-9} fontSize={6} fill="#cbd5e1">STOP</text>
+                <circle cx={isExt12 ? wHalf - 46 : 42} cy={-1} r={3.2} fill={runtime?.fault || plcMem?.lastError ? '#ef4444' : '#475569'} />
+                <text x={isExt12 ? wHalf - 40 : 48} y={1} fontSize={6} fill="#cbd5e1">ERR</text>
               </>
             )}
 
             {/* Live Input Channel LEDs */}
-            <g transform={`translate(${-wHalf + 16}, ${brandId === 'siemens_logo_8' ? 24 : 9})`}>
+            <g transform={`translate(${-wHalf + 16}, ${isMiniScreenPlc ? 24 : 9})`}>
               {brand.inLabels.map((lbl, idx) => {
                 const isHigh = powered && Boolean(plcMem?.inputs[`I${idx}`]);
                 return (
                   <g key={lbl} transform={`translate(${idx * 14}, 0)`}>
                     <circle cx={3} cy={0} r={2.4} fill={isHigh ? '#22c55e' : '#334155'} />
                     <text x={3} y={7.5} textAnchor="middle" fontSize={4.8} fill="#cbd5e1">
-                      I{idx}
+                      {isMiniScreenPlc ? `I${idx + 1}` : `I${idx}`}
                     </text>
                   </g>
                 );
@@ -1780,14 +1827,14 @@ export const RealisticComponent2D: React.FC<RealisticComponent2DProps> = ({
             </g>
 
             {/* Live Output Channel LEDs */}
-            <g transform={`translate(18, ${brandId === 'siemens_logo_8' ? 24 : 9})`}>
-              {brand.outLabels.map((lbl, idx) => {
+            <g transform={`translate(${isExt12 ? -42 : 18}, ${isMiniScreenPlc ? 24 : 9})`}>
+              {outLabels.map((lbl, idx) => {
                 const isHigh = run && Boolean(plcMem?.outputs[`Q${idx}`]);
                 return (
-                  <g key={lbl} transform={`translate(${idx * 14}, 0)`}>
+                  <g key={lbl} transform={`translate(${idx * (isExt12 ? 17 : 14)}, 0)`}>
                     <circle cx={3} cy={0} r={2.4} fill={isHigh ? '#38bdf8' : '#334155'} />
-                    <text x={3} y={7.5} textAnchor="middle" fontSize={4.8} fill="#cbd5e1">
-                      Q{idx}
+                    <text x={3} y={7.5} textAnchor="middle" fontSize={4.6} fill="#cbd5e1">
+                      {isMiniScreenPlc ? `Q${idx + 1}` : lbl.replace('Q', 'Q')}
                     </text>
                   </g>
                 );

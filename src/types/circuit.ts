@@ -80,6 +80,7 @@ export type ComponentType =
   | 'hydraulic_motor'
   // Mechatronics, PLC, SCADA Screens, Clocks & Computer
   | 'plc_cpu'
+  | 'plc_s7_1200_ext'
   | 'plc_logo'
   | 'plc_schneider'
   | 'plc_delta'
@@ -193,8 +194,13 @@ export interface ComponentProps {
   clockStartHour?: number; // 0..23 for time_clock
   clockStopHour?: number; // 0..23 for time_clock
   clockSpeedMultiplier?: number; // 1x or 3600x accelerated test clock
-  displayUnit?: 'V' | 'A' | 'bar' | 'RPM' | '°C' | 'CNT' | 'Hz' | 'kW';
+  displayUnit?: 'V' | 'A' | 'bar' | 'RPM' | '°C' | 'CNT' | 'Hz' | 'kW' | 'g' | 'kg';
   initialHours?: number;
+  initialAnalog?: number;
+  analogLabel?: string;
+  analogUnit?: string;
+  analogMin?: number;
+  analogMax?: number;
 }
 
 export interface CircuitComponent {
@@ -232,6 +238,8 @@ export interface InteractiveStates {
   trippedManual: Record<string, boolean>; // manual test trip on overload or fuse
   trippedAuto: Record<string, boolean>; // automatic magnetic/thermal trip on breakers or fuses
   hmiBits?: Record<string, boolean>; // Virtual HMI/SCADA M0..M3 bits
+  plcForcedInputs?: Record<string, Record<string, boolean>>; // Virtual I0..I5 test toggles inside PLC Ladder Lab
+  plcAnalogInputs?: Record<string, number>; // Live AI0 analog values (e.g. Load Cell weight)
 }
 
 export interface ComponentSimRuntime {
