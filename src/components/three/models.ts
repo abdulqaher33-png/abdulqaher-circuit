@@ -544,6 +544,114 @@ export function buildComponent3D(
       break;
     }
 
+    case 'vfd_inverter':
+    case 'servo_drive':
+    case 'stepper_driver': {
+      const isVfd = comp.type === 'vfd_inverter';
+      const isServo = comp.type === 'servo_drive';
+      addDinBase(1.45, 1.05, 0.25);
+
+      const bodyMat = isVfd ? mats.darkPolymer : isServo ? mats.cabinetSteel : mats.charcoalPolymer;
+      const body = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(1.36, 0.96, 0.56)), bodyMat);
+      body.position.set(0, 0, 0.52);
+      body.castShadow = true;
+      body.userData.componentId = comp.id;
+      group.add(body);
+
+      // Aluminum heatsink fins on sides
+      for (const sx of [-0.62, 0.62]) {
+        const sink = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.14, 0.9, 0.42)), mats.chromeMetal);
+        sink.position.set(sx, 0, 0.44);
+        group.add(sink);
+      }
+
+      // Live digital LED readout canvas
+      const canvas = document.createElement('canvas');
+      canvas.width = 256;
+      canvas.height = 128;
+      updateDigitalScreenCanvas(
+        canvas,
+        comp.tag || (isVfd ? 'VFD' : isServo ? 'SRV' : 'STP'),
+        isVfd ? `${comp.props.vfdFreqHz ?? 50}Hz` : isServo ? 'READY' : `1/${comp.props.microsteps ?? 8}`,
+        isVfd ? '#f97316' : isServo ? '#38bdf8' : '#4ade80'
+      );
+      const tex = trackTex(new THREE.CanvasTexture(canvas));
+      tex.colorSpace = THREE.SRGBColorSpace;
+      const screenMat = trackMat(
+        new THREE.MeshStandardMaterial({ map: tex, emissive: 0x0f172a, emissiveMap: tex, emissiveIntensity: 0.9 })
+      );
+      const screen = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(0.84, 0.34)), screenMat);
+      screen.position.set(0, 0.22, 0.81);
+      group.add(screen);
+      result.screenCanvas = canvas;
+      result.screenTex = tex;
+
+      const ledMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x22c55e, emissive: 0x000000, roughness: 0.3 }));
+      const led = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.18, 0.08, 0.04)), ledMat);
+      led.position.set(-0.35, -0.2, 0.81);
+      group.add(led);
+      result.ledMat = ledMat;
+
+      addTagPlate(-0.42, 0.82);
+      addTerminals(0.32);
+      break;
+    }
+
+    case 'servo_motor':
+    case 'stepper_motor': {
+      const isServo = comp.type === 'servo_motor';
+      const body = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(0.84, 0.72, 0.92)),
+        isServo ? mats.darkPolymer : mats.charcoalPolymer
+      );
+      body.position.set(0, 0, 0.48);
+      body.castShadow = true;
+      body.userData.componentId = comp.id;
+      group.add(body);
+
+      const flange = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.92, 0.8, 0.1)), mats.chromeMetal);
+      flange.position.set(0, 0, 0.94);
+      group.add(flange);
+
+      if (isServo) {
+        const encCap = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.46, 0.36, 0.2)), mats.greenCap);
+        encCap.position.set(0.28, 0.22, 0.14);
+        group.add(encCap);
+      }
+
+      const rotorGroup = new THREE.Group();
+      rotorGroup.position.set(0, 0, 1.04);
+      const shaft = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.08, 0.08, 0.36, 16)), mats.chromeMetal);
+      shaft.rotation.x = Math.PI / 2;
+      rotorGroup.add(shaft);
+      const key = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.03, 0.18, 0.24)), mats.amberCap);
+      key.position.set(0, 0.04, 0.04);
+      rotorGroup.add(key);
+      group.add(rotorGroup);
+      result.motorRotor = rotorGroup;
+      result.lastMotorDir = -1;
+
+      addTagPlate(-0.38, 0.95);
+      addTerminals(0.46);
+      break;
+    }
+
+    case 'inductor_coil': {
+      addDinBase(0.66, 0.78, 0.14);
+      const core = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.48, 0.48, 0.38)), mats.cabinetSteel);
+      core.position.set(0, 0, 0.36);
+      core.castShadow = true;
+      core.userData.componentId = comp.id;
+      group.add(core);
+      const winding = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.18, 0.18, 0.44, 18)), mats.copperWire);
+      winding.rotation.z = Math.PI / 2;
+      winding.position.set(0, 0, 0.42);
+      group.add(winding);
+      addTagPlate(-0.28, 0.56, `${comp.props.inductanceMh ?? 10}mH`);
+      addTerminals(0.26);
+      break;
+    }
+
     case 'heater_1ph':
     case 'heater_3ph': {
       const is3 = comp.type === 'heater_3ph';

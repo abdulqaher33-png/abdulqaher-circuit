@@ -37,6 +37,12 @@ export type ComponentType =
   | 'motor_3ph'
   | 'motor_3ph_sd'
   | 'motor_1ph'
+  | 'vfd_inverter'
+  | 'servo_drive'
+  | 'servo_motor'
+  | 'stepper_driver'
+  | 'stepper_motor'
+  | 'inductor_coil'
   | 'heater_3ph'
   | 'heater_1ph'
   | 'pilot_lamp'
@@ -203,6 +209,16 @@ export interface ComponentProps {
   analogMin?: number;
   analogMax?: number;
   capacityKg?: number;
+  // VFD, Servo, Stepper & Inductor Coil properties
+  vfdFreqHz?: number; // Target frequency Hz (5..120)
+  accelSec?: number; // Ramp up seconds
+  decelSec?: number; // Ramp down seconds
+  vfdInputPhase?: '3ph' | '1ph'; // 3-phase 380V or 1-phase 220V input VFD
+  targetRpm?: number; // Servo target RPM
+  microsteps?: number; // Stepper microstepping (1, 2, 4, 8, 16, 32)
+  pulseFreqHz?: number; // Stepper pulse frequency Hz
+  stepAngleDeg?: number; // Stepper full step angle (1.8 or 0.9 deg)
+  inductanceMh?: number; // Inductor / Choke coil inductance in mH
 }
 
 export interface CircuitComponent {
@@ -279,6 +295,13 @@ export interface ComponentSimRuntime {
   plcMemory?: PlcRuntimeMemory;
   clockTimeSec?: number;
   displayValueStr?: string;
+  // Drive & Motion telemetry
+  outputFreqHz?: number;
+  dcBusVolts?: number;
+  torqueNm?: number;
+  stepCount?: number;
+  positionDeg?: number;
+  reactanceOhm?: number;
   fault?: string;
 }
 

@@ -92,6 +92,10 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
       (c.type === 'motor_3ph' ||
         c.type === 'motor_3ph_sd' ||
         c.type === 'motor_1ph' ||
+        c.type === 'servo_motor' ||
+        c.type === 'stepper_motor' ||
+        c.type === 'vfd_inverter' ||
+        c.type === 'servo_drive' ||
         c.type === 'compressor_1ph' ||
         c.type === 'compressor_3ph' ||
         c.type === 'compressor_inverter' ||
@@ -270,6 +274,10 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
               {(selectedComponent.type === 'motor_3ph' ||
                 selectedComponent.type === 'motor_3ph_sd' ||
                 selectedComponent.type === 'motor_1ph' ||
+                selectedComponent.type === 'servo_motor' ||
+                selectedComponent.type === 'stepper_motor' ||
+                selectedComponent.type === 'vfd_inverter' ||
+                selectedComponent.type === 'servo_drive' ||
                 selectedComponent.type === 'compressor_1ph' ||
                 selectedComponent.type === 'compressor_3ph' ||
                 selectedComponent.type === 'compressor_inverter' ||
@@ -333,6 +341,65 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                       </span>
                     </div>
                   )}
+                  {(runtime.outputFreqHz ?? 0) > 0 && (
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-600 dark:text-slate-300">تردد الخرج الحالي</span>
+                      <span className="font-mono tabular-nums font-bold text-sky-700 dark:text-sky-300">
+                        {runtime.outputFreqHz} Hz
+                      </span>
+                    </div>
+                  )}
+                  {(runtime.dcBusVolts ?? 0) > 0 && (
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-600 dark:text-slate-300">ناقل الجهد المستمر (DC Bus)</span>
+                      <span className="font-mono tabular-nums font-semibold text-amber-600 dark:text-amber-400">
+                        {runtime.dcBusVolts} V DC
+                      </span>
+                    </div>
+                  )}
+                  {(runtime.torqueNm ?? 0) > 0 && (
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-600 dark:text-slate-300">العزم الفعلي</span>
+                      <span className="font-mono tabular-nums font-semibold text-indigo-600 dark:text-indigo-400">
+                        {runtime.torqueNm} N·m
+                      </span>
+                    </div>
+                  )}
+                  {(selectedComponent.type === 'servo_motor' || selectedComponent.type === 'stepper_motor') && (
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-600 dark:text-slate-300">زاوية الموضع / الخطوات</span>
+                      <span className="font-mono tabular-nums font-semibold text-emerald-700 dark:text-emerald-400">
+                        {runtime.positionDeg ?? 0}°
+                        {selectedComponent.type === 'stepper_motor' ? ` (${runtime.stepCount ?? 0} st)` : ''}
+                      </span>
+                    </div>
+                  )}
+                </>
+              )}
+
+              {selectedComponent.type === 'inductor_coil' && (
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-600 dark:text-slate-300">الممانعة الحثية (XL @ 50Hz)</span>
+                  <span className="font-mono tabular-nums font-semibold text-amber-600 dark:text-amber-400">
+                    {runtime.reactanceOhm ?? 3.14} Ω
+                  </span>
+                </div>
+              )}
+
+              {selectedComponent.type === 'stepper_driver' && (
+                <>
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-600 dark:text-slate-300">تردد النبضات (PUL)</span>
+                    <span className="font-mono tabular-nums font-semibold text-sky-700 dark:text-sky-300">
+                      {runtime.outputFreqHz ?? 0} Hz
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-600 dark:text-slate-300">تيار الخرج</span>
+                    <span className="font-mono tabular-nums font-semibold">
+                      {runtime.currentAmps} A
+                    </span>
+                  </div>
                 </>
               )}
 
@@ -1253,6 +1320,350 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                   </div>
                 );
               })()}
+
+            {selectedComponent.type === 'vfd_inverter' && (() => {
+              const kw = selectedComponent.props.ratedPowerKw ?? 4;
+              const hz = selectedComponent.props.vfdFreqHz ?? 50;
+              const accel = selectedComponent.props.accelSec ?? 3;
+              const decel = selectedComponent.props.decelSec ?? 3;
+              return (
+                <div className="space-y-2.5 p-2.5 rounded-md border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40">
+                  <div>
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <label className="text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                        تردد الخرج المطلوب (Hz):
+                      </label>
+                      <SmartNumberInput
+                        min={5}
+                        max={120}
+                        step={1}
+                        fallback={50}
+                        value={hz}
+                        onChange={(val) =>
+                          onUpdateComponent(selectedComponent.id, {
+                            props: { ...selectedComponent.props, vfdFreqHz: val },
+                          })
+                        }
+                        className="w-24 h-6"
+                        inputClassName="text-[11px] px-1"
+                      />
+                    </div>
+                    <input
+                      type="range"
+                      min={5}
+                      max={120}
+                      step={1}
+                      value={hz}
+                      onChange={(e) =>
+                        onUpdateComponent(selectedComponent.id, {
+                          props: { ...selectedComponent.props, vfdFreqHz: Number(e.target.value) },
+                        })
+                      }
+                      className="w-full accent-sky-600"
+                    />
+                    <div className="grid grid-cols-5 gap-1 mt-1">
+                      {[15, 25, 35, 50, 60].map((f) => (
+                        <button
+                          key={f}
+                          type="button"
+                          onClick={() =>
+                            onUpdateComponent(selectedComponent.id, {
+                              props: { ...selectedComponent.props, vfdFreqHz: f },
+                            })
+                          }
+                          className={`py-1 text-[10px] font-mono rounded border ${
+                            hz === f
+                              ? 'border-sky-600 bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 font-semibold'
+                              : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          {f}Hz
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-[10px] text-slate-500 mb-1">قدرة الإنفرتر (kW)</label>
+                      <SmartNumberInput
+                        min={0.4}
+                        max={315}
+                        step={0.5}
+                        fallback={4}
+                        disabled={simState.running}
+                        value={kw}
+                        onChange={(val) =>
+                          onUpdateComponent(selectedComponent.id, {
+                            props: { ...selectedComponent.props, ratedPowerKw: val },
+                          })
+                        }
+                        className="w-full h-6"
+                        inputClassName="text-[11px] px-1"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] text-slate-500 mb-1">التسارع / التباطؤ (s)</label>
+                      <div className="flex gap-1">
+                        <SmartNumberInput
+                          min={0.5}
+                          max={30}
+                          step={0.5}
+                          fallback={3}
+                          value={accel}
+                          onChange={(val) =>
+                            onUpdateComponent(selectedComponent.id, {
+                              props: { ...selectedComponent.props, accelSec: val },
+                            })
+                          }
+                          className="w-full h-6"
+                          inputClassName="text-[11px] px-1"
+                        />
+                        <SmartNumberInput
+                          min={0.5}
+                          max={30}
+                          step={0.5}
+                          fallback={3}
+                          value={decel}
+                          onChange={(val) =>
+                            onUpdateComponent(selectedComponent.id, {
+                              props: { ...selectedComponent.props, decelSec: val },
+                            })
+                          }
+                          className="w-full h-6"
+                          inputClassName="text-[11px] px-1"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+
+            {(selectedComponent.type === 'servo_drive' || selectedComponent.type === 'servo_motor') && (() => {
+              const kw = selectedComponent.props.ratedPowerKw ?? 1.5;
+              const targetRpm = selectedComponent.props.targetRpm ?? 1500;
+              return (
+                <div className="space-y-2 p-2.5 rounded-md border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-[11px] font-medium text-slate-600 dark:text-slate-400">القدرة المقننة (kW):</label>
+                    <SmartNumberInput
+                      min={0.1}
+                      max={30}
+                      step={0.25}
+                      fallback={1.5}
+                      disabled={simState.running}
+                      value={kw}
+                      onChange={(val) =>
+                        onUpdateComponent(selectedComponent.id, {
+                          props: { ...selectedComponent.props, ratedPowerKw: val },
+                        })
+                      }
+                      className="w-24 h-6"
+                      inputClassName="text-[11px] px-1"
+                    />
+                  </div>
+                  {selectedComponent.type === 'servo_drive' && (
+                    <div>
+                      <div className="flex items-center justify-between gap-2 mb-1">
+                        <label className="text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                          السرعة المطلوبة (RPM):
+                        </label>
+                        <SmartNumberInput
+                          min={50}
+                          max={3500}
+                          step={50}
+                          fallback={1500}
+                          value={targetRpm}
+                          onChange={(val) =>
+                            onUpdateComponent(selectedComponent.id, {
+                              props: { ...selectedComponent.props, targetRpm: val },
+                            })
+                          }
+                          className="w-24 h-6"
+                          inputClassName="text-[11px] px-1"
+                        />
+                      </div>
+                      <input
+                        type="range"
+                        min={50}
+                        max={3000}
+                        step={50}
+                        value={Math.min(3000, targetRpm)}
+                        onChange={(e) =>
+                          onUpdateComponent(selectedComponent.id, {
+                            props: { ...selectedComponent.props, targetRpm: Number(e.target.value) },
+                          })
+                        }
+                        className="w-full accent-indigo-600"
+                      />
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+
+            {(selectedComponent.type === 'stepper_driver' || selectedComponent.type === 'stepper_motor') && (() => {
+              const micro = selectedComponent.props.microsteps ?? 8;
+              const pulseHz = selectedComponent.props.pulseFreqHz ?? 1600;
+              const amps = selectedComponent.props.ratedAmps ?? 3.5;
+              const stepDeg = selectedComponent.props.stepAngleDeg ?? 1.8;
+              return (
+                <div className="space-y-2 p-2.5 rounded-md border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40">
+                  {selectedComponent.type === 'stepper_driver' && (
+                    <>
+                      <div>
+                        <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                          تجزئة الخطوة (Microstepping):
+                        </label>
+                        <div className="grid grid-cols-6 gap-1">
+                          {[1, 2, 4, 8, 16, 32].map((ms) => (
+                            <button
+                              key={ms}
+                              type="button"
+                              onClick={() =>
+                                onUpdateComponent(selectedComponent.id, {
+                                  props: { ...selectedComponent.props, microsteps: ms },
+                                })
+                              }
+                              className={`py-1 text-[10px] font-mono rounded border ${
+                                micro === ms
+                                  ? 'border-sky-600 bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 font-semibold'
+                                  : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                              }`}
+                            >
+                              1/{ms}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="flex items-center justify-between gap-2 mb-1">
+                          <label className="text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                            تردد النبضات (PUL Hz):
+                          </label>
+                          <SmartNumberInput
+                            min={50}
+                            max={20000}
+                            step={50}
+                            fallback={1600}
+                            value={pulseHz}
+                            onChange={(val) =>
+                              onUpdateComponent(selectedComponent.id, {
+                                props: { ...selectedComponent.props, pulseFreqHz: val },
+                              })
+                            }
+                            className="w-24 h-6"
+                            inputClassName="text-[11px] px-1"
+                          />
+                        </div>
+                        <input
+                          type="range"
+                          min={100}
+                          max={10000}
+                          step={100}
+                          value={Math.min(10000, pulseHz)}
+                          onChange={(e) =>
+                            onUpdateComponent(selectedComponent.id, {
+                              props: { ...selectedComponent.props, pulseFreqHz: Number(e.target.value) },
+                            })
+                          }
+                          className="w-full accent-emerald-600"
+                        />
+                      </div>
+                    </>
+                  )}
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-[10px] text-slate-500 mb-1">التيار (A/Phase)</label>
+                      <SmartNumberInput
+                        min={0.5}
+                        max={12}
+                        step={0.5}
+                        fallback={3.5}
+                        value={amps}
+                        onChange={(val) =>
+                          onUpdateComponent(selectedComponent.id, {
+                            props: { ...selectedComponent.props, ratedAmps: val },
+                          })
+                        }
+                        className="w-full h-6"
+                        inputClassName="text-[11px] px-1"
+                      />
+                    </div>
+                    {selectedComponent.type === 'stepper_motor' && (
+                      <div>
+                        <label className="block text-[10px] text-slate-500 mb-1">زاوية الخطوة (°)</label>
+                        <div className="grid grid-cols-2 gap-1">
+                          {[1.8, 0.9].map((deg) => (
+                            <button
+                              key={deg}
+                              type="button"
+                              onClick={() =>
+                                onUpdateComponent(selectedComponent.id, {
+                                  props: { ...selectedComponent.props, stepAngleDeg: deg },
+                                })
+                              }
+                              className={`py-1 text-[10px] font-mono rounded border ${
+                                stepDeg === deg
+                                  ? 'border-sky-600 bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 font-semibold'
+                                  : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                              }`}
+                            >
+                              {deg}°
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
+
+            {selectedComponent.type === 'inductor_coil' && (() => {
+              const mh = selectedComponent.props.inductanceMh ?? 10;
+              return (
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="text-[11px] font-medium text-slate-600 dark:text-slate-400">الحث الذاتي (mH):</label>
+                    <SmartNumberInput
+                      min={0.1}
+                      max={1000}
+                      step={1}
+                      fallback={10}
+                      value={mh}
+                      onChange={(val) =>
+                        onUpdateComponent(selectedComponent.id, {
+                          props: { ...selectedComponent.props, inductanceMh: val },
+                        })
+                      }
+                      className="w-24 h-6"
+                      inputClassName="text-[11px] px-1"
+                    />
+                  </div>
+                  <div className="grid grid-cols-3 gap-1">
+                    {[2, 5, 10, 25, 50, 100].map((v) => (
+                      <button
+                        key={v}
+                        type="button"
+                        onClick={() =>
+                          onUpdateComponent(selectedComponent.id, {
+                            props: { ...selectedComponent.props, inductanceMh: v },
+                          })
+                        }
+                        className={`py-1 text-[10px] font-mono rounded border ${
+                          mh === v
+                            ? 'border-sky-600 bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 font-semibold'
+                            : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        {v}mH
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              );
+            })()}
 
             {selectedComponent.type === 'defrost_timer' && (
               <div className="space-y-2">

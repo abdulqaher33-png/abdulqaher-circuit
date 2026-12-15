@@ -135,6 +135,9 @@ const INTERACTIVE_TYPES = new Set<ComponentType>([
   'valve_5_2_sol',
   'valve_5_2_dbl',
   'valve_4_3_hyd',
+  'vfd_inverter',
+  'servo_drive',
+  'stepper_driver',
 ]);
 
 export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
@@ -237,7 +240,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       const t2 = e.touches[1];
       const curDist = Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
       const scale = curDist / initialDist;
-      const nextZoom = Math.min(2.5, Math.max(0.35, Number((initialZoom * scale).toFixed(2))));
+      const nextZoom = Math.min(2.5, Math.max(0.15, Number((initialZoom * scale).toFixed(2))));
 
       const rect = el.getBoundingClientRect();
       const worldX = (initialMid.x - rect.left - initialPan.x) / initialZoom;
@@ -420,7 +423,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
     const rect = containerRef.current?.getBoundingClientRect();
     if (!rect) return;
     const factor = e.deltaY < 0 ? 1.1 : 0.9;
-    const nextZoom = Math.min(2.2, Math.max(0.35, Number((zoom * factor).toFixed(2))));
+    const nextZoom = Math.min(2.2, Math.max(0.15, Number((zoom * factor).toFixed(2))));
     const mouseX = e.clientX - rect.left;
     const mouseY = e.clientY - rect.top;
     const worldX = (mouseX - pan.x) / zoom;
@@ -845,8 +848,8 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
           </pattern>
         </defs>
 
-        {/* Clean Subtle Snap Dot Canvas (Pure clean canvas when grid snap is off) */}
-        {snapEnabled && <rect width="100%" height="100%" fill="url(#cleanSnapDots)" />}
+        {/* Subtle Snap & Grid Lines Background Pattern */}
+        <rect width="100%" height="100%" fill="url(#cleanSnapDots)" />
 
         <g transform={`translate(${pan.x}, ${pan.y}) scale(${zoom})`}>
           {/* Optional Photo Tracing Background Layer */}

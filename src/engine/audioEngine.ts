@@ -714,39 +714,69 @@ export class ElectromechanicalAudioEngine {
       });
 
       // Continuous Sound Voices
-      if (c.type === 'motor_3ph' || c.type === 'motor_3ph_sd' || c.type === 'motor_1ph') {
+      if (
+        c.type === 'motor_3ph' ||
+        c.type === 'motor_3ph_sd' ||
+        c.type === 'motor_1ph' ||
+        c.type === 'servo_motor' ||
+        c.type === 'stepper_motor'
+      ) {
         const rpm = rt?.rpm ?? 0;
         if (energized || rpm > 8) {
           activeMotorIds.add(c.id);
           const mv = this.getOrCreateMotorVoice(c.id);
           if (mv) {
-            const rpmRatio = Math.min(1.1, Math.max(0, rpm / 1450));
+            const isServo = c.type === 'servo_motor';
+            const isStepper = c.type === 'stepper_motor';
+            const rpmRatio = Math.min(1.5, Math.max(0, rpm / 1450));
             const load = c.props.loadFactor ?? 1.0;
-            const stalled = fault === 'motor_stall' || (energized && rpm < 35);
+            const stalled = fault === 'motor_stall' || (!isStepper && energized && rpm < 35);
             const kwScale = Math.min(1.35, 0.7 + (c.props.ratedPowerKw ?? 3) * 0.05);
 
-            // Pitch follows RPM smoothly + AC fundamental hum
-            const baseFreq = stalled ? 49 : 36 + rpmRatio * 84;
-            const subFreq = stalled ? 98 : baseFreq * 2.02;
+            // Pitch follows RPM smoothly + AC fundamental hum (or stepper pulse pitch)
+            const baseFreq = isStepper
+              ? Math.max(55, Math.min(480, 65 + rpm * 0.9))
+              : isServo
+              ? 75 + rpmRatio * 140
+              : stalled
+              ? 49
+              : 36 + rpmRatio * 84;
+            const subFreq = stalled ? 98 : baseFreq * (isStepper ? 1.5 : 2.02);
             mv.mainOsc.frequency.setTargetAtTime(baseFreq, now, 0.06);
             mv.subOsc.frequency.setTargetAtTime(subFreq, now, 0.06);
 
             const filterFreq = energized
               ? stalled
                 ? 240
+                : isStepper
+                ? 260 + rpmRatio * 420
                 : 150 + rpmRatio * 290 * Math.min(1.3, 0.8 + load * 0.25)
               : 90 + rpmRatio * 180;
             mv.mainFilter.frequency.setTargetAtTime(filterFreq, now, 0.06);
 
             const starAtten = rt?.windingMode === 'star' ? 0.72 : 1.0;
             const humLevel = energized
-              ? (stalled ? 0.14 : (0.055 + rpmRatio * 0.065) * starAtten) * kwScale
+              ? (isStepper ? (active ? 0.065 : 0.022) : stalled ? 0.14 : (0.055 + rpmRatio * 0.065) * starAtten) * kwScale
               : rpmRatio * 0.032;
             mv.mainGain.gain.setTargetAtTime(humLevel, now, 0.05);
 
             mv.fanFilter.frequency.setTargetAtTime(240 + rpmRatio * 680, now, 0.07);
-            const fanLevel = Math.pow(rpmRatio, 1.35) * 0.13 * kwScale;
+            const fanLevel = isStepper ? 0.01 : Math.pow(rpmRatio, 1.35) * 0.13 * kwScale;
             mv.fanGain.gain.setTargetAtTime(fanLevel, now, 0.06);
+          }
+        }
+      } else if (c.type === 'vfd_inverter' || c.type === 'servo_drive') {
+        if (active) {
+          activeMotorIds.add(c.id);
+          const mv = this.getOrCreateMotorVoice(c.id);
+          if (mv) {
+            const hz = rt?.outputFreqHz ?? 50;
+            mv.mainOsc.frequency.setTargetAtTime(140 + hz * 2.5, now, 0.06);
+            mv.subOsc.frequency.setTargetAtTime(320 + hz * 4, now, 0.06);
+            mv.mainFilter.frequency.setTargetAtTime(420, now, 0.06);
+            mv.mainGain.gain.setTargetAtTime(0.022, now, 0.05);
+            mv.fanFilter.frequency.setTargetAtTime(650, now, 0.07);
+            mv.fanGain.gain.setTargetAtTime(0.035, now, 0.06);
           }
         }
       } else if (

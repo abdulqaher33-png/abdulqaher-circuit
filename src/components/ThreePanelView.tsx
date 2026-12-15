@@ -879,6 +879,16 @@ export const ThreePanelView: React.FC<ThreePanelViewProps> = ({
           } else if (c.type === 'programming_pc') {
             mainStr = sim.running ? 'ONLINE' : 'STANDBY';
             col = '#38bdf8';
+          } else if (c.type === 'vfd_inverter') {
+            const hz = rt?.outputFreqHz ?? c.props.vfdFreqHz ?? 50;
+            mainStr = sim.running ? (active ? `${hz.toFixed(1)}Hz` : energized ? 'RDY' : 'OFF') : `${(c.props.vfdFreqHz ?? 50).toFixed(1)}Hz`;
+            col = active ? '#ef4444' : energized ? '#f97316' : '#64748b';
+          } else if (c.type === 'servo_drive') {
+            mainStr = sim.running ? (active ? `${rt?.rpm ?? 0}RPM` : energized ? 'RDY' : 'OFF') : 'SERVO';
+            col = active ? '#38bdf8' : energized ? '#fbbf24' : '#64748b';
+          } else if (c.type === 'stepper_driver') {
+            mainStr = sim.running ? (active ? `${rt?.outputFreqHz ?? 0}Hz` : energized ? 'HOLD' : 'OFF') : `1/${c.props.microsteps ?? 8}`;
+            col = active ? '#4ade80' : energized ? '#38bdf8' : '#64748b';
           }
           const cacheKey = `${c.tag}|${mainStr}|${col}`;
           if (built.screenKey !== cacheKey) {

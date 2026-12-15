@@ -1,5 +1,20 @@
 import React, { useMemo, useState } from 'react';
-import { Zap, Cpu, Cable, Gauge, BatteryCharging, X, AlertTriangle, CheckCircle2 } from 'lucide-react';
+import {
+  Zap,
+  Cpu,
+  Cable,
+  Gauge,
+  BatteryCharging,
+  X,
+  AlertTriangle,
+  CheckCircle2,
+  Info,
+  HelpCircle,
+  Activity,
+  ArrowRightLeft,
+  RotateCcw,
+  Check,
+} from 'lucide-react';
 import { SmartNumberInput } from './SmartNumberInput';
 
 interface ElectricianCalculatorModalProps {
@@ -7,7 +22,9 @@ interface ElectricianCalculatorModalProps {
   onClose: () => void;
 }
 
-type ElecTab = 'motor_starter' | 'cable_sizing' | 'power_amps' | 'capacitor';
+type ElecTab = 'motor_starter' | 'cable_sizing' | 'power_amps' | 'capacitor' | 'drives_vfd';
+
+const STD_VFD_KW = [0.75, 1.5, 2.2, 4, 5.5, 7.5, 11, 15, 18.5, 22, 30, 37, 45, 55, 75, 90, 110, 132, 160, 200, 250, 315];
 
 // Standard IEC AC-3 Contactor Current Ratings (Amps)
 const STD_CONTACTORS_AC3 = [9, 12, 18, 25, 32, 40, 50, 65, 80, 95, 115, 150, 185, 225, 265, 330, 400, 500, 630, 800, 1000];
@@ -310,7 +327,7 @@ export const ElectricianCalculatorModal: React.FC<ElectricianCalculatorModalProp
   }, [pSystem, pMode, pVoltage, pKwInput, pAmpsInput, pCosPhi, pEtaPct, pHoursPerDay]);
 
   // === TAB 4: CAPACITORS & POWER FACTOR CORRECTION ===
-  const [capSubMode, setCapSubMode] = useState<'pf_bank' | 'motor_cap'>('pf_bank');
+  const [capSubMode, setCapSubMode] = useState<'pf_bank' | 'motor_cap' | 'winding_diagram'>('pf_bank');
   // 4A: PF Correction Bank
   const [pfLoadKw, setPfLoadKw] = useState(200);
   const [pfCurr, setPfCurr] = useState(0.72);
@@ -385,6 +402,178 @@ export const ElectricianCalculatorModal: React.FC<ElectricianCalculatorModalProp
     return { hp, runUf, startUf, motorAmps, shaftPowerOut };
   }, [mcType, mcPowerKw, mcVoltage, mcFreq]);
 
+  // 4C: Motor Winding Identification Simulator & C-R-S Finder
+  const [testR12, setTestR12] = useState<number>(26);
+  const [testR23, setTestR23] = useState<number>(8);
+  const [testR13, setTestR13] = useState<number>(18);
+  const [diagramMotorType, setDiagramMotorType] = useState<'psc' | 'csir' | 'cscr'>('psc');
+
+  const terminalAnalysis = useMemo(() => {
+    const r12 = Number(testR12) || 0;
+    const r23 = Number(testR23) || 0;
+    const r13 = Number(testR13) || 0;
+
+    if (r12 <= 0 || r23 <= 0 || r13 <= 0) {
+      return {
+        valid: false,
+        message: 'يرجى إدخال قيم مقاومة موجبة أكبر من صفر لجميع الأزواج الثلاثة.',
+        commonTerm: 0,
+        runTerm: 0,
+        startTerm: 0,
+        rCommonRun: 0,
+        rCommonStart: 0,
+        maxR: 0,
+        sum: 0,
+        diffPct: 0,
+        isSumHealthy: false,
+      };
+    }
+
+    let commonTerm = 3;
+    let runTerm = 2;
+    let startTerm = 1;
+    let maxR = r12;
+    let rCommonRun = r23;
+    let rCommonStart = r13;
+
+    if (r12 >= r23 && r12 >= r13) {
+      commonTerm = 3;
+      maxR = r12;
+      if (r23 <= r13) {
+        runTerm = 2;
+        startTerm = 1;
+        rCommonRun = r23;
+        rCommonStart = r13;
+      } else {
+        runTerm = 1;
+        startTerm = 2;
+        rCommonRun = r13;
+        rCommonStart = r23;
+      }
+    } else if (r23 >= r12 && r23 >= r13) {
+      commonTerm = 1;
+      maxR = r23;
+      if (r12 <= r13) {
+        runTerm = 2;
+        startTerm = 3;
+        rCommonRun = r12;
+        rCommonStart = r13;
+      } else {
+        runTerm = 3;
+        startTerm = 2;
+        rCommonRun = r13;
+        rCommonStart = r12;
+      }
+    } else {
+      commonTerm = 2;
+      maxR = r13;
+      if (r12 <= r23) {
+        runTerm = 1;
+        startTerm = 3;
+        rCommonRun = r12;
+        rCommonStart = r23;
+      } else {
+        runTerm = 3;
+        startTerm = 1;
+        rCommonRun = r23;
+        rCommonStart = r12;
+      }
+    }
+
+    const sum = rCommonRun + rCommonStart;
+    const diffPct = sum > 0 ? (Math.abs(maxR - sum) / sum) * 100 : 0;
+    const isSumHealthy = diffPct < 15;
+
+    return {
+      valid: true,
+      message: '',
+      commonTerm,
+      runTerm,
+      startTerm,
+      rCommonRun,
+      rCommonStart,
+      maxR,
+      sum,
+      diffPct,
+      isSumHealthy,
+    };
+  }, [testR12, testR23, testR13]);
+
+  // === TAB 5: VFD INVERTERS, SERVO, STEPPER & INDUCTOR REACTANCE ===
+  const [vfdPowerKw, setVfdPowerKw] = useState(4);
+  const [vfdInputPhase, setVfdInputPhase] = useState<'1ph_220' | '3ph_380'>('3ph_380');
+  const [vfdTargetHz, setVfdTargetHz] = useState(50);
+  const [vfdPoles, setVfdPoles] = useState<2 | 4 | 6>(4);
+  const [vfdDuty, setVfdDuty] = useState<'normal' | 'heavy'>('heavy');
+  const [vfdInductanceMh, setVfdInductanceMh] = useState(10);
+
+  const [servoKw, setServoKw] = useState(1.5);
+  const [servoRpm, setServoRpm] = useState(1500);
+  const [stpAngleDeg, setStpAngleDeg] = useState<1.8 | 0.9>(1.8);
+  const [stpMicrostep, setStpMicrostep] = useState(8);
+  const [stpPulseHz, setStpPulseHz] = useState(1600);
+
+  const vfdDriveCalc = useMemo(() => {
+    const kw = Math.max(0.25, vfdPowerKw);
+    const motorVolts = vfdInputPhase === '1ph_220' ? 220 : 380;
+    const outputAmps = (kw * 1000) / (Math.sqrt(3) * motorVolts * 0.85 * 0.90);
+    const inputAmps =
+      vfdInputPhase === '1ph_220'
+        ? (kw * 1000) / (220 * 0.88 * 0.72)
+        : outputAmps * 1.08;
+    const dcBusVolts = vfdInputPhase === '1ph_220' ? 311 : 538;
+    const recVfdKw = pickStandard(vfdDuty === 'heavy' ? kw * 1.2 : kw, STD_VFD_KW);
+    const syncRpm = (120 * vfdTargetHz) / vfdPoles;
+    const estShaftRpm = Math.round(syncRpm * 0.965);
+    const outVolts = Math.round(motorVolts * Math.min(1, vfdTargetHz / 50));
+    const dcPeak = vfdInputPhase === '1ph_220' ? 390 : 760;
+    const brakeOhm = Math.max(8, Math.round((dcPeak * dcPeak) / (kw * 1000 * 0.85)));
+    const brakeWatts = Math.max(100, Math.round(kw * 1000 * (vfdDuty === 'heavy' ? 0.25 : 0.15)));
+    const inputBreaker = pickStandard(inputAmps * 1.25, STD_BREAKERS);
+    const inputCable =
+      CABLE_TABLE.find((c) => c.cuAmps * 0.85 >= inputAmps * 1.2) ?? CABLE_TABLE[CABLE_TABLE.length - 1];
+    const xlLineOhm = 2 * Math.PI * 50 * (Math.max(0.1, vfdInductanceMh) / 1000);
+    const xlAtFreqOhm = 2 * Math.PI * vfdTargetHz * (Math.max(0.1, vfdInductanceMh) / 1000);
+    const chokeDropV = inputAmps * xlLineOhm;
+
+    return {
+      outputAmps,
+      inputAmps,
+      dcBusVolts,
+      recVfdKw,
+      syncRpm,
+      estShaftRpm,
+      outVolts,
+      brakeOhm,
+      brakeWatts,
+      inputBreaker,
+      inputCable,
+      xlLineOhm,
+      xlAtFreqOhm,
+      chokeDropV,
+    };
+  }, [vfdPowerKw, vfdInputPhase, vfdTargetHz, vfdPoles, vfdDuty, vfdInductanceMh]);
+
+  const motionCalc = useMemo(() => {
+    const sKw = Math.max(0.1, servoKw);
+    const sRpm = Math.max(50, servoRpm);
+    const servoTorqueNm = (9550 * sKw) / sRpm;
+    const servoInputAmps = (sKw * 1000) / (220 * 0.92 * 0.95);
+    const fullStepsPerRev = Math.round(360 / stpAngleDeg);
+    const pulsesPerRev = fullStepsPerRev * Math.max(1, stpMicrostep);
+    const degPerPulse = 360 / pulsesPerRev;
+    const stepperRpm = (Math.max(1, stpPulseHz) * 60) / pulsesPerRev;
+
+    return {
+      servoTorqueNm,
+      servoInputAmps,
+      fullStepsPerRev,
+      pulsesPerRev,
+      degPerPulse,
+      stepperRpm,
+    };
+  }, [servoKw, servoRpm, stpAngleDeg, stpMicrostep, stpPulseHz]);
+
   if (!open) return null;
 
   return (
@@ -407,7 +596,7 @@ export const ElectricianCalculatorModal: React.FC<ElectricianCalculatorModalProp
                 حاسبة الكهربائي الصناعية الشاملة (حتى 300 كيلوواط)
               </h2>
               <p className="text-[10.5px] sm:text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                حساب الكونتاكتور والأوفرلود والقاطع للمحركات · قطر السلك وهبوط الجهد · القدرة والسحب · المكثفات ومعامل القدرة
+                حماية وتشغيل المحركات · قطر السلك وهبوط الجهد · الإنفرترات VFD والسيرفو والستيبر والملفات · المكثفات ومعامل القدرة
               </p>
             </div>
           </div>
@@ -427,6 +616,7 @@ export const ElectricianCalculatorModal: React.FC<ElectricianCalculatorModalProp
             { id: 'cable_sizing' as ElecTab, label: 'قطر السلك وهبوط الجهد', icon: Cable },
             { id: 'power_amps' as ElecTab, label: 'حاسبة القدرة والسحب (kW / A / HP)', icon: Gauge },
             { id: 'capacitor' as ElecTab, label: 'المكثفات وتحسين معامل القدرة', icon: BatteryCharging },
+            { id: 'drives_vfd' as ElecTab, label: 'الإنفرترات والسيرفو والستيبر والملفات (VFD)', icon: Activity },
           ].map((tab) => {
             const Icon = tab.icon;
             const active = activeTab === tab.id;
@@ -1291,14 +1481,14 @@ export const ElectricianCalculatorModal: React.FC<ElectricianCalculatorModalProp
           {/* === TAB 4: CAPACITORS === */}
           {activeTab === 'capacitor' && (
             <div className="space-y-4">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
                   onClick={() => setCapSubMode('pf_bank')}
-                  className={`px-3.5 py-1.5 rounded-md text-xs font-semibold border cursor-pointer ${
+                  className={`px-3.5 py-1.5 rounded-md text-xs font-semibold border cursor-pointer transition-colors ${
                     capSubMode === 'pf_bank'
-                      ? 'bg-amber-600 text-white border-amber-600'
-                      : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300'
+                      ? 'bg-amber-600 text-white border-amber-600 shadow-xs'
+                      : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
                   }`}
                 >
                   تحسين معامل القدرة (لوحات المكثفات kVAR / µF)
@@ -1306,13 +1496,25 @@ export const ElectricianCalculatorModal: React.FC<ElectricianCalculatorModalProp
                 <button
                   type="button"
                   onClick={() => setCapSubMode('motor_cap')}
-                  className={`px-3.5 py-1.5 rounded-md text-xs font-semibold border cursor-pointer ${
+                  className={`px-3.5 py-1.5 rounded-md text-xs font-semibold border cursor-pointer transition-colors ${
                     capSubMode === 'motor_cap'
-                      ? 'bg-amber-600 text-white border-amber-600'
-                      : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300'
+                      ? 'bg-amber-600 text-white border-amber-600 shadow-xs'
+                      : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
                   }`}
                 >
-                  مكثفات تشغيل وبدء المحركات (1 فاز أو تحويل 3 فاز)
+                  حساب سعات مكثفات المحركات (µF)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCapSubMode('winding_diagram')}
+                  className={`px-3.5 py-1.5 rounded-md text-xs font-semibold border cursor-pointer flex items-center gap-1.5 transition-colors ${
+                    capSubMode === 'winding_diagram'
+                      ? 'bg-amber-600 text-white border-amber-600 shadow-xs'
+                      : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <Activity className="w-3.5 h-3.5" />
+                  مخطط توصيل وفحص ملفات C - R - S (البدء والتشغيل والمقاومات)
                 </button>
               </div>
 
@@ -1455,7 +1657,7 @@ export const ElectricianCalculatorModal: React.FC<ElectricianCalculatorModalProp
                     </div>
                   </div>
                 </div>
-              ) : (
+              ) : capSubMode === 'motor_cap' ? (
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
                   <div className="lg:col-span-5 space-y-3 p-4 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40">
                     <div>
@@ -1534,9 +1736,823 @@ export const ElectricianCalculatorModal: React.FC<ElectricianCalculatorModalProp
                         <div>• يفقد المحرك حوالي 25–30% من قدرته الميكانيكية (الناتج الفعلي ≈ {motorCapCalc.shaftPowerOut.toFixed(2)} kW).</div>
                       </div>
                     )}
+
+                    <div className="col-span-full pt-1">
+                      <button
+                        type="button"
+                        onClick={() => setCapSubMode('winding_diagram')}
+                        className="w-full py-2.5 px-4 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-500/30 text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors shadow-xs"
+                      >
+                        <HelpCircle className="w-4 h-4 text-amber-600 shrink-0" />
+                        <span>عرض المخطط التوضيحي لتوصيل المكثف بملفات الإقلاع والتشغيل والفرق بينهما وطريقة قياس أطراف C-R-S</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                /* === WINDING DIAGRAM, COMPARISON & C-R-S IDENTIFICATION === */
+                <div className="space-y-5">
+                  {/* Mode switcher for schematic */}
+                  <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-lg bg-slate-100 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-800">
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-bold text-slate-800 dark:text-slate-200">نوع دائرة المحرك بالمخطط:</span>
+                      <div className="flex rounded-md overflow-hidden border border-slate-300 dark:border-slate-700 text-xs">
+                        {[
+                          { id: 'psc' as const, label: 'مكثف تشغيل دائم (PSC)' },
+                          { id: 'csir' as const, label: 'مكثف بدء + طرد مركزي (CSIR)' },
+                          { id: 'cscr' as const, label: 'مكثفان: بدء وتشغيل (CSCR)' },
+                        ].map((item) => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => setDiagramMotorType(item.id)}
+                            className={`px-3 py-1 font-semibold cursor-pointer transition-colors ${
+                              diagramMotorType === item.id
+                                ? 'bg-amber-600 text-white'
+                                : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                            }`}
+                          >
+                            {item.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                      {diagramMotorType === 'psc' && 'الأكثر انتشاراً في المكيفات، الغطاسات، المراوح، والثلاجات'}
+                      {diagramMotorType === 'csir' && 'عزم بدء عالي (كمبروسرات قديمة ومضخات ضغط عالي)'}
+                      {diagramMotorType === 'cscr' && 'أعلى عزم بدء مع أعلى كفاءة تشغيل واستهلاك طاقة'}
+                    </span>
+                  </div>
+
+                  {/* SVG Circuit Schematic */}
+                  <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-950 text-white shadow-inner overflow-x-auto">
+                    <div className="flex items-center justify-between mb-2">
+                      <div className="text-xs font-bold text-amber-400 flex items-center gap-1.5">
+                        <Activity className="w-4 h-4" />
+                        مخطط التوصيل الكهربائي لملفات المحرك (C - R - S) مع المكثف وتغذية 220V AC
+                      </div>
+                      <div className="text-[11px] text-slate-400 font-mono">
+                        C = Common (مشترك) · R = Run (تشغيل) · S = Start (بدء/إقلاع)
+                      </div>
+                    </div>
+
+                    <div className="min-w-[680px]">
+                      <svg viewBox="0 0 760 275" className="w-full h-auto select-none font-sans">
+                        <defs>
+                          <marker id="arrowBlue" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto">
+                            <path d="M0,0 L6,3 L0,6" fill="#22c55e" />
+                          </marker>
+                          <linearGradient id="statorGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                            <stop offset="0%" stopColor="#1e293b" />
+                            <stop offset="100%" stopColor="#0f172a" />
+                          </linearGradient>
+                        </defs>
+
+                        {/* Power Supply Box (Left) */}
+                        <g transform="translate(20, 55)">
+                          <rect x="0" y="0" width="90" height="150" rx="8" fill="#1e293b" stroke="#475569" strokeWidth="1.5" />
+                          <text x="45" y="24" textAnchor="middle" fill="#f8fafc" fontSize="11" fontWeight="bold">مصدر 220V</text>
+                          <text x="45" y="40" textAnchor="middle" fill="#94a3b8" fontSize="10" direction="ltr">50/60 Hz</text>
+
+                          {/* Line L */}
+                          <circle cx="90" cy="65" r="4.5" fill="#ef4444" />
+                          <text x="78" y="69" textAnchor="end" fill="#f87171" fontSize="11" fontWeight="bold">L (حار)</text>
+
+                          {/* Neutral N */}
+                          <circle cx="90" cy="125" r="4.5" fill="#38bdf8" />
+                          <text x="78" y="129" textAnchor="end" fill="#38bdf8" fontSize="11" fontWeight="bold">N (بارد)</text>
+                        </g>
+
+                        {/* Wire: L (Phase) from (110, 120) up and right directly to C (415, 50) */}
+                        <path d="M 110 120 L 210 120 L 210 50 L 415 50" fill="none" stroke="#ef4444" strokeWidth="3" />
+                        <text x="295" y="40" textAnchor="middle" fill="#fca5a5" fontSize="10.5" fontWeight="bold">
+                          الخط الحار (L) يتصل مباشرة بالمشترك (C)
+                        </text>
+
+                        {/* Wire: N (Neutral) from (110, 180) straight to Terminal R (350, 195) */}
+                        <path d="M 110 180 L 220 180 L 220 195 L 350 195" fill="none" stroke="#38bdf8" strokeWidth="3" />
+                        <text x="215" y="168" textAnchor="middle" fill="#7dd3fc" fontSize="10.5" fontWeight="bold">
+                          الخط البارد (N) يتصل بطرف التشغيل (R)
+                        </text>
+
+                        {/* Motor Stator Body (Center) */}
+                        <g transform="translate(305, 25)">
+                          <circle cx="110" cy="105" r="95" fill="url(#statorGrad)" stroke="#64748b" strokeWidth="2.5" />
+
+                          {/* Coil: Run Winding (between C=(110,25) and R=(45,170)) - Left side, thicker blue wire */}
+                          <path
+                            d="M 101 25 C 65 30, 52 58, 60 72 C 40 85, 40 105, 55 115 C 35 128, 38 148, 52 158 L 45 170"
+                            fill="none"
+                            stroke="#3b82f6"
+                            strokeWidth="4.5"
+                            strokeLinecap="round"
+                          />
+                          {/* Run Winding Label positioned cleanly on left outside stator */}
+                          <line x1="42" y1="100" x2="-10" y2="100" stroke="#3b82f6" strokeWidth="1.2" strokeDasharray="3 2" />
+                          <rect x="-125" y="80" width="115" height="36" rx="5" fill="#0f172a" stroke="#3b82f6" strokeWidth="1" />
+                          <text x="-67" y="95" textAnchor="middle" fill="#60a5fa" fontSize="10" fontWeight="bold">ملف التشغيل (Run)</text>
+                          <text x="-67" y="109" textAnchor="middle" fill="#cbd5e1" fontSize="9">مقاومة أقل · سلك غليظ</text>
+
+                          {/* Coil: Start Winding (between C=(110,25) and S=(175,170)) - Right side, thinner amber wire */}
+                          <path
+                            d="M 119 25 C 155 30, 168 58, 160 72 C 180 85, 180 105, 165 115 C 185 128, 182 148, 168 158 L 175 170"
+                            fill="none"
+                            stroke="#f59e0b"
+                            strokeWidth="2.5"
+                            strokeLinecap="round"
+                          />
+                          {/* Start Winding Label positioned cleanly on upper-right */}
+                          <line x1="176" y1="95" x2="225" y2="65" stroke="#f59e0b" strokeWidth="1.2" strokeDasharray="3 2" />
+                          <rect x="225" y="45" width="120" height="36" rx="5" fill="#0f172a" stroke="#f59e0b" strokeWidth="1" />
+                          <text x="285" y="60" textAnchor="middle" fill="#fbbf24" fontSize="10" fontWeight="bold">ملف البدء (Start)</text>
+                          <text x="285" y="74" textAnchor="middle" fill="#cbd5e1" fontSize="9">مقاومة أكبر · سلك رفيع</text>
+
+                          {/* Inner Rotor */}
+                          <circle cx="110" cy="108" r="34" fill="#334155" stroke="#cbd5e1" strokeWidth="2" strokeDasharray="3 3" />
+                          <text x="110" y="104" textAnchor="middle" fill="#f1f5f9" fontSize="11" fontWeight="bold">العضو الدوار</text>
+                          <text x="110" y="119" textAnchor="middle" fill="#94a3b8" fontSize="9.5" fontFamily="monospace">(Rotor)</text>
+                          <path d="M 128 92 A 22 22 0 0 1 128 124" fill="none" stroke="#22c55e" strokeWidth="2" markerEnd="url(#arrowBlue)" />
+
+                          {/* Terminals C, R, S */}
+                          {/* Common Terminal (C) at top (110, 25) */}
+                          <circle cx="110" cy="25" r="9" fill="#ef4444" stroke="#ffffff" strokeWidth="2" />
+                          <text x="110" y="29" textAnchor="middle" fill="#ffffff" fontSize="11" fontWeight="bold">C</text>
+                          <text x="110" y="8" textAnchor="middle" fill="#fca5a5" fontSize="9.5" fontWeight="bold">المشترك</text>
+
+                          {/* Run Terminal (R) at bottom-left (45, 170) */}
+                          <circle cx="45" cy="170" r="9" fill="#3b82f6" stroke="#ffffff" strokeWidth="2" />
+                          <text x="45" y="174" textAnchor="middle" fill="#ffffff" fontSize="11" fontWeight="bold">R</text>
+                          <text x="26" y="192" textAnchor="middle" fill="#93c5fd" fontSize="9.5" fontWeight="bold">تشغيل</text>
+
+                          {/* Start Terminal (S) at bottom-right (175, 170) */}
+                          <circle cx="175" cy="170" r="9" fill="#f59e0b" stroke="#ffffff" strokeWidth="2" />
+                          <text x="175" y="174" textAnchor="middle" fill="#ffffff" fontSize="11" fontWeight="bold">S</text>
+                          <text x="175" y="192" textAnchor="middle" fill="#fde68a" fontSize="9.5" fontWeight="bold">بدء</text>
+                        </g>
+
+                        {/* Capacitor Connections (Bridging R and S cleanly with zero crossing) */}
+                        {/* Wire from S (480, 195) straight right to Capacitor Left Terminal (565, 195) */}
+                        <path d="M 480 195 L 565 195" fill="none" stroke="#f59e0b" strokeWidth="2.5" />
+                        {/* Wire from R (350, 195) down under motor to (725, 250) and up to Capacitor Right Terminal (685, 195) */}
+                        <path d="M 350 195 L 350 250 L 725 250 L 725 195 L 685 195" fill="none" stroke="#38bdf8" strokeWidth="2.5" />
+                        <text x="535" y="264" textAnchor="middle" fill="#7dd3fc" fontSize="9.5">
+                          المكثف يربط على التوالي بين طرف التشغيل (R) وطرف البدء (S)
+                        </text>
+
+                        {/* Capacitors Box / Representation */}
+                        {diagramMotorType === 'psc' ? (
+                          <g transform="translate(565, 165)">
+                            <rect x="0" y="0" width="120" height="58" rx="6" fill="#0369a1" stroke="#38bdf8" strokeWidth="1.5" />
+                            <text x="60" y="18" textAnchor="middle" fill="#ffffff" fontSize="10" fontWeight="bold">مكثف التشغيل الدائم</text>
+                            <line x1="0" y1="30" x2="48" y2="30" stroke="#f59e0b" strokeWidth="2" />
+                            <line x1="48" y1="22" x2="48" y2="38" stroke="#ffffff" strokeWidth="2.5" />
+                            <line x1="56" y1="22" x2="56" y2="38" stroke="#ffffff" strokeWidth="2.5" />
+                            <line x1="56" y1="30" x2="120" y2="30" stroke="#38bdf8" strokeWidth="2" />
+                            <text x="60" y="50" textAnchor="middle" fill="#bae6fd" fontSize="9" fontFamily="monospace">Run Cap (450V)</text>
+                          </g>
+                        ) : diagramMotorType === 'csir' ? (
+                          <g transform="translate(555, 160)">
+                            <rect x="0" y="0" width="135" height="68" rx="6" fill="#854d0e" stroke="#fbbf24" strokeWidth="1.5" />
+                            <text x="67" y="17" textAnchor="middle" fill="#ffffff" fontSize="10" fontWeight="bold">مكثف بدء (Start)</text>
+                            <text x="67" y="30" textAnchor="middle" fill="#fde68a" fontSize="8.5">يفصل عند 75% من السرعة</text>
+                            <path d="M 35 48 L 58 48 L 78 39" fill="none" stroke="#ffffff" strokeWidth="2" />
+                            <circle cx="35" cy="48" r="2.5" fill="#ffffff" />
+                            <circle cx="82" cy="48" r="2.5" fill="#ffffff" />
+                            <text x="67" y="61" textAnchor="middle" fill="#fde68a" fontSize="8.5">مفتاح طرد مركزي</text>
+                          </g>
+                        ) : (
+                          <g transform="translate(555, 138)">
+                            <rect x="0" y="0" width="135" height="96" rx="6" fill="#0f172a" stroke="#94a3b8" strokeWidth="1.5" />
+                            <rect x="8" y="8" width="119" height="36" rx="4" fill="#0369a1" stroke="#38bdf8" />
+                            <text x="67" y="25" textAnchor="middle" fill="#ffffff" fontSize="9.5" fontWeight="bold">مكثف تشغيل (دائم)</text>
+                            <text x="67" y="38" textAnchor="middle" fill="#bae6fd" fontSize="8" fontFamily="monospace">Run Capacitor</text>
+                            <rect x="8" y="50" width="119" height="38" rx="4" fill="#854d0e" stroke="#fbbf24" />
+                            <text x="67" y="66" textAnchor="middle" fill="#ffffff" fontSize="9" fontWeight="bold">مكثف بدء + مفتاح طرد</text>
+                            <text x="67" y="80" textAnchor="middle" fill="#fde68a" fontSize="8">بالتوازي لحظياً عند الإقلاع</text>
+                          </g>
+                        )}
+                      </svg>
+                    </div>
+
+                    <div className="mt-2 pt-2 border-t border-slate-800 flex flex-wrap items-center justify-between text-[11px] text-slate-300 gap-2">
+                      <div className="flex items-center gap-1.5">
+                        <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block"></span>
+                        <span className="font-semibold text-emerald-400">قاعدة التوصيل:</span>
+                        <span>الخط الحار (L) مع (C)، الخط البارد (N) مع (R)، والمكثف يربط بين (R) و (S).</span>
+                      </div>
+                      <div className="flex items-center gap-1.5 text-slate-400">
+                        <ArrowRightLeft className="w-3.5 h-3.5 text-amber-400" />
+                        <span>عكس الدوران: اعكس ربط طرفي ملف البدء بالنسبة لملف التشغيل.</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Core Educational Section: أيهما أكبر مقاومة ولماذا؟ */}
+                  <div className="p-4 sm:p-5 rounded-xl border border-amber-300 dark:border-amber-900/60 bg-gradient-to-br from-amber-50 to-orange-50/50 dark:from-amber-950/30 dark:to-slate-900 shadow-xs space-y-3">
+                    <div className="flex items-center gap-2">
+                      <div className="w-7 h-7 rounded-lg bg-amber-600 text-white flex items-center justify-center font-bold text-sm">
+                        ؟
+                      </div>
+                      <h4 className="text-sm font-bold text-amber-900 dark:text-amber-200">
+                        السؤال الجوهري: أيهما أكبر مقاومة، ملف الإقلاع (البدء) أم ملف التشغيل؟ ولماذا؟
+                      </h4>
+                    </div>
+
+                    <div className="text-xs text-slate-800 dark:text-slate-200 leading-relaxed space-y-2">
+                      <p className="font-bold text-amber-800 dark:text-amber-300 text-sm">
+                        الإجابة الحاسمة: ملف البدء / الإقلاع (Start Winding - S) هو دائماً الأكبر مقاومة{' '}
+                        <span dir="ltr" className="font-mono font-bold mx-1">(R_S &gt; R_R)</span>.
+                      </p>
+                      <p>
+                        تكون مقاومة ملف الإقلاع عادة من <strong>1.5 إلى 3 أضعاف</strong> مقاومة ملف التشغيل (مثلاً: إذا كان ملف التشغيل 8 أوم، فملف البدء يكون حوالي 18 إلى 24 أوم).
+                      </p>
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1">
+                        <div className="p-3 rounded-lg bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-800/60">
+                          <div className="font-bold text-amber-700 dark:text-amber-400 text-xs mb-1">
+                            1. سبب سُمك وقطر السلك (قانون المقاومة):
+                          </div>
+                          <p className="text-[11.5px] text-slate-600 dark:text-slate-300 leading-normal">
+                            المقاومة تتناسب عكسياً مع مساحة المقطع (قانون R = ρ · L / A). ملف التشغيل يمر به كامل تيار المحرك المستمر فيُلف بسلك <strong>نحاسي غليظ (سميك)</strong> ذو مساحة مقطع كبيرة لتقليل السخونة، فتكون مقاومته صغيرة. بينما ملف البدء يعمل مؤقتاً أو يمر به تيار محدود عبر المكثف، فيُلف بسلك <strong>رفيع بمساحة مقطع صغيرة</strong> فتكون مقاومته مرتفعة.
+                          </p>
+                        </div>
+                        <div className="p-3 rounded-lg bg-white dark:bg-slate-900 border border-amber-200 dark:border-amber-800/60">
+                          <div className="font-bold text-amber-700 dark:text-amber-400 text-xs mb-1">
+                            2. إزاحة الطور وعزم الانطلاق (Phase Shift):
+                          </div>
+                          <p className="text-[11.5px] text-slate-600 dark:text-slate-300 leading-normal">
+                            لكي يبدأ المحرك الدوران يحتاج إلى مجال مغناطيسي دوار (Rotating Field). لتحقيق ذلك، يجب أن يتقدم تيار ملف البدء على تيار ملف التشغيل بزاوية 90°. وجود مقاومة أعلى مع سعة المكثف (RC Circuit) في ملف البدء يتيح تقديم تيار البدء وصنع العزم المطلوب.
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Comprehensive Technical Comparison Table */}
+                  <div className="rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden shadow-xs">
+                    <div className="px-4 py-2.5 bg-slate-100 dark:bg-slate-800 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between">
+                      <span className="text-xs font-bold text-slate-800 dark:text-slate-100">
+                        جدول المقارنة الفنية والفرق بين ملف التشغيل (Run) وملف البدء/الإقلاع (Start)
+                      </span>
+                      <span className="text-[10.5px] text-slate-500 font-mono">IEC / NEMA Single Phase Motor Standard</span>
+                    </div>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-xs text-right">
+                        <thead className="bg-slate-50 dark:bg-slate-900/80 text-slate-600 dark:text-slate-300 border-b border-slate-200 dark:border-slate-800">
+                          <tr>
+                            <th className="py-2 px-3 font-bold">وجه المقارنة</th>
+                            <th className="py-2 px-3 font-bold text-sky-700 dark:text-sky-300">ملف التشغيل (Run Winding - R)</th>
+                            <th className="py-2 px-3 font-bold text-amber-700 dark:text-amber-300">ملف البدء / الإقلاع (Start Winding - S)</th>
+                            <th className="py-2 px-3 font-bold text-slate-500">الأهمية التطبيقية</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-[11.5px]">
+                          <tr className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                            <td className="py-2 px-3 font-bold text-slate-800 dark:text-slate-200">المقاومة الكهربائية (Ω)</td>
+                            <td className="py-2 px-3 font-semibold text-sky-700 dark:text-sky-400">أقل مقاومة دائماً (مثلاً 2Ω إلى 15Ω)</td>
+                            <td className="py-2 px-3 font-semibold text-amber-700 dark:text-amber-400">أكبر مقاومة دائماً (1.5 إلى 3 أضعاف R)</td>
+                            <td className="py-2 px-3 text-slate-500">القاعدة الأساسية لتمييز الأطراف بالأوميتر</td>
+                          </tr>
+                          <tr className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                            <td className="py-2 px-3 font-bold text-slate-800 dark:text-slate-200">قطر وسُمك السلك</td>
+                            <td className="py-2 px-3">سلك نحاسي سميك (مقطع عرضي كبير)</td>
+                            <td className="py-2 px-3">سلك نحاسي رفيع (مقطع عرضي صغير)</td>
+                            <td className="py-2 px-3 text-slate-500">لتفادي احتراق ملف التشغيل تحت الحمل الدائم</td>
+                          </tr>
+                          <tr className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                            <td className="py-2 px-3 font-bold text-slate-800 dark:text-slate-200">التيار المار بالملف</td>
+                            <td className="py-2 px-3">يمر به تيار الحمل الكامل (Full Load Current)</td>
+                            <td className="py-2 px-3">تيار مقيّد بممانعة المكثف أو تيار بدء لحظي</td>
+                            <td className="py-2 px-3 text-slate-500">حماية العزل من الإجهاد الحراري</td>
+                          </tr>
+                          <tr className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                            <td className="py-2 px-3 font-bold text-slate-800 dark:text-slate-200">زمن البقاء بالدائرة</td>
+                            <td className="py-2 px-3">يعمل بشكل مستمر 100% طوال فترة تشغيل المحرك</td>
+                            <td className="py-2 px-3">لحظي (يفصل عند 75% سرعة) أو مستمر عبر مكثف دائم</td>
+                            <td className="py-2 px-3 text-slate-500">لو ظل ملف بدء CSIR بالدائرة لاحترق خلال ثوانٍ</td>
+                          </tr>
+                          <tr className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                            <td className="py-2 px-3 font-bold text-slate-800 dark:text-slate-200">الموقع في مجاري الستاتور</td>
+                            <td className="py-2 px-3">يستقر في قاع المجاري (الطبقة السفلية العميقة)</td>
+                            <td className="py-2 px-3">يوضع في أعلى المجاري (فوق ملف التشغيل)</td>
+                            <td className="py-2 px-3 text-slate-500">يسهل تبديد حرارة ملف التشغيل مع جسم المحرك</td>
+                          </tr>
+                          <tr className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                            <td className="py-2 px-3 font-bold text-slate-800 dark:text-slate-200">طريقة التوصيل الكهربائي</td>
+                            <td className="py-2 px-3">مباشرة بالتوازي بين خطي التغذية L و N</td>
+                            <td className="py-2 px-3">بالتوالي مع مكثف الإقلاع/التشغيل</td>
+                            <td className="py-2 px-3 text-slate-500">لو وُصل ملف البدء بالكهرباء مباشرة لاحترق سريعاً</td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+
+                  {/* Step-by-Step Multimeter Practical Guide */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 space-y-3">
+                      <div className="flex items-center gap-2">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                        <h4 className="text-xs font-bold text-slate-800 dark:text-slate-100">
+                          طريقة فحص وتحديد الأطراف (C - R - S) خطوة بخطوة بالملتيميتر
+                        </h4>
+                      </div>
+                      <ol className="text-xs text-slate-600 dark:text-slate-300 space-y-2.5 list-decimal list-inside pr-1">
+                        <li>
+                          <strong>اضبط الملتيميتر على قياس المقاومة (أوم Ω):</strong> تأكد من تصفير الجهاز وفصل المحرك تماماً عن الكهرباء وتفريغ المكثفات.
+                        </li>
+                        <li>
+                          <strong>قس المقاومة بين كل طرفين (3 قراءات):</strong>
+                          <div className="font-mono text-[11px] bg-slate-50 dark:bg-slate-800/60 p-2 rounded mt-1 text-slate-700 dark:text-slate-300">
+                            1 مع 2 = R12 &nbsp;|&nbsp; 2 مع 3 = R23 &nbsp;|&nbsp; 1 مع 3 = R13
+                          </div>
+                        </li>
+                        <li>
+                          <strong>تحديد الطرف المشترك (C - Common):</strong>
+                          ابحث عن <strong>أعلى قراءة مقاومة على الإطلاق (R_Max)</strong>. الطرف الثالث الذي لم يُقس هو نقطة المشترك (C)! لأن أعلى مقاومة هي مجموع الملفين على التوالي (R_Run + R_Start).
+                        </li>
+                        <li>
+                          <strong>تحديد طرف التشغيل (R) وطرف البدء (S):</strong>
+                          ضع مجس الأوميتر على (C) المقاسة، وقس مع الطرفين المتبقيين:
+                          <ul className="list-disc list-inside pr-3 mt-1 space-y-1">
+                            <li>الطرف ذو المقاومة <strong>الأقل</strong> مع C هو <span className="font-bold text-sky-600">طرف التشغيل (Run - R)</span>.</li>
+                            <li>الطرف ذو المقاومة <strong>الأكبر</strong> مع C هو <span className="font-bold text-amber-600">طرف البدء (Start - S)</span>.</li>
+                          </ul>
+                        </li>
+                        <li>
+                          <strong>القاعدة الذهبية لفحص سلامة المحرك:</strong>
+                          <span className="font-mono text-emerald-600 dark:text-emerald-400 font-bold block mt-0.5">
+                            R_CR + R_CS = R_RS
+                          </span>
+                          إذا كان المجموع يختلف بأكثر من 15%، فالملف محترق أو يوجد قصر داخلي بين الطبقات!
+                        </li>
+                      </ol>
+                    </div>
+
+                    {/* Interactive C-R-S Terminal Analyzer Simulator */}
+                    <div className="p-4 rounded-xl border border-sky-200 dark:border-sky-900/60 bg-sky-50/40 dark:bg-sky-950/20 space-y-3.5">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                          <Cpu className="w-4 h-4 text-sky-600" />
+                          <h4 className="text-xs font-bold text-sky-950 dark:text-sky-200">
+                            محاكي فحص وتشخيص أطراف المحرك (C - R - S Finder)
+                          </h4>
+                        </div>
+                        <span className="text-[10.5px] text-sky-700 dark:text-sky-300 font-medium">أدخل قراءات الأوميتر</span>
+                      </div>
+
+                      {/* Quick Presets */}
+                      <div>
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 mb-1.5">نماذج قياس واقعية جاهزة:</div>
+                        <div className="grid grid-cols-3 gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setTestR12(26);
+                              setTestR23(8);
+                              setTestR13(18);
+                            }}
+                            className="py-1 px-1.5 text-[10px] rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-sky-100 text-slate-700 dark:text-slate-300 font-medium truncate cursor-pointer"
+                          >
+                            ضاغط مكيف (26Ω)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setTestR12(14);
+                              setTestR23(5);
+                              setTestR13(9);
+                            }}
+                            className="py-1 px-1.5 text-[10px] rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-sky-100 text-slate-700 dark:text-slate-300 font-medium truncate cursor-pointer"
+                          >
+                            مضخة مياه (14Ω)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setTestR12(450);
+                              setTestR23(200);
+                              setTestR13(250);
+                            }}
+                            className="py-1 px-1.5 text-[10px] rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-sky-100 text-slate-700 dark:text-slate-300 font-medium truncate cursor-pointer"
+                          >
+                            مروحة سقف (450Ω)
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Inputs */}
+                      <div className="grid grid-cols-3 gap-2">
+                        <div>
+                          <label className="block text-[10.5px] text-slate-600 dark:text-slate-400 mb-1">
+                            الطرف 1 مع 2 (Ω)
+                          </label>
+                          <SmartNumberInput
+                            min={0.1}
+                            max={5000}
+                            step={0.5}
+                            fallback={26}
+                            value={testR12}
+                            onChange={setTestR12}
+                            className="w-full h-7"
+                            inputClassName="text-xs font-mono font-bold px-1"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10.5px] text-slate-600 dark:text-slate-400 mb-1">
+                            الطرف 2 مع 3 (Ω)
+                          </label>
+                          <SmartNumberInput
+                            min={0.1}
+                            max={5000}
+                            step={0.5}
+                            fallback={8}
+                            value={testR23}
+                            onChange={setTestR23}
+                            className="w-full h-7"
+                            inputClassName="text-xs font-mono font-bold px-1"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10.5px] text-slate-600 dark:text-slate-400 mb-1">
+                            الطرف 1 مع 3 (Ω)
+                          </label>
+                          <SmartNumberInput
+                            min={0.1}
+                            max={5000}
+                            step={0.5}
+                            fallback={18}
+                            value={testR13}
+                            onChange={setTestR13}
+                            className="w-full h-7"
+                            inputClassName="text-xs font-mono font-bold px-1"
+                          />
+                        </div>
+                      </div>
+
+                      {/* Results Box */}
+                      {terminalAnalysis.valid ? (
+                        <div className="p-3 rounded-lg border border-sky-300 dark:border-sky-800 bg-white dark:bg-slate-900 space-y-2.5">
+                          <div className="grid grid-cols-3 gap-2 text-center">
+                            <div className="p-2 rounded bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+                              <div className="text-[10px] text-slate-500">المشترك (Common)</div>
+                              <div className="text-base font-bold font-mono text-red-600 dark:text-red-400 mt-0.5">
+                                الطرف {terminalAnalysis.commonTerm} (C)
+                              </div>
+                            </div>
+                            <div className="p-2 rounded bg-sky-50 dark:bg-sky-950/50 border border-sky-200 dark:border-sky-800">
+                              <div className="text-[10px] text-sky-700 dark:text-sky-300">التشغيل (Run)</div>
+                              <div className="text-base font-bold font-mono text-sky-800 dark:text-sky-200 mt-0.5">
+                                الطرف {terminalAnalysis.runTerm} (R)
+                              </div>
+                              <div className="text-[9.5px] font-mono text-slate-500">
+                                {terminalAnalysis.rCommonRun.toFixed(1)} Ω مع C
+                              </div>
+                            </div>
+                            <div className="p-2 rounded bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800">
+                              <div className="text-[10px] text-amber-700 dark:text-amber-300">البدء (Start)</div>
+                              <div className="text-base font-bold font-mono text-amber-800 dark:text-amber-200 mt-0.5">
+                                الطرف {terminalAnalysis.startTerm} (S)
+                              </div>
+                              <div className="text-[9.5px] font-mono text-slate-500">
+                                {terminalAnalysis.rCommonStart.toFixed(1)} Ω مع C
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Health condition check */}
+                          <div className="pt-1 border-t border-slate-100 dark:border-slate-800 text-[11px] space-y-1">
+                            <div className="flex items-center justify-between">
+                              <span className="text-slate-500">فحص المعادلة (R_R + R_S = R_RS):</span>
+                              <span className="font-mono font-bold text-slate-800 dark:text-slate-200">
+                                {terminalAnalysis.rCommonRun.toFixed(1)} + {terminalAnalysis.rCommonStart.toFixed(1)} = {terminalAnalysis.sum.toFixed(1)} Ω
+                                <span className="text-slate-400 text-[10px] mx-1">(المقاس: {terminalAnalysis.maxR.toFixed(1)} Ω)</span>
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              {terminalAnalysis.isSumHealthy ? (
+                                <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-bold">
+                                  <Check className="w-3.5 h-3.5" /> الملفات سليمة ومطابقة هندسياً (فارق {terminalAnalysis.diffPct.toFixed(1)}%)
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 text-red-600 dark:text-red-400 font-bold">
+                                  <AlertTriangle className="w-3.5 h-3.5" /> تحذير: فارق غير متطابق ({terminalAnalysis.diffPct.toFixed(1)}%) - يشير لوجود قصر داخلي!
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* Practical Wiring Instructions */}
+                          <div className="p-2 rounded bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-[11px] text-emerald-900 dark:text-emerald-200">
+                            <strong>التوصيل المباشر:</strong> اربط الخط الحار L بالطرف رقم ({terminalAnalysis.commonTerm} - C)، والبارد N بالطرف رقم ({terminalAnalysis.runTerm} - R)، وضع المكثف بين الطرفين ({terminalAnalysis.runTerm} - R) و ({terminalAnalysis.startTerm} - S).
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="text-xs text-amber-600 dark:text-amber-400 p-2">
+                          {terminalAnalysis.message}
+                        </div>
+                      )}
+                    </div>
                   </div>
                 </div>
               )}
+            </div>
+          )}
+
+          {/* === TAB 5: VFD INVERTERS, SERVO, STEPPER & INDUCTORS === */}
+          {activeTab === 'drives_vfd' && (
+            <div className="space-y-5">
+              {/* Section 1: VFD Inverter Sizing & Inductor Line Choke */}
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                <div className="lg:col-span-5 space-y-3.5 p-4 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40">
+                  <h3 className="text-xs font-bold text-slate-800 dark:text-slate-100 border-b border-slate-200 dark:border-slate-800 pb-2">
+                    1. حسابات الإنفرتر الصناعي (VFD) والملف الخانق (Choke)
+                  </h3>
+
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                      قدرة المحرك / الإنفرتر (kW):
+                    </label>
+                    <SmartNumberInput
+                      min={0.25}
+                      max={315}
+                      step={0.5}
+                      fallback={4}
+                      value={vfdPowerKw}
+                      onChange={setVfdPowerKw}
+                      className="w-full h-8"
+                      inputClassName="text-sm font-bold px-2"
+                    />
+                    <div className="grid grid-cols-5 gap-1 mt-2">
+                      {[1.5, 2.2, 4, 7.5, 11, 15, 22, 37, 55, 75].map((kw) => (
+                        <button
+                          key={kw}
+                          type="button"
+                          onClick={() => setVfdPowerKw(kw)}
+                          className={`py-1 rounded text-[10px] font-mono border cursor-pointer ${
+                            vfdPowerKw === kw
+                              ? 'bg-amber-600 text-white border-amber-600 font-bold'
+                              : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                          }`}
+                        >
+                          {kw}kW
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-[11px] text-slate-600 dark:text-slate-400 mb-1">نوع دخل الإنفرتر</label>
+                      <select
+                        value={vfdInputPhase}
+                        onChange={(e) => setVfdInputPhase(e.target.value as '1ph_220' | '3ph_380')}
+                        className="w-full px-2 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900"
+                      >
+                        <option value="3ph_380">3 فاز 380V ← 3 فاز 380V</option>
+                        <option value="1ph_220">1 فاز 220V ← 3 فاز 220V</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-slate-600 dark:text-slate-400 mb-1">طبيعة الحمل (Duty)</label>
+                      <select
+                        value={vfdDuty}
+                        onChange={(e) => setVfdDuty(e.target.value as 'normal' | 'heavy')}
+                        className="w-full px-2 py-1.5 text-xs rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900"
+                      >
+                        <option value="heavy">عزم ثقيل Heavy (150% - كسارات/مصاعد)</option>
+                        <option value="normal">عزم عادي Normal (120% - مراوح/مضخات)</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2">
+                    <div>
+                      <label className="block text-[11px] text-slate-600 dark:text-slate-400 mb-1">التردد المطلوب (Hz)</label>
+                      <SmartNumberInput
+                        min={5}
+                        max={120}
+                        step={5}
+                        fallback={50}
+                        value={vfdTargetHz}
+                        onChange={setVfdTargetHz}
+                        className="w-full h-7"
+                        inputClassName="text-xs px-1"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-slate-600 dark:text-slate-400 mb-1">أقطاب المحرك</label>
+                      <select
+                        value={vfdPoles}
+                        onChange={(e) => setVfdPoles(Number(e.target.value) as 2 | 4 | 6)}
+                        className="w-full px-2 py-1 text-xs font-mono rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900"
+                      >
+                        <option value={2}>2P (3000)</option>
+                        <option value={4}>4P (1500)</option>
+                        <option value={6}>6P (1000)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-slate-600 dark:text-slate-400 mb-1">محاثة الملف (mH)</label>
+                      <SmartNumberInput
+                        min={0.5}
+                        max={200}
+                        step={0.5}
+                        fallback={10}
+                        value={vfdInductanceMh}
+                        onChange={setVfdInductanceMh}
+                        className="w-full h-7"
+                        inputClassName="text-xs px-1"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="lg:col-span-7 space-y-3">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                    <div className="p-3 rounded-lg bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800">
+                      <div className="text-[11px] text-indigo-700 dark:text-indigo-300">حجم الإنفرتر الموصى به</div>
+                      <div className="text-xl font-bold font-mono text-indigo-800 dark:text-indigo-200 mt-0.5">
+                        {vfdDriveCalc.recVfdKw} kW
+                      </div>
+                      <div className="text-[10px] text-slate-500 font-mono">
+                        DC Bus: {vfdDriveCalc.dcBusVolts} V
+                      </div>
+                    </div>
+
+                    <div className="p-3 rounded-lg bg-sky-50 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800">
+                      <div className="text-[11px] text-sky-700 dark:text-sky-300">تيار الخرج / الدخل</div>
+                      <div className="text-lg font-bold font-mono text-sky-800 dark:text-sky-200 mt-0.5">
+                        {vfdDriveCalc.outputAmps.toFixed(1)} A
+                      </div>
+                      <div className="text-[10px] text-slate-500 font-mono">
+                        دخل المصدر: {vfdDriveCalc.inputAmps.toFixed(1)} A
+                      </div>
+                    </div>
+
+                    <div className="p-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800">
+                      <div className="text-[11px] text-emerald-700 dark:text-emerald-300">السرعة والجهد V/f</div>
+                      <div className="text-lg font-bold font-mono text-emerald-800 dark:text-emerald-200 mt-0.5">
+                        {vfdDriveCalc.estShaftRpm} RPM
+                      </div>
+                      <div className="text-[10px] text-slate-500 font-mono">
+                        {vfdTargetHz}Hz · {vfdDriveCalc.outVolts}V AC
+                      </div>
+                    </div>
+
+                    <div className="p-3 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800">
+                      <div className="text-[11px] text-amber-700 dark:text-amber-300">مقاومة الكبح (Braking)</div>
+                      <div className="text-lg font-bold font-mono text-amber-800 dark:text-amber-200 mt-0.5">
+                        {vfdDriveCalc.brakeOhm} Ω
+                      </div>
+                      <div className="text-[10px] text-slate-500 font-mono">
+                        استطاعة ≥ {vfdDriveCalc.brakeWatts} W
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="p-3.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+                    <div>
+                      <div className="text-[11px] text-slate-500">قاطع وكابل تغذية الإنفرتر</div>
+                      <div className="font-mono font-bold text-slate-800 dark:text-slate-100 mt-0.5">
+                        {vfdDriveCalc.inputBreaker} A · {vfdDriveCalc.inputCable.label}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-slate-500">الممانعة الحثية للملف XL (50Hz)</div>
+                      <div className="font-mono font-bold text-amber-600 dark:text-amber-400 mt-0.5">
+                        {vfdDriveCalc.xlLineOhm.toFixed(2)} Ω ({vfdInductanceMh} mH)
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-slate-500">هبوط الجهد عبر الملف / عند {vfdTargetHz}Hz</div>
+                      <div className="font-mono font-bold text-sky-600 dark:text-sky-400 mt-0.5">
+                        ΔV {vfdDriveCalc.chokeDropV.toFixed(1)} V · XL={vfdDriveCalc.xlAtFreqOhm.toFixed(2)} Ω
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Section 2: Servo Drive & Stepper Motor Motion Calculators */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                {/* Servo Calculator */}
+                <div className="p-4 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 space-y-3">
+                  <h3 className="text-xs font-bold text-slate-800 dark:text-slate-100 border-b border-slate-200 dark:border-slate-800 pb-2">
+                    2. حاسبة محرك ودرايف السيرفو (AC Servo Torque & Amps)
+                  </h3>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-[11px] text-slate-600 dark:text-slate-400 mb-1">قدرة السيرفو (kW)</label>
+                      <SmartNumberInput
+                        min={0.1}
+                        max={30}
+                        step={0.25}
+                        fallback={1.5}
+                        value={servoKw}
+                        onChange={setServoKw}
+                        className="w-full h-8"
+                        inputClassName="text-xs font-bold px-2"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-slate-600 dark:text-slate-400 mb-1">السرعة الاسمية (RPM)</label>
+                      <SmartNumberInput
+                        min={100}
+                        max={5000}
+                        step={100}
+                        fallback={1500}
+                        value={servoRpm}
+                        onChange={setServoRpm}
+                        className="w-full h-8"
+                        inputClassName="text-xs font-bold px-2"
+                      />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5 pt-1">
+                    <div className="p-3 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800">
+                      <div className="text-[11px] text-emerald-700 dark:text-emerald-300">العزم الاسمي (Torque)</div>
+                      <div className="text-lg font-bold font-mono text-emerald-800 dark:text-emerald-200 mt-0.5">
+                        {motionCalc.servoTorqueNm.toFixed(2)} N·m
+                      </div>
+                      <div className="text-[10px] text-slate-500 font-mono">
+                        عزم الذروة (×3): {(motionCalc.servoTorqueNm * 3).toFixed(1)} N·m
+                      </div>
+                    </div>
+                    <div className="p-3 rounded-lg bg-sky-50 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800">
+                      <div className="text-[11px] text-sky-700 dark:text-sky-300">تيار درايف السيرفو (220V)</div>
+                      <div className="text-lg font-bold font-mono text-sky-800 dark:text-sky-200 mt-0.5">
+                        {motionCalc.servoInputAmps.toFixed(1)} A
+                      </div>
+                      <div className="text-[10px] text-slate-500">حلقة مغلقة مع إنكودر (ENC)</div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Stepper Motion Calculator */}
+                <div className="p-4 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 space-y-3">
+                  <h3 className="text-xs font-bold text-slate-800 dark:text-slate-100 border-b border-slate-200 dark:border-slate-800 pb-2">
+                    3. حاسبة المحرك الخطوي ستيب باي ستيب (Stepper Microstepping)
+                  </h3>
+                  <div className="grid grid-cols-3 gap-2">
+                    <div>
+                      <label className="block text-[11px] text-slate-600 dark:text-slate-400 mb-1">زاوية الخطوة</label>
+                      <select
+                        value={stpAngleDeg}
+                        onChange={(e) => setStpAngleDeg(Number(e.target.value) as 1.8 | 0.9)}
+                        className="w-full px-2 py-1.5 text-xs font-mono rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900"
+                      >
+                        <option value={1.8}>1.8° (200 خطوة)</option>
+                        <option value={0.9}>0.9° (400 خطوة)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-slate-600 dark:text-slate-400 mb-1">تقسيم Microstep</label>
+                      <select
+                        value={stpMicrostep}
+                        onChange={(e) => setStpMicrostep(Number(e.target.value))}
+                        className="w-full px-2 py-1.5 text-xs font-mono rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900"
+                      >
+                        {[1, 2, 4, 8, 16, 32].map((m) => (
+                          <option key={m} value={m}>1/{m}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-slate-600 dark:text-slate-400 mb-1">تردد النبضات (Hz)</label>
+                      <SmartNumberInput
+                        min={10}
+                        max={50000}
+                        step={100}
+                        fallback={1600}
+                        value={stpPulseHz}
+                        onChange={setStpPulseHz}
+                        className="w-full h-7"
+                        inputClassName="text-xs px-1"
+                      />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 pt-1">
+                    <div className="p-2.5 rounded-lg bg-violet-50 dark:bg-violet-950/40 border border-violet-200 dark:border-violet-800">
+                      <div className="text-[10.5px] text-violet-700 dark:text-violet-300">نبضة لكل دورة</div>
+                      <div className="text-base font-bold font-mono text-violet-800 dark:text-violet-200 mt-0.5">
+                        {motionCalc.pulsesPerRev}
+                      </div>
+                    </div>
+                    <div className="p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800">
+                      <div className="text-[10.5px] text-amber-700 dark:text-amber-300">دقة الزاوية/نبضة</div>
+                      <div className="text-base font-bold font-mono text-amber-800 dark:text-amber-200 mt-0.5">
+                        {motionCalc.degPerPulse.toFixed(3)}°
+                      </div>
+                    </div>
+                    <div className="p-2.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800">
+                      <div className="text-[10.5px] text-emerald-700 dark:text-emerald-300">سرعة الدوران</div>
+                      <div className="text-base font-bold font-mono text-emerald-800 dark:text-emerald-200 mt-0.5">
+                        {motionCalc.stepperRpm.toFixed(1)} RPM
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
             </div>
           )}
         </div>

@@ -11,6 +11,7 @@ import {
   TableProperties,
   Zap,
   Cpu,
+  Ruler,
 } from 'lucide-react';
 
 interface SideMenuPanelProps {
@@ -21,6 +22,7 @@ interface SideMenuPanelProps {
   onOpenElecCalc: () => void;
   onOpenHvacCalc: () => void;
   onOpenUnitConverter: () => void;
+  onOpenEngineerCalc?: () => void;
   onOpenBom: () => void;
   onOpenGuide: () => void;
   onOpenAbout: () => void;
@@ -35,6 +37,7 @@ export const SideMenuPanel: React.FC<SideMenuPanelProps> = ({
   onOpenElecCalc,
   onOpenHvacCalc,
   onOpenUnitConverter,
+  onOpenEngineerCalc,
   onOpenBom,
   onOpenGuide,
   onOpenAbout,
@@ -149,6 +152,19 @@ export const SideMenuPanel: React.FC<SideMenuPanelProps> = ({
             <ArrowLeftRight className="w-4 h-4 shrink-0 text-indigo-600 dark:text-indigo-400" />
             <span className="truncate">حاسبة التحويل (الوحدات)</span>
           </button>
+          {onOpenEngineerCalc && (
+            <button
+              type="button"
+              onClick={() => triggerItem(onOpenEngineerCalc)}
+              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg border border-purple-200 dark:border-purple-900/60 bg-purple-50/70 dark:bg-purple-950/30 text-xs font-semibold text-purple-800 dark:text-purple-300 hover:border-purple-500 hover:bg-purple-100/70 dark:hover:bg-purple-950/50 transition-colors text-right cursor-pointer"
+            >
+              <Ruler className="w-4 h-4 shrink-0 text-purple-600 dark:text-purple-400" />
+              <div className="flex flex-col text-right leading-tight min-w-0">
+                <span className="truncate font-bold">حاسبة المهندس (مساحات وأحجام)</span>
+                <span className="text-[10px] text-purple-600 dark:text-purple-400 font-normal truncate">ميكانيك · عمارة · مدني</span>
+              </div>
+            </button>
+          )}
         </div>
 
         {/* Section 3: Reference & Info */}

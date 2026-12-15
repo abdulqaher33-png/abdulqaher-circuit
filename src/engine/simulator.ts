@@ -290,13 +290,17 @@ export function computeMotorNominalSpecs(type: ComponentType, ratedPowerKw: numb
     type === 'motor_3ph' ||
     type === 'motor_3ph_sd' ||
     type === 'compressor_3ph' ||
-    type === 'mechanical_gearbox';
+    type === 'mechanical_gearbox' ||
+    type === 'vfd_inverter';
+  const isServo = type === 'servo_drive' || type === 'servo_motor';
   const kw = Math.max(0.08, ratedPowerKw);
-  const eta = is3ph
+  const eta = isServo
+    ? 0.91
+    : is3ph
     ? Math.min(0.92, 0.78 + 0.13 * (1 - Math.exp(-kw / 7.5)))
     : Math.min(0.84, 0.72 + 0.1 * (1 - Math.exp(-kw / 2.2)));
   const ratedCosPhi =
-    type === 'compressor_inverter'
+    type === 'compressor_inverter' || type === 'vfd_inverter' || isServo
       ? 0.95
       : is3ph
       ? Math.min(0.88, 0.78 + 0.08 * Math.min(1, kw / 15))
@@ -312,6 +316,8 @@ export function computeMotorNominalSpecs(type: ComponentType, ratedPowerKw: numb
       ? 3600
       : type === 'condenser_fan' || type === 'evaporator_fan'
       ? 1400
+      : type === 'servo_motor' || type === 'servo_drive'
+      ? 1500
       : 1440;
 
   return {
@@ -600,6 +606,18 @@ export function stepSimulation(
 
   const plcScanResults = new Map<string, PlcRuntimeMemory>();
   const timeClockState = new Map<string, { powered: boolean; active: boolean; clockSec: number }>();
+  const vfdStateMap = new Map<
+    string,
+    { powered: boolean; running: boolean; dir: 'cw' | 'ccw' | 'none'; freqHz: number; inputAmpsScale: number; fault?: string }
+  >();
+  const servoStateMap = new Map<
+    string,
+    { powered: boolean; enabled: boolean; dir: 'cw' | 'ccw'; targetRpm: number; fault?: string }
+  >();
+  const stepperStateMap = new Map<
+    string,
+    { powered: boolean; enabled: boolean; pulsing: boolean; dir: 'cw' | 'ccw'; microsteps: number; pulseFreqHz: number; volts: number }
+  >();
 
   const solveGraph = () => {
     const uf = new UnionFind();
@@ -777,6 +795,10 @@ export function stepSimulation(
           connectNodes(termKey(c.id, '1'), termKey(c.id, '2'));
           break;
         }
+        case 'inductor_coil': {
+          connectNodes(termKey(c.id, '1'), termKey(c.id, '2'));
+          break;
+        }
       }
     }
 
@@ -930,6 +952,132 @@ export function stepSimulation(
     }
     if (proxChanged) {
       rootPots = collectPotentials();
+      proxChanged = false;
+    }
+
+    const addRootPot = (compId: string, termId: string, pot: Potential) => {
+      const r = uf.find(termKey(compId, termId));
+      if (!rootPots.has(r)) rootPots.set(r, new Set());
+      rootPots.get(r)!.add(pot);
+    };
+
+    // Synthesize VFD, Servo Drive, and Stepper Driver outputs
+    for (const c of components) {
+      if (c.type === 'vfd_inverter') {
+        const p1 = Array.from(rootPots.get(uf.find(termKey(c.id, 'L1'))) ?? []);
+        const p2 = Array.from(rootPots.get(uf.find(termKey(c.id, 'L2'))) ?? []);
+        const p3 = Array.from(rootPots.get(uf.find(termKey(c.id, 'L3'))) ?? []);
+        const ph1 = getPhase(p1);
+        const ph2 = getPhase(p2);
+        const ph3 = getPhase(p3);
+        const has3Ph = Boolean(ph1 && ph2 && ph3 && ph1 !== ph2 && ph2 !== ph3 && ph1 !== ph3);
+        const m12 = measureVoltage(p1, p2);
+        const has1Ph = m12.kind === 'AC' && m12.volts === 220;
+        const powered = has3Ph || has1Ph;
+
+        const pFwd = Array.from(rootPots.get(uf.find(termKey(c.id, 'FWD'))) ?? []);
+        const pRev = Array.from(rootPots.get(uf.find(termKey(c.id, 'REV'))) ?? []);
+        const fwdWired = wiredElectricKeys.has(termKey(c.id, 'FWD'));
+        const revWired = wiredElectricKeys.has(termKey(c.id, 'REV'));
+        const localRun = Boolean(interactive.switches[c.id]);
+
+        const fwdOn = hasAnyLive(pFwd) || (!fwdWired && !revWired && localRun);
+        const revOn = !fwdOn && hasAnyLive(pRev);
+        const cmdDir: 'cw' | 'ccw' | 'none' = fwdOn ? 'cw' : revOn ? 'ccw' : 'none';
+
+        const prevFreq = prevCompRuntime[c.id]?.outputFreqHz ?? 0;
+        const prevDir = prevCompRuntime[c.id]?.direction ?? 'none';
+        const targetHz = Math.min(120, Math.max(5, c.props.vfdFreqHz ?? 50));
+        const accel = Math.max(0.4, c.props.accelSec ?? 3);
+        const decel = Math.max(0.4, c.props.decelSec ?? 3);
+
+        let nextFreq = 0;
+        let outDir: 'cw' | 'ccw' | 'none' = cmdDir;
+        if (!powered) {
+          nextFreq = 0;
+          outDir = 'none';
+        } else if (cmdDir !== 'none') {
+          const stepUp = (targetHz / accel) * dt;
+          nextFreq = Math.min(targetHz, prevFreq + stepUp);
+        } else if (prevFreq > 0.5) {
+          const stepDown = (targetHz / decel) * dt;
+          nextFreq = Math.max(0, prevFreq - stepDown);
+          outDir = prevDir;
+        }
+
+        const activeOut = powered && nextFreq > 0.4 && outDir !== 'none';
+        vfdStateMap.set(c.id, {
+          powered,
+          running: activeOut,
+          dir: activeOut ? outDir : 'none',
+          freqHz: Number(nextFreq.toFixed(1)),
+          inputAmpsScale: has3Ph ? 1 : 1.73,
+        });
+
+        if (activeOut) {
+          addRootPot(c.id, 'U', 'L1');
+          addRootPot(c.id, 'V', outDir === 'ccw' ? 'L3' : 'L2');
+          addRootPot(c.id, 'W', outDir === 'ccw' ? 'L2' : 'L3');
+        }
+      } else if (c.type === 'servo_drive') {
+        const p1 = Array.from(rootPots.get(uf.find(termKey(c.id, 'L1'))) ?? []);
+        const pN = Array.from(rootPots.get(uf.find(termKey(c.id, 'N'))) ?? []);
+        const p3 = Array.from(rootPots.get(uf.find(termKey(c.id, 'L3'))) ?? []);
+        const m1 = measureVoltage(p1, pN);
+        const m3 = measureVoltage(p1, p3);
+        const powered = (m1.kind === 'AC' && m1.volts > 0) || (m3.kind === 'AC' && m3.volts === 380);
+
+        const sonWired = wiredElectricKeys.has(termKey(c.id, 'SON'));
+        const pSon = Array.from(rootPots.get(uf.find(termKey(c.id, 'SON'))) ?? []);
+        const enabled = powered && (sonWired ? hasAnyLive(pSon) : Boolean(interactive.switches[c.id]));
+
+        const pDir = Array.from(rootPots.get(uf.find(termKey(c.id, 'DIR'))) ?? []);
+        const dir: 'cw' | 'ccw' = hasAnyLive(pDir) ? 'ccw' : 'cw';
+        const targetRpm = Math.min(3500, Math.max(50, c.props.targetRpm ?? 1500));
+
+        servoStateMap.set(c.id, { powered, enabled, dir, targetRpm });
+        if (enabled) {
+          addRootPot(c.id, 'U', 'L1');
+          addRootPot(c.id, 'V', dir === 'ccw' ? 'L3' : 'L2');
+          addRootPot(c.id, 'W', dir === 'ccw' ? 'L2' : 'L3');
+          addRootPot(c.id, 'ENC', 'P24');
+        }
+      } else if (c.type === 'stepper_driver') {
+        const pPlus = Array.from(rootPots.get(uf.find(termKey(c.id, 'V+'))) ?? []);
+        const pGnd = Array.from(rootPots.get(uf.find(termKey(c.id, 'GND'))) ?? []);
+        const power = measureVoltage(pPlus, pGnd);
+        const powered = power.kind === 'DC' && power.volts >= 12;
+
+        const enaWired = wiredElectricKeys.has(termKey(c.id, 'ENA+'));
+        const pEna = Array.from(rootPots.get(uf.find(termKey(c.id, 'ENA+'))) ?? []);
+        const enabled = powered && (!enaWired || hasAnyLive(pEna));
+
+        const pulWired = wiredElectricKeys.has(termKey(c.id, 'PUL+'));
+        const pPul = Array.from(rootPots.get(uf.find(termKey(c.id, 'PUL+'))) ?? []);
+        const pulsing = enabled && (pulWired ? hasAnyLive(pPul) : Boolean(interactive.switches[c.id]));
+
+        const pDir = Array.from(rootPots.get(uf.find(termKey(c.id, 'DIR+'))) ?? []);
+        const dir: 'cw' | 'ccw' = hasAnyLive(pDir) ? 'ccw' : 'cw';
+        const microsteps = Math.max(1, c.props.microsteps ?? 8);
+        const pulseFreqHz = Math.max(50, c.props.pulseFreqHz ?? 1600);
+
+        stepperStateMap.set(c.id, {
+          powered,
+          enabled,
+          pulsing,
+          dir,
+          microsteps,
+          pulseFreqHz,
+          volts: power.volts,
+        });
+
+        if (enabled) {
+          addRootPot(c.id, 'A+', 'P24');
+          addRootPot(c.id, 'A-', 'N24');
+          addRootPot(c.id, 'B+', 'P24');
+          addRootPot(c.id, 'B-', 'N24');
+        }
+      }
     }
 
     return { uf, rootPots, conductiveEdges };
@@ -1258,28 +1406,54 @@ export function stepSimulation(
         const specs = computeMotorNominalSpecs('motor_3ph', kw);
         const prevRpm = prevRt?.rpm ?? 0;
 
+        // Check if motor is fed by a VFD inverter for variable-frequency speed & soft-start
+        const rU = finalUf.find(termKey(c.id, 'U1'));
+        const rV = finalUf.find(termKey(c.id, 'V1'));
+        const rW = finalUf.find(termKey(c.id, 'W1'));
+        let drivingVfdFreq: number | null = null;
+        for (const vfd of components) {
+          if (vfd.type !== 'vfd_inverter') continue;
+          const vSt = vfdStateMap.get(vfd.id);
+          if (!vSt?.running) continue;
+          const vu = finalUf.find(termKey(vfd.id, 'U'));
+          const vv = finalUf.find(termKey(vfd.id, 'V'));
+          const vw = finalUf.find(termKey(vfd.id, 'W'));
+          const roots = new Set([vu, vv, vw]);
+          if (roots.has(rU) && roots.has(rV) && roots.has(rW)) {
+            drivingVfdFreq = vSt.freqHz;
+            break;
+          }
+        }
+
         if (pU && pV && pW && pU !== pV && pV !== pW && pU !== pW) {
           rt.energized = true;
           rt.active = true;
-          rt.appliedVoltage = 380;
+          const freqHz = drivingVfdFreq ?? 50;
+          const vRatio = Math.min(1, freqHz / 50);
+          rt.appliedVoltage = Math.round(380 * vRatio);
+          rt.outputFreqHz = Number(freqHz.toFixed(1));
           rt.direction = isCyclicForward(pU, pV, pW) ? 'cw' : 'ccw';
           const jammed = load > 1.85;
-          const targetRpm = jammed ? 0 : 1500 * (1 - 0.04 * load);
-          const tauAcc = 0.35 + 0.055 * kw;
+          const syncRpm = 1500 * (freqHz / 50);
+          const targetRpm = jammed ? 0 : syncRpm * (1 - 0.04 * load);
+          const tauAcc = drivingVfdFreq !== null ? 0.12 : 0.35 + 0.055 * kw;
           const alpha = 1 - Math.exp(-dt / tauAcc);
           const nextRpm = prevRpm + (targetRpm - prevRpm) * alpha;
           rt.rpm = nextRpm < 2 ? 0 : Math.round(nextRpm);
 
           const cosPhi = Number(
-            Math.min(0.88, 0.42 + (specs.ratedCosPhi - 0.42) * Math.min(1.2, Math.max(0.25, load))).toFixed(2)
+            Math.min(0.9, 0.42 + (specs.ratedCosPhi - 0.42) * Math.min(1.2, Math.max(0.25, load))).toFixed(2)
           );
-          const slip = Math.max(0.03, (1500 - rt.rpm) / 1500);
+          const slip = Math.max(0.03, Math.abs(syncRpm - rt.rpm) / Math.max(150, syncRpm));
           const iSteady = specs.nominalAmps * Math.max(0.38, load * (specs.ratedCosPhi / cosPhi));
-          const iInstant = iSteady + (specs.nominalAmps * 5.6 - iSteady) * Math.pow(slip, 1.35);
+          const startMult = drivingVfdFreq !== null ? 1.35 : 5.6;
+          const iInstant = iSteady + (specs.nominalAmps * startMult - iSteady) * Math.pow(slip, 1.35);
 
           rt.currentAmps = Number(iInstant.toFixed(1));
           rt.powerFactor = cosPhi;
-          rt.activePowerKw = Number(((Math.sqrt(3) * 380 * rt.currentAmps * cosPhi) / 1000).toFixed(2));
+          rt.activePowerKw = Number(
+            ((Math.sqrt(3) * Math.max(40, rt.appliedVoltage) * rt.currentAmps * cosPhi) / 1000).toFixed(2)
+          );
           if (jammed) rt.fault = 'إعاقة ميكانيكية (تيار بدء عالٍ)';
 
           addInjection(c.id, 'U1', pU, rt.currentAmps);
@@ -1602,6 +1776,254 @@ export function stepSimulation(
           rt.powerFactor = 0;
           rt.activePowerKw = 0;
         }
+        break;
+      }
+
+      case 'vfd_inverter': {
+        const st = vfdStateMap.get(c.id);
+        const kw = c.props.ratedPowerKw ?? 4;
+        const specs = computeMotorNominalSpecs('vfd_inverter', kw);
+        const p1 = getTermPots(c.id, 'L1');
+        const p2 = getTermPots(c.id, 'L2');
+        const p3 = getTermPots(c.id, 'L3');
+        const ph1 = getPhase(p1);
+        const ph2 = getPhase(p2);
+        const ph3 = getPhase(p3);
+        const has3Ph = Boolean(ph1 && ph2 && ph3 && ph1 !== ph2 && ph2 !== ph3 && ph1 !== ph3);
+        const m12 = measureVoltage(p1, p2);
+
+        rt.energized = Boolean(st?.powered);
+        rt.active = Boolean(st?.running);
+        rt.direction = st?.dir ?? 'none';
+        rt.outputFreqHz = st?.freqHz ?? 0;
+        rt.appliedVoltage = has3Ph ? 380 : m12.volts;
+        rt.dcBusVolts = st?.powered ? Math.round((has3Ph ? 380 : 220) * 1.414) : 0;
+
+        if (st?.running) {
+          const targetHz = Math.max(5, c.props.vfdFreqHz ?? 50);
+          const fRatio = Math.min(1.5, st.freqHz / 50);
+          const outAmps = specs.nominalAmps * Math.max(0.3, fRatio * 0.85);
+          const inAmps = outAmps * st.inputAmpsScale;
+          rt.currentAmps = Number(inAmps.toFixed(1));
+          rt.powerFactor = 0.95;
+          rt.activePowerKw = Number(((kw * Math.min(1.2, fRatio) * 0.9)).toFixed(2));
+          rt.rpm = Math.round(1440 * (st.freqHz / 50));
+          if (has3Ph) {
+            addInjection(c.id, 'L1', ph1, rt.currentAmps);
+            addInjection(c.id, 'L2', ph2, rt.currentAmps);
+            addInjection(c.id, 'L3', ph3, rt.currentAmps);
+          } else if (ph1) {
+            addInjection(c.id, 'L1', ph1, rt.currentAmps);
+          }
+        } else {
+          rt.currentAmps = st?.powered ? 0.15 : 0;
+          rt.powerFactor = st?.powered ? 0.9 : 0;
+          rt.activePowerKw = 0;
+          rt.rpm = 0;
+          if (st?.powered && ph1) {
+            addInjection(c.id, 'L1', ph1, 0.15);
+          }
+        }
+        break;
+      }
+
+      case 'servo_drive': {
+        const st = servoStateMap.get(c.id);
+        const kw = c.props.ratedPowerKw ?? 1.5;
+        const specs = computeMotorNominalSpecs('servo_drive', kw);
+        const p1 = getTermPots(c.id, 'L1');
+        const pN = getTermPots(c.id, 'N');
+        const p3 = getTermPots(c.id, 'L3');
+        const m1 = measureVoltage(p1, pN);
+        const m3 = measureVoltage(p1, p3);
+        const ph1 = getPhase(p1);
+        const ph3 = getPhase(p3);
+
+        rt.energized = Boolean(st?.powered);
+        rt.active = Boolean(st?.enabled);
+        rt.direction = st?.enabled ? st.dir : 'none';
+        rt.appliedVoltage = m3.volts === 380 ? 380 : m1.volts;
+        rt.dcBusVolts = st?.powered ? Math.round((m3.volts === 380 ? 380 : 220) * 1.414) : 0;
+
+        if (st?.enabled) {
+          const rpm = st.targetRpm;
+          const speedRatio = rpm / 1500;
+          const amps = specs.nominalAmps * Math.max(0.25, speedRatio * 0.8);
+          rt.rpm = rpm;
+          rt.currentAmps = Number(amps.toFixed(1));
+          rt.powerFactor = 0.95;
+          rt.activePowerKw = Number((kw * Math.min(1.2, speedRatio) * 0.85).toFixed(2));
+          rt.torqueNm = Number(((rt.activePowerKw * 9550) / Math.max(50, rpm)).toFixed(2));
+          if (ph1) addInjection(c.id, 'L1', ph1, rt.currentAmps);
+          if (m3.volts === 380 && ph3) addInjection(c.id, 'L3', ph3, rt.currentAmps);
+        } else {
+          rt.rpm = 0;
+          rt.currentAmps = st?.powered ? 0.12 : 0;
+          rt.activePowerKw = 0;
+          rt.torqueNm = 0;
+        }
+        break;
+      }
+
+      case 'servo_motor': {
+        const pU = getPhase(getTermPots(c.id, 'U'));
+        const pV = getPhase(getTermPots(c.id, 'V'));
+        const pW = getPhase(getTermPots(c.id, 'W'));
+        const encPots = getTermPots(c.id, 'ENC');
+        const kw = c.props.ratedPowerKw ?? 1.5;
+        const load = c.props.loadFactor ?? 1;
+        const specs = computeMotorNominalSpecs('servo_motor', kw);
+        const prevRpm = prevRt?.rpm ?? 0;
+        const prevPos = prevRt?.positionDeg ?? 0;
+
+        const rU = finalUf.find(termKey(c.id, 'U'));
+        let driveTargetRpm = 1500;
+        let driveDir: 'cw' | 'ccw' = 'cw';
+        for (const sd of components) {
+          if (sd.type !== 'servo_drive') continue;
+          const st = servoStateMap.get(sd.id);
+          if (st?.enabled && finalUf.find(termKey(sd.id, 'U')) === rU) {
+            driveTargetRpm = st.targetRpm;
+            driveDir = st.dir;
+            break;
+          }
+        }
+
+        const has3Ph = Boolean(pU && pV && pW && pU !== pV && pV !== pW && pU !== pW);
+        const hasEnc = encPots.includes('P24');
+
+        if (has3Ph && hasEnc) {
+          rt.energized = true;
+          rt.active = true;
+          rt.appliedVoltage = 220;
+          rt.direction = isCyclicForward(pU!, pV!, pW!) ? driveDir : 'ccw';
+          const jammed = load > 1.85;
+          const target = jammed ? 0 : driveTargetRpm;
+          const nextRpm = prevRpm + (target - prevRpm) * (1 - Math.exp(-dt / 0.08));
+          rt.rpm = Math.round(nextRpm);
+          const sign = rt.direction === 'ccw' ? -1 : 1;
+          rt.positionDeg = Number((((prevPos + sign * rt.rpm * 6 * dt) % 360 + 360) % 360).toFixed(1));
+          const amps = specs.nominalAmps * Math.max(0.25, (rt.rpm / 1500) * load);
+          rt.currentAmps = Number(amps.toFixed(1));
+          rt.powerFactor = 0.95;
+          rt.activePowerKw = Number(((kw * (rt.rpm / 1500) * load)).toFixed(2));
+          rt.torqueNm = Number(((rt.activePowerKw * 9550) / Math.max(50, rt.rpm)).toFixed(2));
+          if (jammed) rt.fault = 'حمل زائد على محور السيرفو (Servo Overload)';
+          addInjection(c.id, 'U', pU, rt.currentAmps);
+          addInjection(c.id, 'V', pV, rt.currentAmps);
+          addInjection(c.id, 'W', pW, rt.currentAmps);
+        } else if (has3Ph && !hasEnc) {
+          rt.energized = true;
+          rt.active = false;
+          rt.rpm = 0;
+          rt.currentAmps = 0;
+          rt.fault = 'انقطاع إشارة الإنكودر (ENC) عن درايف السيرفو';
+        } else {
+          rt.energized = false;
+          rt.active = false;
+          rt.direction = 'none';
+          rt.currentAmps = 0;
+          rt.activePowerKw = 0;
+          rt.torqueNm = 0;
+          const nextRpm = prevRpm * Math.exp(-dt / 0.2);
+          rt.rpm = nextRpm < 5 ? 0 : Math.round(nextRpm);
+          rt.positionDeg = prevPos;
+        }
+        break;
+      }
+
+      case 'stepper_driver': {
+        const st = stepperStateMap.get(c.id);
+        const ratedAmps = c.props.ratedAmps ?? 3.5;
+        rt.energized = Boolean(st?.powered);
+        rt.active = Boolean(st?.pulsing);
+        rt.appliedVoltage = st?.volts ?? 0;
+        rt.direction = st?.pulsing ? st.dir : 'none';
+        rt.outputFreqHz = st?.pulsing ? st.pulseFreqHz : 0;
+
+        if (st?.enabled) {
+          rt.currentAmps = Number((st.pulsing ? ratedAmps : ratedAmps * 0.45).toFixed(2));
+          rt.powerFactor = 1;
+          rt.activePowerKw = Number(((rt.appliedVoltage * rt.currentAmps) / 1000).toFixed(3));
+          const hotV = getHotPotential(getTermPots(c.id, 'V+'));
+          if (hotV) addInjection(c.id, 'V+', hotV, rt.currentAmps);
+        } else {
+          rt.currentAmps = st?.powered ? 0.05 : 0;
+          rt.activePowerKw = 0;
+        }
+        break;
+      }
+
+      case 'stepper_motor': {
+        const pAp = getTermPots(c.id, 'A+');
+        const pAm = getTermPots(c.id, 'A-');
+        const pBp = getTermPots(c.id, 'B+');
+        const pBm = getTermPots(c.id, 'B-');
+        const coilAOk = pAp.includes('P24') && pAm.includes('N24');
+        const coilBOk = pBp.includes('P24') && pBm.includes('N24');
+
+        const rAp = finalUf.find(termKey(c.id, 'A+'));
+        let drv: { powered: boolean; enabled: boolean; pulsing: boolean; dir: 'cw' | 'ccw'; microsteps: number; pulseFreqHz: number; volts: number } | null = null;
+        for (const sd of components) {
+          if (sd.type !== 'stepper_driver') continue;
+          const st = stepperStateMap.get(sd.id);
+          if (st?.enabled && finalUf.find(termKey(sd.id, 'A+')) === rAp) {
+            drv = st;
+            break;
+          }
+        }
+
+        const stepAngle = Math.max(0.45, c.props.stepAngleDeg ?? 1.8);
+        const ratedAmps = c.props.ratedAmps ?? 3.5;
+        const prevSteps = prevRt?.stepCount ?? 0;
+        const prevPos = prevRt?.positionDeg ?? 0;
+
+        if (coilAOk && coilBOk && drv?.enabled) {
+          rt.energized = true;
+          rt.appliedVoltage = drv.volts;
+          rt.currentAmps = Number((drv.pulsing ? ratedAmps : ratedAmps * 0.45).toFixed(2));
+          if (drv.pulsing) {
+            rt.active = true;
+            rt.direction = drv.dir;
+            const stepsPerRev = (360 / stepAngle) * drv.microsteps;
+            const rpm = (drv.pulseFreqHz * 60) / stepsPerRev;
+            rt.rpm = Math.round(rpm);
+            const deltaSteps = Math.round(drv.pulseFreqHz * dt);
+            const sign = drv.dir === 'ccw' ? -1 : 1;
+            rt.stepCount = prevSteps + sign * deltaSteps;
+            const degDelta = (deltaSteps / stepsPerRev) * 360 * sign;
+            rt.positionDeg = Number((((prevPos + degDelta) % 360 + 360) % 360).toFixed(1));
+          } else {
+            // Holding torque active
+            rt.active = false;
+            rt.direction = 'none';
+            rt.rpm = 0;
+            rt.stepCount = prevSteps;
+            rt.positionDeg = prevPos;
+          }
+        } else {
+          rt.energized = false;
+          rt.active = false;
+          rt.direction = 'none';
+          rt.rpm = 0;
+          rt.currentAmps = 0;
+          rt.stepCount = prevSteps;
+          rt.positionDeg = prevPos;
+          if ((coilAOk && !coilBOk) || (!coilAOk && coilBOk)) {
+            rt.fault = 'أحد ملفي المحرك الخطوي (A أو B) غير متصل!';
+          }
+        }
+        break;
+      }
+
+      case 'inductor_coil': {
+        const p1 = getTermPots(c.id, '1');
+        const p2 = getTermPots(c.id, '2');
+        const mH = Math.max(0.1, c.props.inductanceMh ?? 10);
+        const xl = 2 * Math.PI * 50 * (mH / 1000);
+        rt.reactanceOhm = Number(xl.toFixed(2));
+        rt.energized = hasAnyLive(p1) || hasAnyLive(p2);
+        rt.active = rt.energized;
         break;
       }
 
@@ -2382,6 +2804,18 @@ export function stepSimulation(
       const k = termKey(c.id, 'P12');
       distFromSupply.set(k, 0);
       bfsQueue.push(k);
+    } else if (c.type === 'vfd_inverter' || c.type === 'servo_drive') {
+      for (const t of ['U', 'V', 'W']) {
+        const k = termKey(c.id, t);
+        distFromSupply.set(k, 0);
+        bfsQueue.push(k);
+      }
+    } else if (c.type === 'stepper_driver') {
+      for (const t of ['A+', 'B+']) {
+        const k = termKey(c.id, t);
+        distFromSupply.set(k, 0);
+        bfsQueue.push(k);
+      }
     }
   }
 
@@ -2439,6 +2873,10 @@ export function stepSimulation(
       const amps = Math.max(a1, a2);
       rt.energized = hasAnyLive(getTermPots(c.id, '1'));
       rt.currentAmps = Number(amps.toFixed(1));
+    } else if (c.type === 'inductor_coil') {
+      const a1 = getTermAmps(c.id, '1');
+      const a2 = getTermAmps(c.id, '2');
+      rt.currentAmps = Number(Math.max(a1, a2).toFixed(1));
     } else if (c.type === 'overload_power') {
       const maxPoleAmps = Math.max(
         getTermAmps(c.id, '2'),

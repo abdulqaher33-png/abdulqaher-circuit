@@ -682,6 +682,158 @@ export const SchematicSymbol: React.FC<SchematicSymbolProps> = ({
         );
       }
 
+      case 'vfd_inverter': {
+        const hz = simRunning ? runtime?.outputFreqHz ?? 0 : component.props.vfdFreqHz ?? 50;
+        return (
+          <g>
+            <line x1={-40} y1={-60} x2={-40} y2={-42} stroke={ink} strokeWidth={1.8} />
+            <line x1={0} y1={-60} x2={0} y2={-42} stroke={ink} strokeWidth={1.8} />
+            <line x1={40} y1={-60} x2={40} y2={-42} stroke={ink} strokeWidth={1.8} />
+            <line x1={-40} y1={42} x2={-40} y2={60} stroke={ink} strokeWidth={1.8} />
+            <line x1={0} y1={42} x2={0} y2={60} stroke={ink} strokeWidth={1.8} />
+            <line x1={40} y1={42} x2={40} y2={60} stroke={ink} strokeWidth={1.8} />
+            <line x1={58} y1={-20} x2={80} y2={-20} stroke={ink} strokeWidth={1.6} />
+            <line x1={58} y1={20} x2={80} y2={20} stroke={ink} strokeWidth={1.6} />
+            <line x1={-80} y1={0} x2={-58} y2={0} stroke={ink} strokeWidth={1.6} />
+            <rect
+              x={-58}
+              y={-42}
+              width={116}
+              height={84}
+              rx={3}
+              fill={active ? 'rgba(2,132,199,0.12)' : isExport ? '#ffffff' : 'transparent'}
+              stroke={active ? activeStroke : ink}
+              strokeWidth={2}
+            />
+            <line x1={-58} y1={42} x2={58} y2={-42} stroke={mutedInk} strokeWidth={1.2} strokeDasharray="3 2" />
+            <text x={-26} y={-14} textAnchor="middle" fontSize={10} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={ink}>AC</text>
+            <text x={26} y={24} textAnchor="middle" fontSize={10} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={active ? activeStroke : ink}>AC~f</text>
+            <text x={0} y={4} textAnchor="middle" fontSize={11} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={active ? okEmerald : mutedInk}>
+              {hz.toFixed(1)}Hz
+            </text>
+          </g>
+        );
+      }
+
+      case 'servo_drive': {
+        return (
+          <g>
+            <line x1={-40} y1={-60} x2={-40} y2={-42} stroke={ink} strokeWidth={1.8} />
+            <line x1={0} y1={-60} x2={0} y2={-42} stroke={ink} strokeWidth={1.8} />
+            <line x1={40} y1={-60} x2={40} y2={-42} stroke={ink} strokeWidth={1.8} />
+            <line x1={-60} y1={42} x2={-60} y2={60} stroke={ink} strokeWidth={1.8} />
+            <line x1={-20} y1={42} x2={-20} y2={60} stroke={ink} strokeWidth={1.8} />
+            <line x1={20} y1={42} x2={20} y2={60} stroke={ink} strokeWidth={1.8} />
+            <line x1={60} y1={42} x2={60} y2={60} stroke={ink} strokeWidth={1.8} />
+            <line x1={64} y1={-20} x2={80} y2={-20} stroke={ink} strokeWidth={1.6} />
+            <line x1={64} y1={20} x2={80} y2={20} stroke={ink} strokeWidth={1.6} />
+            <rect
+              x={-64}
+              y={-42}
+              width={128}
+              height={84}
+              rx={3}
+              fill={active ? 'rgba(16,185,129,0.12)' : isExport ? '#ffffff' : 'transparent'}
+              stroke={active ? okEmerald : ink}
+              strokeWidth={2}
+            />
+            <text x={0} y={-4} textAnchor="middle" fontSize={10} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={active ? okEmerald : ink}>
+              SERVO DRV
+            </text>
+            <text x={0} y={14} textAnchor="middle" fontSize={9} fontFamily="IBM Plex Mono, monospace" fill={mutedInk}>
+              {simRunning && active ? `${runtime?.rpm ?? 0} RPM` : 'CLOSED LOOP'}
+            </text>
+          </g>
+        );
+      }
+
+      case 'servo_motor': {
+        const rpm = simRunning ? runtime?.rpm ?? 0 : 0;
+        return (
+          <g>
+            <line x1={-60} y1={-40} x2={-18} y2={-14} stroke={ink} strokeWidth={1.8} />
+            <line x1={-20} y1={-40} x2={-8} y2={-18} stroke={ink} strokeWidth={1.8} />
+            <line x1={20} y1={-40} x2={8} y2={-18} stroke={ink} strokeWidth={1.8} />
+            <line x1={60} y1={-40} x2={34} y2={-8} stroke={ink} strokeWidth={1.8} />
+            <circle cx={-6} cy={4} r={22} fill={active ? 'rgba(2,132,199,0.14)' : isExport ? '#ffffff' : 'transparent'} stroke={active ? activeStroke : ink} strokeWidth={2} />
+            <rect x={22} y={-8} width={22} height={24} rx={2} fill={isExport ? '#ffffff' : 'transparent'} stroke={ink} strokeWidth={1.6} />
+            <text x={33} y={8} textAnchor="middle" fontSize={8} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={ink}>G</text>
+            <text x={-6} y={4} textAnchor="middle" fontSize={10} fontWeight={700} fill={active ? activeStroke : ink}>M</text>
+            <text x={-6} y={14} textAnchor="middle" fontSize={7.5} fontFamily="IBM Plex Mono, monospace" fill={mutedInk}>SRV</text>
+            {simRunning && rpm > 0 && (
+              <text x={0} y={37} textAnchor="middle" fontSize={8} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={activeStroke}>{rpm}RPM</text>
+            )}
+          </g>
+        );
+      }
+
+      case 'stepper_driver': {
+        return (
+          <g>
+            <line x1={-60} y1={-60} x2={-60} y2={-42} stroke={ink} strokeWidth={1.8} />
+            <line x1={-20} y1={-60} x2={-20} y2={-42} stroke={ink} strokeWidth={1.8} />
+            <line x1={20} y1={-60} x2={20} y2={-42} stroke={ink} strokeWidth={1.8} />
+            <line x1={60} y1={-60} x2={60} y2={-42} stroke={ink} strokeWidth={1.8} />
+            <line x1={64} y1={0} x2={80} y2={0} stroke={ink} strokeWidth={1.6} />
+            <line x1={-60} y1={42} x2={-60} y2={60} stroke={ink} strokeWidth={1.8} />
+            <line x1={-20} y1={42} x2={-20} y2={60} stroke={ink} strokeWidth={1.8} />
+            <line x1={20} y1={42} x2={20} y2={60} stroke={ink} strokeWidth={1.8} />
+            <line x1={60} y1={42} x2={60} y2={60} stroke={ink} strokeWidth={1.8} />
+            <rect
+              x={-64}
+              y={-42}
+              width={128}
+              height={84}
+              rx={3}
+              fill={active ? 'rgba(16,185,129,0.12)' : isExport ? '#ffffff' : 'transparent'}
+              stroke={active ? okEmerald : ink}
+              strokeWidth={2}
+            />
+            <text x={0} y={-2} textAnchor="middle" fontSize={9.5} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={active ? okEmerald : ink}>
+              STEPPER DRV
+            </text>
+            <text x={0} y={14} textAnchor="middle" fontSize={8.5} fontFamily="IBM Plex Mono, monospace" fill={mutedInk}>
+              1/{component.props.microsteps ?? 8} · {component.props.pulseFreqHz ?? 1600}Hz
+            </text>
+          </g>
+        );
+      }
+
+      case 'stepper_motor': {
+        return (
+          <g>
+            <line x1={-60} y1={-40} x2={-20} y2={-16} stroke={ink} strokeWidth={1.8} />
+            <line x1={-20} y1={-40} x2={-8} y2={-20} stroke={ink} strokeWidth={1.8} />
+            <line x1={20} y1={-40} x2={8} y2={-20} stroke={ink} strokeWidth={1.8} />
+            <line x1={60} y1={-40} x2={20} y2={-16} stroke={ink} strokeWidth={1.8} />
+            <circle cx={0} cy={4} r={22} fill={active ? 'rgba(16,185,129,0.14)' : isExport ? '#ffffff' : 'transparent'} stroke={active ? okEmerald : ink} strokeWidth={2} />
+            <text x={0} y={3} textAnchor="middle" fontSize={10} fontWeight={700} fill={active ? okEmerald : ink}>M</text>
+            <text x={0} y={14} textAnchor="middle" fontSize={7.5} fontFamily="IBM Plex Mono, monospace" fill={mutedInk}>STEP</text>
+          </g>
+        );
+      }
+
+      case 'inductor_coil': {
+        return (
+          <g>
+            <line x1={0} y1={-40} x2={0} y2={-20} stroke={ink} strokeWidth={1.8} />
+            <line x1={0} y1={20} x2={0} y2={40} stroke={ink} strokeWidth={1.8} />
+            {/* IEC 4-loop Inductor Coil + Iron Core */}
+            <path
+              d="M 0 -20 A 6 5 0 0 1 0 -10 A 6 5 0 0 1 0 0 A 6 5 0 0 1 0 10 A 6 5 0 0 1 0 20"
+              fill="none"
+              stroke={energized ? liveAmber : ink}
+              strokeWidth={2}
+            />
+            <line x1={-9} y1={-18} x2={-9} y2={18} stroke={ink} strokeWidth={1.8} />
+            <line x1={-13} y1={-18} x2={-13} y2={18} stroke={ink} strokeWidth={1.8} />
+            <text x={16} y={4} fontSize={8.5} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={mutedInk}>
+              {component.props.inductanceMh ?? 10}mH
+            </text>
+          </g>
+        );
+      }
+
       case 'heater_1ph': {
         const temp = Math.round(runtime?.temperature ?? 25);
         return (

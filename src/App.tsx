@@ -57,6 +57,7 @@ import { PlcBrandId, PlcProgram } from './types/plc';
 import { HvacCalculatorModal } from './components/HvacCalculatorModal';
 import { ElectricianCalculatorModal } from './components/ElectricianCalculatorModal';
 import { UnitConverterModal } from './components/UnitConverterModal';
+import { EngineerGeometryCalculatorModal } from './components/EngineerGeometryCalculatorModal';
 import { PhotoScanModal, TracingBackgroundPayload } from './components/PhotoScanModal';
 import { RecordingStatusBar, VideoRecordModal } from './components/VideoRecordModal';
 import { PWAInstallButton, OfflineIndicator } from './components/PWAInstallButton';
@@ -153,6 +154,7 @@ export default function App() {
   const [hvacCalcOpen, setHvacCalcOpen] = useState(false);
   const [elecCalcOpen, setElecCalcOpen] = useState(false);
   const [unitConverterOpen, setUnitConverterOpen] = useState(false);
+  const [engineerCalcOpen, setEngineerCalcOpen] = useState(false);
   const [photoScanOpen, setPhotoScanOpen] = useState(false);
   const [tracingBg, setTracingBg] = useState<TracingBackground | null>(null);
   const [tracingVisible, setTracingVisible] = useState<boolean>(true);
@@ -1878,7 +1880,7 @@ export default function App() {
 
           <button
             type="button"
-            onClick={() => setZoom((z) => Math.max(0.35, Number((z - 0.1).toFixed(2))))}
+            onClick={() => setZoom((z) => Math.max(0.15, Number((z - 0.1).toFixed(2))))}
             disabled={viewMode !== '2d'}
             title="تصغير"
             className="p-1.5 rounded hover:bg-slate-200 dark:hover:bg-slate-800 disabled:opacity-35 text-slate-700 dark:text-slate-200"
@@ -2151,6 +2153,7 @@ export default function App() {
                   onOpenElecCalc={() => setElecCalcOpen(true)}
                   onOpenHvacCalc={() => setHvacCalcOpen(true)}
                   onOpenUnitConverter={() => setUnitConverterOpen(true)}
+                  onOpenEngineerCalc={() => setEngineerCalcOpen(true)}
                   onOpenBom={() => setBomOpen(true)}
                   onOpenGuide={() => setGuideOpen(true)}
                   onOpenAbout={() => setAboutOpen(true)}
@@ -2251,7 +2254,9 @@ export default function App() {
               />
 
               {/* Auto Sorting Line & Load Cell Weight Slider Floating Control Bar */}
-              {components.some((c) => c.type === 'plc_s7_1200_ext' || c.props?.plcProgram) && (() => {
+              {components.some((c) => c.type === 'load_cell') &&
+                components.some((c) => c.type === 'plc_s7_1200_ext' || c.props?.plcProgram) &&
+                (() => {
                 const plcComp = components.find((c) => c.type === 'plc_s7_1200_ext' || c.props?.plcProgram);
                 const plcId = plcComp?.id || '';
                 const currentWeight = plcComp ? (simState.interactive.plcAnalogInputs?.[plcId] ?? plcComp.props.initialAnalog ?? 600) : 600;
@@ -2504,6 +2509,7 @@ export default function App() {
       <HvacCalculatorModal open={hvacCalcOpen} onClose={() => setHvacCalcOpen(false)} />
       <ElectricianCalculatorModal open={elecCalcOpen} onClose={() => setElecCalcOpen(false)} />
       <UnitConverterModal open={unitConverterOpen} onClose={() => setUnitConverterOpen(false)} />
+      <EngineerGeometryCalculatorModal open={engineerCalcOpen} onClose={() => setEngineerCalcOpen(false)} />
       <PhotoScanModal
         open={photoScanOpen}
         onClose={() => setPhotoScanOpen(false)}

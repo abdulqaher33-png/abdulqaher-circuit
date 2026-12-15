@@ -514,6 +514,217 @@ export const RealisticComponent2D: React.FC<RealisticComponent2DProps> = ({
         );
       }
 
+      case 'vfd_inverter': {
+        const hz = simRunning ? runtime?.outputFreqHz ?? 0 : component.props.vfdFreqHz ?? 50;
+        const active = simRunning && Boolean(runtime?.active);
+        const dir = runtime?.direction ?? 'none';
+        return (
+          <g>
+            {/* Top 3-phase input leads */}
+            <line x1={-40} y1={-60} x2={-40} y2={-46} stroke="#b45309" strokeWidth={2.5} />
+            <line x1={0} y1={-60} x2={0} y2={-46} stroke="#0284c7" strokeWidth={2.5} />
+            <line x1={40} y1={-60} x2={40} y2={-46} stroke="#7c3aed" strokeWidth={2.5} />
+            {/* Bottom U/V/W motor output leads */}
+            <line x1={-40} y1={46} x2={-40} y2={60} stroke="#dc2626" strokeWidth={2.5} />
+            <line x1={0} y1={46} x2={0} y2={60} stroke="#2563eb" strokeWidth={2.5} />
+            <line x1={40} y1={46} x2={40} y2={60} stroke="#eab308" strokeWidth={2.5} />
+            {/* Control leads */}
+            <line x1={62} y1={-20} x2={80} y2={-20} stroke="#16a34a" strokeWidth={2} />
+            <line x1={62} y1={20} x2={80} y2={20} stroke="#f97316" strokeWidth={2} />
+            <line x1={-80} y1={0} x2={-62} y2={0} stroke="#64748b" strokeWidth={2} />
+
+            {/* Chassis shadow & body */}
+            <rect x={-60} y={-44} width={124} height={92} rx={6} fill="#0f172a" opacity={0.22} />
+            <rect x={-62} y={-46} width={124} height={92} rx={6} fill="#1e293b" stroke={energized ? '#38bdf8' : '#475569'} strokeWidth={1.8} />
+            {/* Cooling vents top/bottom */}
+            {[-48, -36, -24, -12, 0, 12, 24, 36, 48].map((vx) => (
+              <line key={vx} x1={vx} y1={-42} x2={vx} y2={-36} stroke="#475569" strokeWidth={2} />
+            ))}
+            {/* Front keypad panel */}
+            <rect x={-48} y={-32} width={96} height={66} rx={4} fill="#0f172a" stroke="#334155" strokeWidth={1} />
+            {/* 7-Segment LED Display */}
+            <rect x={-38} y={-26} width={76} height={24} rx={2.5} fill="#020617" stroke="#1e293b" strokeWidth={1} />
+            <text x={0} y={-9} textAnchor="middle" fontSize={12} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={active ? '#ef4444' : energized ? '#f97316' : '#475569'}>
+              {simRunning ? (energized ? `${hz.toFixed(1)}Hz` : 'OFF') : `${(component.props.vfdFreqHz ?? 50).toFixed(1)}Hz`}
+            </text>
+            {/* Status LEDs */}
+            <circle cx={-32} cy={6} r={3} fill={active ? '#22c55e' : energized ? '#f59e0b' : '#475569'} />
+            <text x={-25} y={8.5} fontSize={6.5} fill="#94a3b8" fontFamily="IBM Plex Mono, monospace">RUN</text>
+            <circle cx={6} cy={6} r={3} fill={dir === 'ccw' ? '#f59e0b' : dir === 'cw' ? '#38bdf8' : '#475569'} />
+            <text x={13} y={8.5} fontSize={6.5} fill="#94a3b8" fontFamily="IBM Plex Mono, monospace">
+              {dir === 'ccw' ? 'REV' : 'FWD'}
+            </text>
+            {/* Tactile Keypad Buttons */}
+            <rect x={-36} y={16} width={22} height={11} rx={2} fill="#16a34a" />
+            <text x={-25} y={24} textAnchor="middle" fontSize={6} fontWeight={700} fill="#fff">RUN</text>
+            <rect x={-10} y={16} width={22} height={11} rx={2} fill="#dc2626" />
+            <text x={1} y={24} textAnchor="middle" fontSize={6} fontWeight={700} fill="#fff">STOP</text>
+            <rect x={16} y={16} width={22} height={11} rx={2} fill="#334155" />
+            <text x={27} y={24} textAnchor="middle" fontSize={6} fontWeight={700} fill="#e2e8f0">SET</text>
+          </g>
+        );
+      }
+
+      case 'servo_drive': {
+        const rpm = simRunning ? runtime?.rpm ?? 0 : component.props.targetRpm ?? 1500;
+        const active = simRunning && Boolean(runtime?.active);
+        return (
+          <g>
+            <line x1={-40} y1={-60} x2={-40} y2={-46} stroke="#b45309" strokeWidth={2.5} />
+            <line x1={0} y1={-60} x2={0} y2={-46} stroke="#0284c7" strokeWidth={2.5} />
+            <line x1={40} y1={-60} x2={40} y2={-46} stroke="#7c3aed" strokeWidth={2.5} />
+            <line x1={-60} y1={46} x2={-60} y2={60} stroke="#dc2626" strokeWidth={2.5} />
+            <line x1={-20} y1={46} x2={-20} y2={60} stroke="#2563eb" strokeWidth={2.5} />
+            <line x1={20} y1={46} x2={20} y2={60} stroke="#eab308" strokeWidth={2.5} />
+            <line x1={60} y1={46} x2={60} y2={60} stroke="#10b981" strokeWidth={2.5} />
+            <line x1={60} y1={-20} x2={80} y2={-20} stroke="#22c55e" strokeWidth={2} />
+            <line x1={60} y1={20} x2={80} y2={20} stroke="#f59e0b" strokeWidth={2} />
+
+            {/* Brushed Metallic Silver/Dark Servo Amp Body */}
+            <rect x={-60} y={-46} width={120} height={92} rx={5} fill="#cbd5e1" stroke={active ? '#0ea5e9' : '#475569'} strokeWidth={1.8} />
+            <rect x={-52} y={-40} width={104} height={80} rx={3} fill="#1e293b" />
+            <rect x={-42} y={-32} width={84} height={24} rx={2} fill="#020617" stroke="#38bdf8" strokeWidth={0.8} />
+            <text x={0} y={-16} textAnchor="middle" fontSize={10.5} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={active ? '#38bdf8' : energized ? '#fbbf24' : '#64748b'}>
+              {simRunning ? (active ? `${rpm} RPM` : energized ? 'READY' : 'OFF') : 'SERVO'}
+            </text>
+            {/* CN1/CN2 Encoder & I/O Connectors */}
+            <rect x={-40} y={2} width={28} height={28} rx={2} fill="#0f172a" stroke="#64748b" strokeWidth={1} />
+            <text x={-26} y={19} textAnchor="middle" fontSize={7} fontFamily="IBM Plex Mono, monospace" fill="#94a3b8">CN1</text>
+            <rect x={-4} y={2} width={28} height={28} rx={2} fill="#065f46" stroke="#10b981" strokeWidth={1} />
+            <text x={10} y={19} textAnchor="middle" fontSize={7} fontFamily="IBM Plex Mono, monospace" fill="#6ee7b7">ENC</text>
+            <circle cx={38} cy={10} r={4} fill={active ? '#22c55e' : energized ? '#f59e0b' : '#475569'} />
+            <text x={38} y={25} textAnchor="middle" fontSize={6.5} fontFamily="IBM Plex Mono, monospace" fill="#cbd5e1">SON</text>
+          </g>
+        );
+      }
+
+      case 'servo_motor': {
+        const rpm = simRunning ? runtime?.rpm ?? 0 : 0;
+        const spinning = simRunning && rpm > 8;
+        const dirClass = spinning ? (runtime?.direction === 'ccw' ? 'animate-motor-ccw' : 'animate-motor-cw') : '';
+        return (
+          <g>
+            <line x1={-60} y1={-40} x2={-38} y2={-22} stroke="#dc2626" strokeWidth={2.5} />
+            <line x1={-20} y1={-40} x2={-15} y2={-22} stroke="#2563eb" strokeWidth={2.5} />
+            <line x1={20} y1={-40} x2={15} y2={-22} stroke="#eab308" strokeWidth={2.5} />
+            <line x1={60} y1={-40} x2={38} y2={-22} stroke="#10b981" strokeWidth={2.5} />
+
+            {/* Square Flange Black Servo Body */}
+            <rect x={-48} y={-24} width={96} height={50} rx={6} fill="#0f172a" stroke={runtime?.fault ? '#ef4444' : active ? '#38bdf8' : '#334155'} strokeWidth={1.8} />
+            <rect x={-40} y={-18} width={80} height={38} rx={4} fill="#1e293b" />
+            {/* Rear Encoder Cap */}
+            <rect x={24} y={-14} width={16} height={30} rx={2} fill="#065f46" stroke="#10b981" strokeWidth={1} />
+            {/* Shaft / Rotor */}
+            <g style={{ transformOrigin: '-12px 1px' }} className={dirClass}>
+              <circle cx={-12} cy={1} r={14} fill="#0f172a" stroke="#64748b" strokeWidth={1.2} />
+              <line x1={-12} y1={-11} x2={-12} y2={13} stroke={active ? '#38bdf8' : '#94a3b8'} strokeWidth={2.5} />
+              <line x1={-24} y1={1} x2={0} y2={1} stroke={active ? '#38bdf8' : '#94a3b8'} strokeWidth={2.5} />
+              <circle cx={-12} cy={1} r={5} fill="#e2e8f0" />
+            </g>
+            {simRunning && (
+              <text x={0} y={36} textAnchor="middle" fontSize={7.5} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={runtime?.fault ? '#ef4444' : active ? '#0284c7' : '#64748b'}>
+                {runtime?.fault ? 'ENC FAULT' : `${rpm} RPM · ${runtime?.positionDeg ?? 0}°`}
+              </text>
+            )}
+          </g>
+        );
+      }
+
+      case 'stepper_driver': {
+        const micro = component.props.microsteps ?? 8;
+        const pulseHz = component.props.pulseFreqHz ?? 1600;
+        return (
+          <g>
+            <line x1={-60} y1={-60} x2={-60} y2={-46} stroke="#dc2626" strokeWidth={2.5} />
+            <line x1={-20} y1={-60} x2={-20} y2={-46} stroke="#0f172a" strokeWidth={2.5} />
+            <line x1={20} y1={-60} x2={20} y2={-46} stroke="#16a34a" strokeWidth={2} />
+            <line x1={60} y1={-60} x2={60} y2={-46} stroke="#f59e0b" strokeWidth={2} />
+            <line x1={62} y1={0} x2={80} y2={0} stroke="#38bdf8" strokeWidth={2} />
+            <line x1={-60} y1={46} x2={-60} y2={60} stroke="#0284c7" strokeWidth={2.5} />
+            <line x1={-20} y1={46} x2={-20} y2={60} stroke="#334155" strokeWidth={2.5} />
+            <line x1={20} y1={46} x2={20} y2={60} stroke="#16a34a" strokeWidth={2.5} />
+            <line x1={60} y1={46} x2={60} y2={60} stroke="#475569" strokeWidth={2.5} />
+
+            {/* Anodized Black Aluminum Heatsink Driver */}
+            <rect x={-64} y={-46} width={128} height={92} rx={5} fill="#09090b" stroke={active ? '#22c55e' : energized ? '#38bdf8' : '#3f3f46'} strokeWidth={1.8} />
+            {/* Heatsink fins */}
+            {[-54, -44, -34, 34, 44, 54].map((fx) => (
+              <line key={fx} x1={fx} y1={-40} x2={fx} y2={40} stroke="#27272a" strokeWidth={3} />
+            ))}
+            <rect x={-28} y={-36} width={56} height={72} rx={3} fill="#18181b" stroke="#3f3f46" strokeWidth={1} />
+            {/* DIP Switch Bank */}
+            <rect x={-20} y={-28} width={40} height={16} rx={2} fill="#dc2626" />
+            {[-14, -6, 2, 10].map((dx, i) => (
+              <rect key={dx} x={dx} y={i % 2 === 0 ? -25 : -20} width={5} height={7} rx={1} fill="#f8fafc" />
+            ))}
+            <text x={0} y={2} textAnchor="middle" fontSize={8.5} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill="#e2e8f0">
+              1/{micro} STEP
+            </text>
+            <text x={0} y={14} textAnchor="middle" fontSize={7} fontFamily="IBM Plex Mono, monospace" fill="#94a3b8">
+              {pulseHz} Hz
+            </text>
+            <circle cx={-12} cy={26} r={3.2} fill={energized ? '#22c55e' : '#475569'} />
+            <circle cx={12} cy={26} r={3.2} fill={active ? '#38bdf8' : '#475569'} />
+          </g>
+        );
+      }
+
+      case 'stepper_motor': {
+        const rpm = simRunning ? runtime?.rpm ?? 0 : 0;
+        const spinning = simRunning && rpm > 4;
+        const deg = runtime?.positionDeg ?? 0;
+        return (
+          <g>
+            <line x1={-60} y1={-40} x2={-36} y2={-22} stroke="#0284c7" strokeWidth={2.5} />
+            <line x1={-20} y1={-40} x2={-12} y2={-22} stroke="#334155" strokeWidth={2.5} />
+            <line x1={20} y1={-40} x2={12} y2={-22} stroke="#16a34a" strokeWidth={2.5} />
+            <line x1={60} y1={-40} x2={36} y2={-22} stroke="#475569" strokeWidth={2.5} />
+
+            {/* NEMA Stepper Laminated Square Stack */}
+            <rect x={-44} y={-24} width={88} height={50} rx={5} fill="#18181b" stroke={active ? '#22c55e' : energized ? '#38bdf8' : '#52525b'} strokeWidth={1.8} />
+            <rect x={-36} y={-16} width={72} height={34} rx={3} fill="#27272a" />
+            {/* 4 Corner Mounting Bolts */}
+            {[[-36, -16], [36, -16], [-36, 18], [36, 18]].map(([bx, by], idx) => (
+              <circle key={idx} cx={bx} cy={by} r={2.5} fill="#94a3b8" />
+            ))}
+            {/* Rotating Stepper Shaft following positionDeg or spinning */}
+            <g
+              style={{ transformOrigin: '0px 1px', transform: `rotate(${deg}deg)` }}
+              className={spinning ? (runtime?.direction === 'ccw' ? 'animate-motor-ccw' : 'animate-motor-cw') : ''}
+            >
+              <circle cx={0} cy={1} r={14} fill="#0f172a" stroke="#94a3b8" strokeWidth={1.2} />
+              <line x1={0} y1={-12} x2={0} y2={14} stroke={active ? '#4ade80' : '#cbd5e1'} strokeWidth={2.6} />
+              <circle cx={0} cy={1} r={4.5} fill="#e2e8f0" />
+            </g>
+            {simRunning && (
+              <text x={0} y={36} textAnchor="middle" fontSize={7.5} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={active ? '#16a34a' : '#64748b'}>
+                {rpm} RPM · {deg}° ({runtime?.stepCount ?? 0}st)
+              </text>
+            )}
+          </g>
+        );
+      }
+
+      case 'inductor_coil': {
+        const mh = component.props.inductanceMh ?? 10;
+        return (
+          <g>
+            <line x1={0} y1={-40} x2={0} y2={-22} stroke="#b45309" strokeWidth={2.5} />
+            <line x1={0} y1={22} x2={0} y2={40} stroke="#b45309" strokeWidth={2.5} />
+            {/* Laminated Silicon Steel Core */}
+            <rect x={-22} y={-22} width={44} height={44} rx={4} fill="#334155" stroke="#0f172a" strokeWidth={1.6} />
+            <rect x={-14} y={-14} width={28} height={28} rx={2} fill="#cbd5e1" stroke="#475569" strokeWidth={1} />
+            {/* Copper Windings */}
+            {[-9, -3, 3, 9].map((wy) => (
+              <rect key={wy} x={-18} y={wy - 2} width={36} height={4} rx={1.5} fill={energized ? '#f59e0b' : '#b45309'} stroke="#78350f" strokeWidth={0.6} />
+            ))}
+            <text x={0} y={32} textAnchor="middle" fontSize={7.5} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill="#b45309">
+              {mh}mH
+            </text>
+          </g>
+        );
+      }
+
       case 'heater_1ph':
       case 'heater_3ph': {
         const is3 = component.type === 'heater_3ph';
