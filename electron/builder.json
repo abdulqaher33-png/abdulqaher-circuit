@@ -28,14 +28,17 @@
         "arch": ["x64"]
       }
     ],
-    "icon": "../public/pwa-512x512.png"
+    "icon": "../public/icon.ico"
   },
   "nsis": {
     "oneClick": false,
     "allowToChangeInstallationDirectory": true,
     "createDesktopShortcut": true,
     "createStartMenuShortcut": true,
-    "shortcutName": "دائرة عبدالقاهر"
+    "shortcutName": "دائرة عبدالقاهر",
+    "installerIcon": "../public/icon.ico",
+    "uninstallerIcon": "../public/icon.ico",
+    "installerHeaderIcon": "../public/icon.ico"
   },
   "mac": {
     "target": ["dmg", "zip"],

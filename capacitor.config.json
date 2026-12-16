@@ -1,6 +1,6 @@
 {
   "appId": "com.abdulqaher.circuit",
-  "appName": "تصميم عبدالقاهر",
+  "appName": "دائرة عبدالقاهر",
   "webDir": "dist",
   "bundledWebRuntime": false,
   "server": {

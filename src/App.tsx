@@ -2625,6 +2625,7 @@ export default function App() {
                   onToggleHmiBit={handleToggleHmiBit}
                   onSetPlcAnalog={handleSetPlcAnalog}
                   onOpenHardwareModal={() => setHardwareModalOpen(true)}
+                  onOpenGooglePlayModal={() => setGooglePlayModalOpen(true)}
                 />
               </div>
 

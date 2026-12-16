@@ -49,6 +49,31 @@ jobs:
           key: ${{ runner.os }}-gradle-v2-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
           restore-keys: |
             ${{ runner.os }}-gradle-v2-
+      - name: Configure Gradle Maven Central Mirror
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat << 'EOF' > ~/.gradle/init.d/maven-mirror.gradle
+          def applyMirror = { RepositoryHandler repos ->
+              repos.all { ArtifactRepository repo ->
+                  if (repo instanceof MavenArtifactRepository) {
+                      def urlStr = repo.url.toString()
+                      if (urlStr.startsWith("https://repo.maven.apache.org/maven2") || urlStr.startsWith("https://repo1.maven.org/maven2")) {
+                          repo.setUrl("https://maven-central.storage-download.googleapis.com/maven2/")
+                      }
+                  }
+              }
+          }
+
+          gradle.allprojects { proj ->
+              applyMirror(proj.buildscript.repositories)
+              applyMirror(proj.repositories)
+          }
+
+          gradle.settingsEvaluated { settings ->
+              applyMirror(settings.pluginManagement.repositories)
+              applyMirror(settings.dependencyResolutionManagement.repositories)
+          }
+          EOF
       - name: Build Web Assets & Capacitor Android Project
         run: |
           npm install --legacy-peer-deps
@@ -57,6 +82,7 @@ jobs:
           rm -rf android
           npx cap add android
           npx cap sync android
+          node scripts/configure-android.js
       - name: Compile Android Debug APK
         working-directory: android
         run: |
@@ -64,8 +90,8 @@ jobs:
           ./gradlew assembleDebug --no-daemon --refresh-dependencies || ./gradlew assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
         with:
-          name: abdulqaher-android-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: daera-abdulqaher-android-apk
+          path: android/app/build/outputs/apk/debug/*.apk
 
   build-ios-ipa:
     name: Build iOS App Archive (iPhone / iPad)

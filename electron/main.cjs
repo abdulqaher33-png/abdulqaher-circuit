@@ -59,8 +59,11 @@ async function createWindow() {
   const { srv, port } = await startStaticServer(distDir);
   server = srv;
 
-  const iconPath = fs.existsSync(path.join(distDir, 'pwa-512x512.png'))
-    ? path.join(distDir, 'pwa-512x512.png')
+  const iconFile = process.platform === 'win32' ? 'icon.ico' : 'pwa-512x512.png';
+  const iconPath = fs.existsSync(path.join(distDir, iconFile))
+    ? path.join(distDir, iconFile)
+    : fs.existsSync(path.join(__dirname, '..', 'public', iconFile))
+    ? path.join(__dirname, '..', 'public', iconFile)
     : path.join(__dirname, '..', 'public', 'pwa-512x512.png');
 
   Menu.setApplicationMenu(null);

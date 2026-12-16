@@ -116,15 +116,38 @@ export const GooglePlayPublishModal: React.FC<GooglePlayPublishModalProps> = ({ 
             </div>
           </div>
 
-          {/* Tips */}
-          <div className="rounded-xl bg-slate-950 p-4 border border-slate-800 space-y-2">
-            <h4 className="font-semibold text-slate-200 text-xs uppercase tracking-wider">مستندات وأصول التطبيق المتوفرة:</h4>
+          {/* Store Listing Descriptions */}
+          <div className="rounded-xl bg-slate-950 p-4 border border-slate-800 space-y-3">
+            <h4 className="font-semibold text-slate-200 text-xs uppercase tracking-wider">مستندات ونصوص المتجر الجاهزة (Google Play):</h4>
             <ul className="text-xs text-slate-400 space-y-1 list-disc list-inside">
-              <li>اسم التطبيق: <strong>دائرة عبدالقاهر</strong></li>
-              <li>اسم الحزمة المقترح (Package ID): <code className="text-slate-300 font-mono">com.abdulqaher.circuitsimulator</code></li>
-              <li>أيقونات التطبيق متوفرة بأحجام 192x192 و 512x512 و Maskable Icon.</li>
+              <li>اسم التطبيق: <strong>دائرة عبدالقاهر — Abdulqaher Circuit</strong></li>
+              <li>معرف الحزمة (Package ID): <code className="text-slate-300 font-mono">com.abdulqaher.circuit</code></li>
+              <li>أيقونات التطبيق متوفرة بأحجام 192x192 و 512x512 و Maskable Icon و Android mipmap.</li>
               <li>يدعم الاتصال الآمن (HTTPS) والمحاكاة الكاملة للدوائر و PLC والتحكم.</li>
             </ul>
+
+            <div className="pt-2 border-t border-slate-800 space-y-2 text-xs">
+              <div>
+                <div className="font-semibold text-emerald-400 mb-1">الوصف القصير (Short Description):</div>
+                <p className="p-2.5 rounded-lg bg-slate-900 border border-slate-800 text-slate-200 leading-relaxed select-all">
+                  التطبيق الهندسي الأول في الكهرباء، التحكم الآلي، PLC، والتكييف والتبريد.
+                </p>
+              </div>
+              <div>
+                <div className="font-semibold text-sky-400 mb-1">الوصف التفصيلي (Full Description):</div>
+                <p className="p-2.5 rounded-lg bg-slate-900 border border-slate-800 text-slate-300 leading-relaxed whitespace-pre-line select-all">
+                  {`دائرة عبدالقاهر (Abdulqaher Circuit) هو التطبيق الهندسي والتعليمي الشامل لكل مهندس ميكاترونكس، فني، ودارس في مجالات الكهرباء والتحكم الآلي الصناعي.
+
+يتيح لك التطبيق تصميم ومحاكاة الدوائر الكهربائية، وأنظمة الهيدروليك والنيوماتيك، وبرمجة وحدات الـ PLC (مثل سيمنز، شنايدر، ABB، ودلتا) باستخدام لغات Ladder و FBD و ST. كما يغطي التطبيق قطاع التكييف والتبريد وأنظمة الثلاجات التجارية والمنزلية.
+
+المميزات والأدوات المتاحة:
+• حاسبة مهندس وحاسبة كهربائي متقدمة لحساب الأحمال، الكابلات، وتيارات المحركات.
+• حاسبة تكييف وتبريد لتصميم دورات التبريد وموازنة الأحمال الحرارية.
+• محاكاة حية لعناصر الميكاترونكس والمحركات والنيوماتيك والهيدروليك.
+• دعم واجهات التشغيل HMI ومحاكاة اللوحات الكهربائية.`}
+                </p>
+              </div>
+            </div>
           </div>
         </div>
 

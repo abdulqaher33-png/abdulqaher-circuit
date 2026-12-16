@@ -2090,6 +2090,7 @@ void loop() {
             <option value="schneider_m221">Schneider M221</option>
             <option value="delta_dvp_fx">Delta / FX3U</option>
             <option value="ab_micro850">Allen-Bradley Micro850</option>
+            <option value="abb_ac500">ABB AC500 PLC</option>
           </select>
         </div>
 
