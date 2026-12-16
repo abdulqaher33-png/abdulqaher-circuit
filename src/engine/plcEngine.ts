@@ -67,6 +67,14 @@ export const PLC_BRAND_INFO: Record<PlcBrandId, PlcBrandInfo> = {
     inLabels: ['I1', 'I2', 'I3', 'I4', 'I5', 'I6'],
     outLabels: ['Q1', 'Q2', 'Q3', 'Q4'],
   },
+  abb_ac500: {
+    id: 'abb_ac500',
+    nameAr: 'إيه بي بي ABB AC500 / AC500-eCo PLC',
+    modelCode: 'ABB AC500 PLC',
+    accentHex: '#ef4444',
+    inLabels: ['DI0', 'DI1', 'DI2', 'DI3', 'DI4', 'DI5'],
+    outLabels: ['DO0', 'DO1', 'DO2', 'DO3'],
+  },
 };
 
 export const SIEMENS_12DO_OUT_LABELS = [

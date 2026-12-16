@@ -27,6 +27,7 @@ import {
   CheckCircle2,
   Network,
   Cpu as CpuIcon,
+  Smartphone,
 } from 'lucide-react';
 import { COMPONENT_CATALOG } from '../data/componentCatalog';
 import { DISTINCT_WIRE_OPTIONS } from '../data/wireColors';
@@ -112,6 +113,7 @@ interface PropertiesPanelProps {
   onToggleHmiBit?: (bit: string) => void;
   onSetPlcAnalog?: (plcId: string, val: number) => void;
   onOpenHardwareModal?: () => void;
+  onOpenGooglePlayModal?: () => void;
 }
 
 export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
@@ -138,6 +140,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
   onToggleHmiBit,
   onSetPlcAnalog,
   onOpenHardwareModal,
+  onOpenGooglePlayModal,
 }) => {
   const runtime = selectedComponent ? simState.components[selectedComponent.id] : undefined;
   const def = selectedComponent ? COMPONENT_CATALOG[selectedComponent.type] : undefined;
@@ -526,6 +529,27 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                 <span className="font-mono tabular-nums" dir="ltr">967734971701</span>
               </div>
             </div>
+          </div>
+
+          {/* 5. Google Play Publishing */}
+          <div className="p-3 rounded-xl border border-emerald-500/30 bg-emerald-950/10 dark:bg-emerald-950/20 space-y-2">
+            <div className="font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5 text-xs">
+              <Smartphone className="w-4 h-4 text-emerald-500" />
+              <span>النشر على جوجل بلاي (Google Play)</span>
+            </div>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+              التطبيق جاهز كـ PWA مع جميع متطلبات المتجر. انقر أدناه لعرض خطوات التغليف والنشر كحزمة Android الرسمية.
+            </p>
+            {onOpenGooglePlayModal && (
+              <button
+                type="button"
+                onClick={onOpenGooglePlayModal}
+                className="w-full py-2 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs text-center cursor-pointer flex items-center justify-center gap-1.5 transition"
+              >
+                <Smartphone className="w-3.5 h-3.5" />
+                <span>دليل ونشر Google Play</span>
+              </button>
+            )}
           </div>
         </div>
       ) : (
@@ -2536,6 +2560,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                         <option value="delta_dvp_fx">Delta / FX3U</option>
                         <option value="ab_micro850">Allen-Bradley Micro850</option>
                         <option value="eaton_easy">Eaton easyE4</option>
+                        <option value="abb_ac500">ABB AC500 PLC</option>
                       </select>
                     </div>
 

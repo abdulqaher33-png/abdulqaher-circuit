@@ -321,7 +321,7 @@ export const PlcNetworksEditor: React.FC<PlcNetworksEditorProps> = ({
     : undefined;
 
   return (
-    <div className="flex flex-col flex-1 min-h-0">
+    <div className="flex flex-col flex-1 min-h-0 overflow-y-auto scroll-smooth">
       {/* SELECTED ELEMENT INSPECTOR BAR */}
       {selectedRungObj && selectedNode && (
         <div className="px-3 py-2 bg-slate-900/95 border-b border-sky-500/40 flex flex-wrap items-center gap-2 text-xs shrink-0">

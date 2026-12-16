@@ -167,7 +167,7 @@ export const PlcTagsTable: React.FC<PlcTagsTableProps> = ({
   const counterCount = tags.filter((t) => t.type === 'Counter').length;
 
   return (
-    <div className="p-4 max-w-6xl mx-auto space-y-4">
+    <div className="p-4 sm:p-6 max-w-6xl mx-auto space-y-4 overflow-y-auto scroll-smooth">
       {/* Header */}
       <div className="flex items-center justify-between border-b border-slate-800 pb-3 flex-wrap gap-2">
         <div>

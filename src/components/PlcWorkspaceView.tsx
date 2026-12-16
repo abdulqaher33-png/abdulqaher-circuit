@@ -3268,7 +3268,7 @@ void loop() {
                   value={draftProg.stCode}
                   onChange={(e) => setDraftProg({ ...draftProg, stCode: e.target.value })}
                   spellCheck={false}
-                  className="flex-1 min-h-[260px] w-full p-3 rounded-xl bg-slate-900 border border-slate-800 font-mono text-xs text-slate-100 focus:outline-none focus:border-sky-500"
+                  className="w-full h-[500px] min-h-[450px] p-4 rounded-xl bg-slate-900 border border-slate-800 font-mono text-xs text-slate-100 focus:outline-none focus:border-sky-500 shadow-inner resize-y"
                 />
                 {!stValidation.ok && (
                   <div className="p-2 rounded-lg bg-rose-950/50 border border-rose-800 text-rose-300 text-xs">

@@ -54,6 +54,7 @@ import { BomModal, ExportModal, GuideModal, TemplatesModal } from './components/
 import { PlcIdeModal } from './components/PlcIdeModal';
 import { PlcWorkspaceView } from './components/PlcWorkspaceView';
 import { PlcHardwareConnectionModal } from './components/PlcHardwareConnectionModal';
+import { GooglePlayPublishModal } from './components/GooglePlayPublishModal';
 import { useMobileBackButton } from './hooks/useMobileBackButton';
 import { getDefaultPlcProgram } from './engine/plcEngine';
 import { PlcBrandId, PlcProgram } from './types/plc';
@@ -183,6 +184,7 @@ export default function App() {
   const [plcIdeOpen, setPlcIdeOpen] = useState<boolean>(false);
   const [plcIdeCompId, setPlcIdeCompId] = useState<string | null>(null);
   const [hardwareModalOpen, setHardwareModalOpen] = useState<boolean>(false);
+  const [googlePlayModalOpen, setGooglePlayModalOpen] = useState<boolean>(false);
   const [plcDropPromptComp, setPlcDropPromptComp] = useState<CircuitComponent | null>(null);
   const [videoModalOpen, setVideoModalOpen] = useState<boolean>(false);
   const [isRecordingVideo, setIsRecordingVideo] = useState<boolean>(false);
@@ -3042,6 +3044,11 @@ export default function App() {
           </div>
         </div>
       )}
+      {/* Google Play Publishing Guide Modal */}
+      <GooglePlayPublishModal
+        isOpen={googlePlayModalOpen}
+        onClose={() => setGooglePlayModalOpen(false)}
+      />
     </div>
   );
 }

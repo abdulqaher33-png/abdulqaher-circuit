@@ -6,7 +6,8 @@ export type PlcBrandId =
   | 'schneider_m221'
   | 'delta_dvp_fx'
   | 'ab_micro850'
-  | 'eaton_easy';
+  | 'eaton_easy'
+  | 'abb_ac500';
 
 export type LadderContactKind = 'NO' | 'NC' | 'P_EDGE' | 'GT_AI' | 'LT_AI' | 'TIMER_Q' | 'CTR_Q';
 export type LadderCoilKind = 'COIL' | 'SET' | 'RESET' | 'TON' | 'TOF' | 'CTU' | 'CTR_RESET';
