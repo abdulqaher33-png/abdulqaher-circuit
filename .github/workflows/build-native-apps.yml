@@ -40,6 +40,15 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '21'
+      - name: Cache Gradle Packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-v2-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-v2-
       - name: Build Web Assets & Capacitor Android Project
         run: |
           npm install --legacy-peer-deps
@@ -52,7 +61,7 @@ jobs:
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleDebug --no-daemon --refresh-dependencies || ./gradlew assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
         with:
           name: abdulqaher-android-apk
