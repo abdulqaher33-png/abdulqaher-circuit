@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   RotateCw,
   Trash2,
@@ -18,6 +18,15 @@ import {
   Code2,
   Sparkles,
   Sliders,
+  Settings,
+  User,
+  Usb,
+  Radio,
+  Mail,
+  Phone,
+  CheckCircle2,
+  Network,
+  Cpu as CpuIcon,
 } from 'lucide-react';
 import { COMPONENT_CATALOG } from '../data/componentCatalog';
 import { DISTINCT_WIRE_OPTIONS } from '../data/wireColors';
@@ -32,6 +41,51 @@ function rtModeLabel(mode?: 'cool' | 'defrost') {
     return { txt: 'إذابة الصقيع (Defrost)', cls: 'text-amber-600 dark:text-amber-400' };
   }
   return { txt: 'تبريد (Cooling)', cls: 'text-sky-600 dark:text-sky-400' };
+}
+
+export type ConnectionMethod = 'simulation' | 'usb' | 'tcp';
+
+export interface AppSettings {
+  userName: string;
+  autoSave: boolean;
+  promptOnPlcDrop: boolean;
+  connectionMethod: ConnectionMethod;
+  usbBaudRate: number;
+  tcpHost: string;
+  tcpPort: number;
+  hardwareConnected: boolean;
+}
+
+const APP_SETTINGS_STORAGE_KEY = 'abdulqaher_app_settings_v1';
+
+export const DEFAULT_APP_SETTINGS: AppSettings = {
+  userName: 'عبدالقاهر',
+  autoSave: true,
+  promptOnPlcDrop: true,
+  connectionMethod: 'simulation',
+  usbBaudRate: 9600,
+  tcpHost: '192.168.0.1',
+  tcpPort: 502,
+  hardwareConnected: false,
+};
+
+export function loadAppSettings(): AppSettings {
+  try {
+    const raw = localStorage.getItem(APP_SETTINGS_STORAGE_KEY);
+    if (!raw) return { ...DEFAULT_APP_SETTINGS };
+    return { ...DEFAULT_APP_SETTINGS, ...(JSON.parse(raw) as Partial<AppSettings>) };
+  } catch {
+    return { ...DEFAULT_APP_SETTINGS };
+  }
+}
+
+export function saveAppSettings(next: AppSettings): void {
+  try {
+    localStorage.setItem(APP_SETTINGS_STORAGE_KEY, JSON.stringify(next));
+    window.dispatchEvent(new CustomEvent('abdulqaher:settings-changed', { detail: next }));
+  } catch {
+    // ignore storage quota errors
+  }
 }
 
 interface PropertiesPanelProps {
@@ -57,6 +111,7 @@ interface PropertiesPanelProps {
   onOpenPlcIde?: (compId: string) => void;
   onToggleHmiBit?: (bit: string) => void;
   onSetPlcAnalog?: (plcId: string, val: number) => void;
+  onOpenHardwareModal?: () => void;
 }
 
 export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
@@ -82,9 +137,23 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
   onOpenPlcIde,
   onToggleHmiBit,
   onSetPlcAnalog,
+  onOpenHardwareModal,
 }) => {
   const runtime = selectedComponent ? simState.components[selectedComponent.id] : undefined;
   const def = selectedComponent ? COMPONENT_CATALOG[selectedComponent.type] : undefined;
+  const [activePanelTab, setActivePanelTab] = useState<'properties' | 'settings'>('properties');
+  const [appSettings, setAppSettings] = useState<AppSettings>(() => loadAppSettings());
+  const [savedNotice, setSavedNotice] = useState(false);
+
+  const updateAppSettings = (patch: Partial<AppSettings>) => {
+    setAppSettings((prev) => {
+      const next = { ...prev, ...patch };
+      saveAppSettings(next);
+      return next;
+    });
+    setSavedNotice(true);
+    window.setTimeout(() => setSavedNotice(false), 1800);
+  };
 
   // Live simulation summary
   const activeMotors = components.filter(
@@ -141,8 +210,327 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
         )}
       </div>
 
-      {/* Live Simulation Diagnostics Banner */}
-      {simState.running && (
+      {/* Tab Switcher: Properties | Settings */}
+      <div className="grid grid-cols-2 p-1.5 bg-slate-100 dark:bg-slate-950 border-b border-slate-200 dark:border-slate-800 shrink-0 text-xs font-semibold gap-1">
+        <button
+          type="button"
+          onClick={() => setActivePanelTab('properties')}
+          className={`py-1.5 rounded-md transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+            activePanelTab === 'properties'
+              ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-xs'
+              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+          }`}
+        >
+          <Sliders className="w-3.5 h-3.5" />
+          <span>الخصائص</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setActivePanelTab('settings')}
+          className={`py-1.5 rounded-md transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
+            activePanelTab === 'settings'
+              ? 'bg-white dark:bg-slate-800 text-sky-700 dark:text-sky-300 shadow-xs'
+              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+          }`}
+        >
+          <Settings className="w-3.5 h-3.5" />
+          <span>الإعدادات</span>
+        </button>
+      </div>
+
+      {activePanelTab === 'settings' ? (
+        <div className="flex-1 overflow-y-auto p-3.5 space-y-3.5 text-xs">
+          <div className="border-b border-slate-200 dark:border-slate-800 pb-2.5 flex items-center justify-between gap-2">
+            <div>
+              <h3 className="text-xs font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                <Settings className="w-3.5 h-3.5 text-sky-600" />
+                <span>إعدادات النظام والاتصال</span>
+              </h3>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                تُحفظ التغييرات تلقائياً في الذاكرة المحلية.
+              </p>
+            </div>
+            {savedNotice && (
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold shrink-0">
+                <CheckCircle2 className="w-3 h-3" />
+                تم الحفظ
+              </span>
+            )}
+          </div>
+
+          {/* 1. User Settings */}
+          <div className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/40 space-y-2.5">
+            <div className="font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5 text-xs">
+              <User className="w-4 h-4 text-sky-600" />
+              <span>إعدادات المستخدم</span>
+            </div>
+            <div className="space-y-2">
+              <div>
+                <label className="block text-[11px] text-slate-500 dark:text-slate-400 mb-1">
+                  اسم المهندس / المستخدم:
+                </label>
+                <input
+                  type="text"
+                  value={appSettings.userName}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    updateAppSettings({ userName: val });
+                    onProjectMetaChange(projectName, val);
+                  }}
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 text-xs"
+                  placeholder="أدخل اسم المستخدم..."
+                />
+              </div>
+
+              <label className="flex items-center justify-between gap-2 cursor-pointer py-1">
+                <span className="text-[11px] text-slate-700 dark:text-slate-300">
+                  تفعيل الحفظ التلقائي للمشاريع
+                </span>
+                <input
+                  type="checkbox"
+                  checked={appSettings.autoSave}
+                  onChange={(e) => updateAppSettings({ autoSave: e.target.checked })}
+                  className="accent-sky-600 w-3.5 h-3.5 cursor-pointer"
+                />
+              </label>
+
+              <label className="flex items-center justify-between gap-2 cursor-pointer py-1">
+                <span className="text-[11px] text-slate-700 dark:text-slate-300">
+                  سؤال الانتقال لمحرر PLC عند إضافته
+                </span>
+                <input
+                  type="checkbox"
+                  checked={appSettings.promptOnPlcDrop}
+                  onChange={(e) => updateAppSettings({ promptOnPlcDrop: e.target.checked })}
+                  className="accent-sky-600 w-3.5 h-3.5 cursor-pointer"
+                />
+              </label>
+            </div>
+          </div>
+
+          {/* 2. Connection Method */}
+          <div className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/40 space-y-2.5">
+            <div className="font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5 text-xs">
+              <Radio className="w-4 h-4 text-amber-500" />
+              <span>طريقة الربط (Connection Method)</span>
+            </div>
+
+            <div className="grid grid-cols-3 gap-1.5">
+              {(
+                [
+                  { id: 'simulation', label: 'محاكاة', icon: CpuIcon },
+                  { id: 'usb', label: 'USB', icon: Usb },
+                  { id: 'tcp', label: 'TCP/IP', icon: Network },
+                ] as const
+              ).map((m) => {
+                const Icon = m.icon;
+                const active = appSettings.connectionMethod === m.id;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() =>
+                      updateAppSettings({
+                        connectionMethod: m.id,
+                        hardwareConnected: m.id === 'simulation' ? false : appSettings.hardwareConnected,
+                      })
+                    }
+                    className={`py-2 px-1.5 rounded-lg border text-[11px] font-bold flex flex-col items-center gap-1 cursor-pointer transition-all ${
+                      active
+                        ? 'bg-sky-600 text-white border-sky-500 shadow-xs'
+                        : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-sky-400'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5" />
+                    <span>{m.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {appSettings.connectionMethod === 'usb' && (
+              <div className="pt-1 space-y-1.5">
+                <label className="block text-[11px] text-slate-500 dark:text-slate-400">
+                  سرعة المنفذ التسلسلي (Baud Rate):
+                </label>
+                <select
+                  value={appSettings.usbBaudRate}
+                  onChange={(e) => updateAppSettings({ usbBaudRate: Number(e.target.value) })}
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 font-mono text-xs"
+                >
+                  <option value={9600}>9600 bps (Standard PLC / Arduino)</option>
+                  <option value={19200}>19200 bps (Modbus RTU)</option>
+                  <option value={38400}>38400 bps</option>
+                  <option value={115200}>115200 bps (High Speed)</option>
+                </select>
+              </div>
+            )}
+
+            {appSettings.connectionMethod === 'tcp' && (
+              <div className="pt-1 grid grid-cols-3 gap-2">
+                <div className="col-span-2">
+                  <label className="block text-[10px] text-slate-500 dark:text-slate-400 mb-0.5">
+                    عنوان IP (PROFINET / Modbus):
+                  </label>
+                  <input
+                    type="text"
+                    dir="ltr"
+                    value={appSettings.tcpHost}
+                    onChange={(e) => updateAppSettings({ tcpHost: e.target.value })}
+                    className="w-full px-2 py-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] text-slate-500 dark:text-slate-400 mb-0.5">
+                    المنفذ (Port):
+                  </label>
+                  <input
+                    type="number"
+                    dir="ltr"
+                    value={appSettings.tcpPort}
+                    onChange={(e) => updateAppSettings({ tcpPort: Number(e.target.value) || 502 })}
+                    className="w-full px-2 py-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 font-mono text-xs"
+                  />
+                </div>
+              </div>
+            )}
+
+            {appSettings.connectionMethod === 'simulation' && (
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                يعمل النظام عبر محرك المحاكاة الافتراضي PLC-SIM لاختبار المخططات دون الحاجة لجهاز فعلي.
+              </p>
+            )}
+          </div>
+
+          {/* 3. Device Connection */}
+          <div className="p-3 rounded-xl border border-sky-500/30 bg-sky-950/10 dark:bg-sky-950/20 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5 text-xs">
+                <Usb className="w-4 h-4 text-emerald-600" />
+                <span>ربط الأجهزة (PLC & Arduino)</span>
+              </div>
+              <span
+                className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold ${
+                  appSettings.hardwareConnected
+                    ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 border border-emerald-500/40'
+                    : simState.running
+                    ? 'bg-sky-100 dark:bg-sky-950 text-sky-700 dark:text-sky-300 border border-sky-500/40'
+                    : 'bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
+                }`}
+              >
+                {appSettings.hardwareConnected
+                  ? 'ONLINE'
+                  : simState.running
+                  ? 'SIMULATION'
+                  : 'OFFLINE'}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 pt-0.5">
+              <button
+                type="button"
+                onClick={() => {
+                  if (appSettings.connectionMethod === 'tcp') {
+                    updateAppSettings({ hardwareConnected: !appSettings.hardwareConnected });
+                    return;
+                  }
+                  if (onOpenHardwareModal) {
+                    onOpenHardwareModal();
+                  } else {
+                    void (async () => {
+                      if (!('serial' in navigator)) {
+                        alert('المتصفح لا يدعم Web Serial API.');
+                        return;
+                      }
+                      try {
+                        const port = await (navigator as unknown as { serial: { requestPort: () => Promise<any> } }).serial.requestPort();
+                        await port.open({ baudRate: appSettings.usbBaudRate });
+                        updateAppSettings({ hardwareConnected: true });
+                        alert('تم الاتصال بنجاح بالمنفذ التسلسلي USB.');
+                        port.close();
+                      } catch {
+                        alert('تعذر الاتصال بالمنفذ.');
+                      }
+                    })();
+                  }
+                }}
+                className="py-2 px-3 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs text-center cursor-pointer flex items-center justify-center gap-1"
+              >
+                <Usb className="w-3.5 h-3.5" />
+                <span>
+                  {appSettings.connectionMethod === 'tcp'
+                    ? appSettings.hardwareConnected
+                      ? 'قطع TCP'
+                      : 'ربط TCP'
+                    : 'اتصال USB'}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const plcComp = components.find((c) => c.props?.plcProgram);
+                  if (!plcComp || !plcComp.props?.plcProgram) {
+                    alert('لا توجد وحدة PLC معتمدة في المخطط.');
+                    return;
+                  }
+                  const stCode = plcComp.props.plcProgram.stCode || '';
+                  const blob = new Blob([stCode], { type: 'text/plain;charset=utf-8' });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = `${plcComp.tag}_hardware.st`;
+                  a.click();
+                  URL.revokeObjectURL(url);
+                  alert('تم تصدير كود الـ PLC للتحميل على الجهاز الحقيقي.');
+                }}
+                className="py-2 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs text-center cursor-pointer flex items-center justify-center gap-1"
+              >
+                <span>تحميل الكود</span>
+              </button>
+            </div>
+
+            {onOpenHardwareModal && (
+              <button
+                type="button"
+                onClick={onOpenHardwareModal}
+                className="w-full py-1.5 px-3 rounded-lg border border-sky-500/40 hover:bg-sky-500/10 text-sky-600 dark:text-sky-400 font-semibold text-[11px] text-center cursor-pointer transition-colors"
+              >
+                فتح تيرمينال الربط المتقدم (USB / Terminal)
+              </button>
+            )}
+          </div>
+
+          {/* 4. Owner Info */}
+          <div className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/40 space-y-2">
+            <div className="font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5 text-xs">
+              <User className="w-4 h-4 text-teal-600" />
+              <span>بيانات المالك</span>
+            </div>
+            <div className="space-y-1.5 text-[11px] text-slate-600 dark:text-slate-300">
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-400">مالك التطبيق:</span>
+                <span className="font-bold text-slate-900 dark:text-slate-100">عبدالقاهر أحمد علي محمد</span>
+              </div>
+              <div className="flex justify-between items-center gap-2">
+                <span className="text-slate-400 flex items-center gap-1">
+                  <Mail className="w-3 h-3" /> البريد:
+                </span>
+                <a href="mailto:abdulqaher33@gmail.com" className="font-mono text-sky-600 dark:text-sky-400 hover:underline">
+                  abdulqaher33@gmail.com
+                </a>
+              </div>
+              <div className="flex justify-between items-center gap-2">
+                <span className="text-slate-400 flex items-center gap-1">
+                  <Phone className="w-3 h-3" /> الهاتف:
+                </span>
+                <span className="font-mono tabular-nums" dir="ltr">967734971701</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div className="flex-1 overflow-y-auto">
+          {simState.running && (
         <div className="p-3.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/60 space-y-2">
           <div className="flex items-center justify-between text-xs">
             <span className="font-semibold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
@@ -2814,6 +3202,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
               </div>
             )}
           </div>
+        </div>
+      )}
         </div>
       )}
     </aside>

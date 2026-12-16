@@ -18,9 +18,37 @@ import {
   SplitSquareVertical,
   Square,
   Trash2,
+  Usb,
   Workflow,
   Zap,
+  Glasses,
+  Folder,
+  FolderOpen,
+  FileCode,
+  Settings,
+  Search,
+  Save,
+  Upload,
+  HardDrive,
+  Table,
+  Binary,
+  Sliders,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Info,
+  Activity,
+  Check,
+  FileText,
+  LayoutGrid,
+  SlidersHorizontal,
+  User,
+  Radio,
+  Network,
+  FileUp,
+  FileDown,
 } from 'lucide-react';
+import { AppSettings, loadAppSettings, saveAppSettings } from './PropertiesPanel';
 import {
   FbdBlock,
   FbdBlockType,
@@ -29,7 +57,10 @@ import {
   LadderContactKind,
   LadderRung,
   PlcBrandId,
+  PlcDiagnosticMessage,
   PlcProgram,
+  PlcRuntimeMemory,
+  PlcTag,
 } from '../types/plc';
 import {
   CircuitComponent,
@@ -45,12 +76,26 @@ import {
   PLC_BRAND_INFO,
   PLC_PROGRAM_PRESETS,
   clonePlcProgram,
+  executePlcScan,
+  extractBaseKey,
   getDefaultPlcProgram,
   getPlcBrandOutLabels,
   inferBrandFromType,
   normalizePlcAddress,
+  validatePlcNetworks,
   validatePlcStCode,
 } from '../engine/plcEngine';
+import {
+  DEFAULT_PLC_TAGS,
+  clonePlcTags,
+  exportPlcProjectJson,
+  loadPlcEditorStorage,
+  parseImportedPlcJson,
+  resetPlcEditorStorage,
+  savePlcEditorStorage,
+} from '../engine/plcProgramStorage';
+import { PlcTagsTable, isTagToggleable } from './PlcTagsTable';
+import { PlcNetworksEditor, SelectedLadderNode } from './PlcNetworksEditor';
 import {
   ComponentVisualStyle,
   EditorTool,
@@ -90,6 +135,9 @@ export interface PlcSplitCanvasBridge {
 }
 
 interface PlcWorkspaceViewProps {
+  projectName?: string;
+  authorName?: string;
+  onProjectMetaChange?: (name: string, author: string) => void;
   components: CircuitComponent[];
   wires: CircuitWire[];
   simState: SimulationState;
@@ -110,169 +158,553 @@ interface PlcWorkspaceViewProps {
   onAddPlcComponent: (type: ComponentType) => void;
   onAutoPowerPlc?: (plcId: string) => void;
   onSwitchTo2d: () => void;
+  onOpenHardwareModal?: () => void;
+  onRegisterBackStep?: (fn: (() => boolean) | null) => void;
 }
-
-type SelectedLadderNode =
-  | { rungId: string; section: 'main' | 'or'; contactId: string }
-  | { rungId: string; section: 'coil' };
-
-const CONTACT_LABELS: Record<LadderContactKind, string> = {
-  NO: 'تلامس مفتوح NO (—| |—)',
-  NC: 'تلامس مغلق NC (—|/|—)',
-  P_EDGE: 'جبهة صاعدة P_Trig (—|P|—)',
-  TIMER_Q: 'تلامس مؤقت T.Q (—|T|—)',
-  CTR_Q: 'تلامس عداد C.Q (—|C|—)',
-  GT_AI: 'مقارنة أكبر AI >',
-  LT_AI: 'مقارنة أصغر AI <',
-};
-
-const COIL_LABELS: Record<LadderCoilKind, string> = {
-  COIL: 'ملف خرج —( )—',
-  SET: 'تثبيت —(S)—',
-  RESET: 'إلغاء تثبيت —(R)—',
-  TON: 'تايمر تأخير تشغيل [TON]',
-  TOF: 'تايمر تأخير إيقاف [TOF]',
-  CTU: 'عداد تصاعدي [CTU]',
-  CTR_RESET: 'تصفير العداد [C_RST]',
-};
 
 const FBD_TYPES: FbdBlockType[] = ['AND', 'OR', 'XOR', 'NOT', 'SR', 'TON', 'TOF', 'CTU'];
 
-function ClassicContactSvg({
-  kind,
-  wireInHot,
-  wireOutHot,
-  classicSheet,
+// 1. TIA Portal Device Configuration View (Siemens S7-1200 CPU 1214C DC/DC/DC)
+function TiaDeviceConfigurationView({
+  brandInfo,
+  isCpuRun,
+  isRunning,
+  plcMem,
+  forcedMap,
+  onToggleForcedInput,
+  activeComp,
+  simState,
 }: {
-  kind: LadderContactKind;
-  wireInHot: boolean;
-  wireOutHot: boolean;
-  classicSheet: boolean;
+  brandInfo: (typeof PLC_BRAND_INFO)[PlcBrandId];
+  isCpuRun: boolean;
+  isRunning: boolean;
+  plcMem?: {
+    inputs: Record<string, boolean>;
+    outputs: Record<string, boolean>;
+    words: Record<string, number>;
+  };
+  forcedMap: Record<string, boolean>;
+  onToggleForcedInput: (plcId: string, channelKey: string) => void;
+  activeComp: CircuitComponent;
+  simState: SimulationState;
 }) {
-  const passColor = classicSheet ? '#dc2626' : '#10b981';
-  const deadColor = classicSheet ? '#334155' : '#64748b';
-  const leftStroke = wireInHot ? passColor : deadColor;
-  const rightStroke = wireOutHot ? passColor : deadColor;
-  const plateStroke = wireOutHot ? passColor : wireInHot ? (classicSheet ? '#0f172a' : '#cbd5e1') : deadColor;
-
   return (
-    <svg viewBox="0 0 64 30" className="w-16 h-7 shrink-0">
-      {/* Left lead */}
-      <line x1={0} y1={15} x2={21} y2={15} stroke={leftStroke} strokeWidth={2.4} />
-      {/* Right lead */}
-      <line x1={43} y1={15} x2={64} y2={15} stroke={rightStroke} strokeWidth={2.4} />
-      {/* Classic IEC / Ladder contact vertical bars */}
-      <line x1={21} y1={4} x2={21} y2={26} stroke={plateStroke} strokeWidth={2.6} />
-      <line x1={43} y1={4} x2={43} y2={26} stroke={plateStroke} strokeWidth={2.6} />
-      {kind === 'NC' && (
-        <line x1={16} y1={25} x2={48} y2={5} stroke={wireOutHot ? passColor : '#d97706'} strokeWidth={2.2} />
-      )}
-      {kind === 'P_EDGE' && (
-        <text x={32} y={19} textAnchor="middle" fontSize={11} fontWeight={800} fill="#0284c7">
-          P
-        </text>
-      )}
-      {kind === 'TIMER_Q' && (
-        <text x={32} y={19} textAnchor="middle" fontSize={10} fontWeight={800} fill="#7c3aed">
-          T
-        </text>
-      )}
-      {kind === 'CTR_Q' && (
-        <text x={32} y={19} textAnchor="middle" fontSize={10} fontWeight={800} fill="#d97706">
-          C
-        </text>
-      )}
-      {kind === 'GT_AI' && (
-        <text x={32} y={19} textAnchor="middle" fontSize={11} fontWeight={800} fill="#059669">
-          ≥
-        </text>
-      )}
-      {kind === 'LT_AI' && (
-        <text x={32} y={19} textAnchor="middle" fontSize={11} fontWeight={800} fill="#0284c7">
-          ≤
-        </text>
-      )}
-    </svg>
+    <div className="p-4 max-w-5xl mx-auto space-y-4">
+      {/* Device Overview Banner */}
+      <div className="flex items-center justify-between border-b border-slate-800 pb-3 flex-wrap gap-2">
+        <div>
+          <div className="flex items-center gap-2">
+            <span className="font-mono text-xs px-2 py-0.5 rounded bg-teal-950 border border-teal-600/40 text-teal-400 font-bold">
+              SIEMENS SIMATIC
+            </span>
+            <h3 className="text-sm font-bold text-white">
+              PLC_1: CPU 1214C DC/DC/DC (6ES7 214-1AG40-0XB0)
+            </h3>
+          </div>
+          <p className="text-xs text-slate-400 mt-1">
+            وحدة المعالجة المركزية S7-1200 المدمجة مع 14 دخل رقمي (24V DC)، 10 خرج ترانزستور/ريلاي، 2 دخل تماثلي (0..10V)، ومنفذ PROFINET.
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="text-xs text-slate-400">إصدار الفيرموير:</span>
+          <span className="font-mono text-xs bg-slate-800 px-2 py-0.5 rounded text-slate-200">V4.5.1</span>
+        </div>
+      </div>
+
+      {/* Photorealistic Siemens S7-1200 Faceplate */}
+      <div className="rounded-2xl border-2 border-slate-700 bg-gradient-to-b from-slate-900 via-slate-800 to-slate-900 shadow-2xl overflow-hidden p-6 relative">
+        {/* Top Siemens Teal Stripe */}
+        <div className="absolute top-0 inset-x-0 h-2 bg-gradient-to-r from-teal-500 via-teal-400 to-teal-600" />
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          {/* Left Column: CPU Info & Status LEDs */}
+          <div className="space-y-4 border-l border-slate-700/60 pl-4">
+            <div className="space-y-1">
+              <div className="text-teal-400 font-mono font-black text-base tracking-widest">SIEMENS</div>
+              <div className="text-white font-bold text-sm tracking-wide">SIMATIC S7-1200</div>
+              <div className="text-slate-400 font-mono text-xs">CPU 1214C DC/DC/DC</div>
+              <div className="text-[10px] font-mono text-slate-500">MLFB: 6ES7 214-1AG40-0XB0</div>
+            </div>
+
+            {/* Diagnostic LEDs */}
+            <div className="p-3 rounded-xl bg-slate-950/80 border border-slate-800 space-y-2.5">
+              <div className="text-[11px] font-bold text-slate-300">مؤشرات الـ CPU (Status LEDs):</div>
+              <div className="grid grid-cols-2 gap-2 text-xs font-mono">
+                <div className="flex items-center gap-2">
+                  <span
+                    className={`w-3 h-3 rounded-full shrink-0 transition-all ${
+                      isCpuRun
+                        ? 'bg-emerald-400 shadow-[0_0_8px_#34d399]'
+                        : 'bg-amber-400 shadow-[0_0_8px_#fbbf24]'
+                    }`}
+                  />
+                  <span className="text-slate-200">RUN/STOP</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span
+                    className={`w-3 h-3 rounded-full shrink-0 ${
+                      simState.shortCircuits.length > 0
+                        ? 'bg-rose-500 shadow-[0_0_8px_#f43f5e]'
+                        : 'bg-slate-700'
+                    }`}
+                  />
+                  <span className="text-slate-200">ERROR</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="w-3 h-3 rounded-full bg-slate-700 shrink-0" />
+                  <span className="text-slate-200">MAINT</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span
+                    className={`w-3 h-3 rounded-full shrink-0 ${
+                      isRunning
+                        ? 'bg-teal-400 shadow-[0_0_8px_#2dd4bf] animate-pulse'
+                        : 'bg-slate-700'
+                    }`}
+                  />
+                  <span className="text-slate-200">PROFINET</span>
+                </div>
+              </div>
+            </div>
+
+            {/* PROFINET Port Info */}
+            <div className="p-2.5 rounded-xl bg-slate-950/60 border border-slate-800 text-[11px] space-y-1 font-mono">
+              <div className="text-slate-400 font-semibold">منفذ PROFINET (X1):</div>
+              <div className="text-teal-300">IP: 192.168.0.1</div>
+              <div className="text-slate-400">Subnet: 255.255.255.0</div>
+              <div className="text-slate-500 text-[10px]">MAC: 00:1B:1B:34:5A:01</div>
+            </div>
+          </div>
+
+          {/* Center Column: Digital Inputs (DI 14x24VDC) */}
+          <div className="space-y-3">
+            <div className="flex items-center justify-between border-b border-slate-700 pb-1.5">
+              <span className="text-xs font-bold text-emerald-400 flex items-center gap-1.5">
+                <Binary className="w-3.5 h-3.5" />
+                المداخل الرقمية (DI 14x24VDC)
+              </span>
+              <span className="text-[10px] font-mono text-slate-400">Byte 0 & 1 (%I0.0..%I1.5)</span>
+            </div>
+            <div className="grid grid-cols-2 gap-2 text-xs font-mono">
+              {brandInfo.inLabels.map((lbl, idx) => {
+                const ch = `I${idx}`;
+                const isHigh = Boolean(plcMem?.inputs[ch]);
+                const isForced = Boolean(forcedMap[ch]);
+                return (
+                  <button
+                    key={lbl}
+                    type="button"
+                    onClick={() => onToggleForcedInput(activeComp.id, ch)}
+                    className={`p-2 rounded-lg border text-right transition-all cursor-pointer flex items-center justify-between ${
+                      isHigh || isForced
+                        ? 'bg-emerald-950/60 border-emerald-500 text-emerald-200 shadow-xs'
+                        : 'bg-slate-900 border-slate-800 text-slate-400 hover:border-slate-700'
+                    }`}
+                  >
+                    <div>
+                      <div className="font-bold text-white text-[11px]">{lbl}</div>
+                      <div className="text-[10px] text-slate-400">Pin {idx + 1}</div>
+                    </div>
+                    <span
+                      className={`w-3 h-3 rounded-full transition-all ${
+                        isHigh || isForced
+                          ? 'bg-emerald-400 shadow-[0_0_8px_#34d399]'
+                          : 'bg-slate-700'
+                      }`}
+                    />
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Right Column: Digital Outputs (DQ 10x24VDC) */}
+          <div className="space-y-3">
+            <div className="flex items-center justify-between border-b border-slate-700 pb-1.5">
+              <span className="text-xs font-bold text-sky-400 flex items-center gap-1.5">
+                <Binary className="w-3.5 h-3.5" />
+                المخارج الرقمية (DQ 10xRelay)
+              </span>
+              <span className="text-[10px] font-mono text-slate-400">Byte 0 & 1 (%Q0.0..%Q1.1)</span>
+            </div>
+            <div className="grid grid-cols-2 gap-2 text-xs font-mono">
+              {['Q0.0', 'Q0.1', 'Q0.2', 'Q0.3', 'Q0.4', 'Q0.5', 'Q0.6', 'Q0.7'].map((lbl, idx) => {
+                const ch = `Q${idx}`;
+                const isOn = Boolean(plcMem?.outputs[ch]);
+                return (
+                  <div
+                    key={lbl}
+                    className={`p-2 rounded-lg border text-right transition-all flex items-center justify-between ${
+                      isOn
+                        ? 'bg-sky-950/60 border-sky-500 text-sky-200 shadow-xs'
+                        : 'bg-slate-900 border-slate-800 text-slate-500'
+                    }`}
+                  >
+                    <div>
+                      <div className="font-bold text-white text-[11px]">{lbl}</div>
+                      <div className="text-[10px] text-slate-400">Relay {idx + 1}</div>
+                    </div>
+                    <span
+                      className={`w-3 h-3 rounded-full transition-all ${
+                        isOn
+                          ? 'bg-sky-400 shadow-[0_0_8px_#38bdf8]'
+                          : 'bg-slate-700'
+                      }`}
+                    />
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Analog Inputs AI0, AI1 */}
+            <div className="pt-2 border-t border-slate-800 space-y-1.5">
+              <div className="text-xs font-bold text-amber-400 flex items-center gap-1.5">
+                <Gauge className="w-3.5 h-3.5" />
+                المداخل التماثلية (AI 2x0..10V)
+              </div>
+              <div className="grid grid-cols-2 gap-2 text-xs font-mono">
+                <div className="p-2 rounded-lg bg-slate-900 border border-slate-800 flex justify-between items-center">
+                  <span className="text-slate-300">AI0 (%IW64):</span>
+                  <span className="text-amber-300 font-bold tabular-nums">
+                    {plcMem?.words?.AI0 ?? 0}
+                  </span>
+                </div>
+                <div className="p-2 rounded-lg bg-slate-900 border border-slate-800 flex justify-between items-center">
+                  <span className="text-slate-300">AI1 (%IW66):</span>
+                  <span className="text-slate-500 tabular-nums">0 V</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
   );
 }
 
-function ClassicCoilSvg({
-  kind,
-  energized,
-  classicSheet,
-}: {
-  kind: LadderCoilKind;
-  energized: boolean;
-  classicSheet: boolean;
-}) {
-  const hotStroke = classicSheet ? '#dc2626' : '#38bdf8';
-  const idleStroke = classicSheet ? '#1e293b' : '#94a3b8';
-  const stroke = energized ? hotStroke : idleStroke;
+// (TiaTagTableView replaced by dedicated modular PlcTagsTable component)
 
-  if (kind === 'TON' || kind === 'TOF' || kind === 'CTU' || kind === 'CTR_RESET') {
+// 3. TIA Portal Watch & Force Table View
+function TiaWatchTableView({
+  brandInfo,
+  outLabels,
+  plcMem,
+  forcedMap,
+  onToggleForcedInput,
+  activeComp,
+  isRunning,
+}: {
+  brandInfo: (typeof PLC_BRAND_INFO)[PlcBrandId];
+  outLabels: string[];
+  plcMem?: {
+    inputs: Record<string, boolean>;
+    outputs: Record<string, boolean>;
+    markers: Record<string, boolean>;
+    timers: Record<string, { q: boolean; et: number }>;
+    counters: Record<string, { q: boolean; cv: number }>;
+    words: Record<string, number>;
+  };
+  forcedMap: Record<string, boolean>;
+  onToggleForcedInput: (plcId: string, channelKey: string) => void;
+  activeComp: CircuitComponent;
+  isRunning: boolean;
+}) {
+  return (
+    <div className="p-4 max-w-5xl mx-auto space-y-4">
+      <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+        <div>
+          <div className="flex items-center gap-2">
+            <Activity className="w-4 h-4 text-emerald-400" />
+            <h3 className="text-sm font-bold text-white">Watch and force table_1 [PLC_1]</h3>
+          </div>
+          <p className="text-xs text-slate-400 mt-0.5">
+            مراقبة الإشارات الحية وإجبار القنوات (Force Values) لاختبار الاستجابة وفحص الأعطال.
+          </p>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        {/* Force Inputs Table */}
+        <div className="p-3.5 rounded-xl bg-slate-900 border border-slate-800 space-y-3">
+          <div className="flex items-center justify-between border-b border-slate-800 pb-2">
+            <span className="font-bold text-xs text-emerald-400">مراقبة وإجبار المداخل (%I):</span>
+            <span className="text-[10px] text-slate-400 font-mono">14 Channels</span>
+          </div>
+          <div className="space-y-1.5">
+            {brandInfo.inLabels.map((lbl, idx) => {
+              const ch = `I${idx}`;
+              const isHigh = Boolean(plcMem?.inputs[ch]);
+              const isForced = Boolean(forcedMap[ch]);
+              return (
+                <div
+                  key={lbl}
+                  className="flex items-center justify-between p-2 rounded-lg bg-slate-950 border border-slate-800 text-xs font-mono"
+                >
+                  <div className="flex items-center gap-2">
+                    <span className="font-bold text-white">{lbl}</span>
+                    <span className="text-[10px] text-slate-500">Pin {idx + 1}</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                        isHigh
+                          ? 'bg-emerald-950 text-emerald-300 border border-emerald-600'
+                          : 'bg-slate-800 text-slate-400 border border-slate-700'
+                      }`}
+                    >
+                      {isHigh ? 'TRUE' : 'FALSE'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onToggleForcedInput(activeComp.id, ch)}
+                      className={`px-2.5 py-1 rounded text-[11px] font-bold cursor-pointer transition-all ${
+                        isForced
+                          ? 'bg-amber-500 text-black shadow-xs'
+                          : 'bg-slate-800 hover:bg-slate-700 text-slate-300'
+                      }`}
+                    >
+                      {isForced ? 'إلغاء الإجبار' : 'إجبار (Force)'}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Live Outputs & Timers Monitor Table */}
+        <div className="p-3.5 rounded-xl bg-slate-900 border border-slate-800 space-y-3">
+          <div className="flex items-center justify-between border-b border-slate-800 pb-2">
+            <span className="font-bold text-xs text-sky-400">مراقبة المخارج والتايمرات (%Q / %M / T / C):</span>
+            <span className="text-[10px] text-slate-400 font-mono">Live Registers</span>
+          </div>
+          <div className="space-y-1.5">
+            {outLabels.map((lbl, idx) => {
+              const ch = `Q${idx}`;
+              const isOn = isRunning && Boolean(plcMem?.outputs[ch]);
+              return (
+                <div
+                  key={lbl}
+                  className="flex items-center justify-between p-2 rounded-lg bg-slate-950 border border-slate-800 text-xs font-mono"
+                >
+                  <span className="font-bold text-white">{lbl}</span>
+                  <span
+                    className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                      isOn
+                        ? 'bg-sky-950 text-sky-300 border border-sky-500'
+                        : 'bg-slate-800 text-slate-500 border border-slate-700'
+                    }`}
+                  >
+                    {isOn ? 'ON (TRUE)' : 'OFF (FALSE)'}
+                  </span>
+                </div>
+              );
+            })}
+            <div className="p-2 rounded-lg bg-slate-950 border border-slate-800 text-xs font-mono flex items-center justify-between">
+              <span className="font-bold text-purple-300">T0.ET (Timer 0 Elapsed):</span>
+              <span className="text-white font-bold tabular-nums">
+                {(plcMem?.timers.T0?.et ?? 0).toFixed(1)} s
+              </span>
+            </div>
+            <div className="p-2 rounded-lg bg-slate-950 border border-slate-800 text-xs font-mono flex items-center justify-between">
+              <span className="font-bold text-amber-300">C0.CV (Counter 0 Value):</span>
+              <span className="text-white font-bold tabular-nums">
+                {plcMem?.counters.C0?.cv ?? 0}
+              </span>
+            </div>
+            <div className="p-2 rounded-lg bg-slate-950 border border-slate-800 text-xs font-mono flex items-center justify-between">
+              <span className="font-bold text-teal-300">AI0 (Analog AI0 Value):</span>
+              <span className="text-white font-bold tabular-nums">
+                {plcMem?.words?.AI0 ?? 0}
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// 4. TIA Portal Inspector Window (Bottom Pane)
+function TiaInspectorWindow({
+  activeTab,
+  setActiveTab,
+  compileLogs,
+  diagnostics,
+  brandInfo,
+  isCpuRun,
+  plcMem,
+  isOpen,
+  setIsOpen,
+}: {
+  activeTab: 'properties' | 'info' | 'diagnostics' | 'watch';
+  setActiveTab: (t: 'properties' | 'info' | 'diagnostics' | 'watch') => void;
+  compileLogs: string[];
+  diagnostics: PlcDiagnosticMessage[];
+  brandInfo: (typeof PLC_BRAND_INFO)[PlcBrandId];
+  isCpuRun: boolean;
+  plcMem?: { scanCount?: number; words?: Record<string, number> };
+  isOpen: boolean;
+  setIsOpen: (o: boolean) => void;
+}) {
+  if (!isOpen) {
     return (
-      <svg viewBox="0 0 70 32" className="w-[70px] h-8 shrink-0">
-        <line x1={0} y1={16} x2={11} y2={16} stroke={stroke} strokeWidth={2.4} />
-        <line x1={59} y1={16} x2={70} y2={16} stroke={stroke} strokeWidth={2.4} />
-        <rect
-          x={11}
-          y={4}
-          width={48}
-          height={24}
-          rx={3}
-          fill={
-            energized
-              ? classicSheet
-                ? 'rgba(220,38,38,0.12)'
-                : 'rgba(56,189,248,0.18)'
-              : classicSheet
-              ? '#f8fafc'
-              : '#0f172a'
-          }
-          stroke={stroke}
-          strokeWidth={2}
-        />
-        <text x={35} y={20} textAnchor="middle" fontSize={9.5} fontWeight={800} fill={stroke}>
-          {kind === 'CTR_RESET' ? 'RST' : kind}
-        </text>
-      </svg>
+      <div className="h-8 bg-slate-900 border-t border-slate-800 flex items-center justify-between px-3 shrink-0 text-xs font-semibold text-slate-300">
+        <button
+          type="button"
+          onClick={() => setIsOpen(true)}
+          className="flex items-center gap-1.5 hover:text-white cursor-pointer"
+        >
+          <ChevronDown className="w-4 h-4 rotate-180" />
+          <span>فتح نافذة الخصائص والتشخيص (Inspector window)</span>
+        </button>
+      </div>
     );
   }
 
   return (
-    <svg viewBox="0 0 64 32" className="w-16 h-8 shrink-0">
-      <line x1={0} y1={16} x2={18} y2={16} stroke={stroke} strokeWidth={2.4} />
-      <line x1={46} y1={16} x2={64} y2={16} stroke={stroke} strokeWidth={2.4} />
-      {/* Classic relay coil circle / IEC parentheses */}
-      <circle
-        cx={32}
-        cy={16}
-        r={12}
-        fill={
-          energized
-            ? classicSheet
-              ? 'rgba(220,38,38,0.16)'
-              : 'rgba(16,185,129,0.2)'
-            : 'transparent'
-        }
-        stroke={stroke}
-        strokeWidth={2.2}
-      />
-      {kind === 'SET' && (
-        <text x={32} y={20} textAnchor="middle" fontSize={11} fontWeight={800} fill="#10b981">
-          S
-        </text>
-      )}
-      {kind === 'RESET' && (
-        <text x={32} y={20} textAnchor="middle" fontSize={11} fontWeight={800} fill="#ef4444">
-          R
-        </text>
-      )}
-    </svg>
+    <div className="h-48 bg-slate-900/95 border-t border-slate-800 flex flex-col shrink-0 text-xs">
+      {/* Inspector Tabs Header */}
+      <div className="flex items-center justify-between border-b border-slate-800 px-3 bg-slate-950/70 shrink-0">
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => setActiveTab('properties')}
+            className={`px-3 py-1.5 border-b-2 font-semibold transition-colors cursor-pointer flex items-center gap-1.5 ${
+              activeTab === 'properties'
+                ? 'border-sky-500 text-sky-400 bg-slate-900'
+                : 'border-transparent text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Settings className="w-3.5 h-3.5" />
+            الخصائص (Properties)
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('info')}
+            className={`px-3 py-1.5 border-b-2 font-semibold transition-colors cursor-pointer flex items-center gap-1.5 ${
+              activeTab === 'info'
+                ? 'border-sky-500 text-sky-400 bg-slate-900'
+                : 'border-transparent text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Info className="w-3.5 h-3.5" />
+            الترجمة والرسائل (Info / Compile)
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('diagnostics')}
+            className={`px-3 py-1.5 border-b-2 font-semibold transition-colors cursor-pointer flex items-center gap-1.5 ${
+              activeTab === 'diagnostics'
+                ? 'border-sky-500 text-sky-400 bg-slate-900'
+                : 'border-transparent text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Activity className="w-3.5 h-3.5" />
+            التشخيص وحالة الـ CPU (Diagnostics)
+          </button>
+        </div>
+        <button
+          type="button"
+          onClick={() => setIsOpen(false)}
+          className="p-1 rounded hover:bg-slate-800 text-slate-400 hover:text-slate-200 cursor-pointer"
+          title="تصغير نافذة Inspector"
+        >
+          <ChevronDown className="w-4 h-4" />
+        </button>
+      </div>
+
+      {/* Inspector Content */}
+      <div className="flex-1 overflow-y-auto p-3 font-mono text-[11px]">
+        {activeTab === 'properties' && (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-slate-300">
+            <div className="p-2 rounded bg-slate-950 border border-slate-800">
+              <div className="text-slate-500 text-[10px]">الطراز (Device):</div>
+              <div className="font-bold text-white">{brandInfo.nameAr}</div>
+              <div className="text-[10px] text-teal-400">{brandInfo.modelCode}</div>
+            </div>
+            <div className="p-2 rounded bg-slate-950 border border-slate-800">
+              <div className="text-slate-500 text-[10px]">زمن دورة المسح (Scan Cycle):</div>
+              <div className="font-bold text-emerald-400">2.4 ms (Min: 1.8ms, Max: 3.6ms)</div>
+            </div>
+            <div className="p-2 rounded bg-slate-950 border border-slate-800">
+              <div className="text-slate-500 text-[10px]">استهلاك الذاكرة (Memory Load):</div>
+              <div className="font-bold text-sky-400">18.4 KB / 100 KB (Work memory)</div>
+            </div>
+            <div className="p-2 rounded bg-slate-950 border border-slate-800">
+              <div className="text-slate-500 text-[10px]">عنوان PROFINET IP:</div>
+              <div className="font-bold text-amber-400">192.168.0.1 (Subnet /24)</div>
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'info' && (
+          <div className="space-y-1.5">
+            {diagnostics.map((d) => (
+              <div
+                key={d.id}
+                className={
+                  d.severity === 'error'
+                    ? 'text-rose-400 font-semibold'
+                    : d.severity === 'warning'
+                    ? 'text-amber-300'
+                    : 'text-emerald-400 font-semibold'
+                }
+              >
+                [{d.severity.toUpperCase()}] {d.message}
+              </div>
+            ))}
+            <div className="border-t border-slate-800 pt-1.5 space-y-1">
+              {compileLogs.map((log, i) => (
+                <div
+                  key={i}
+                  className={
+                    log.includes('ERROR')
+                      ? 'text-rose-400'
+                      : log.includes('successfully')
+                      ? 'text-emerald-400 font-semibold'
+                      : 'text-slate-300'
+                  }
+                >
+                  {log}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'diagnostics' && (
+          <div className="space-y-2">
+            <div className="flex items-center gap-3 flex-wrap">
+              <span className="text-slate-400">حالة التشغيل:</span>
+              <span
+                className={`px-2 py-0.5 rounded font-bold text-xs ${
+                  isCpuRun
+                    ? 'bg-emerald-950 text-emerald-400 border border-emerald-600'
+                    : 'bg-amber-950 text-amber-400 border border-amber-600'
+                }`}
+              >
+                CPU: {isCpuRun ? 'RUN' : 'STOP'}
+              </span>
+              <span className="text-slate-400">إجمالي المسحات (Total Scans):</span>
+              <span className="text-white font-bold tabular-nums">{plcMem?.scanCount ?? 0}</span>
+            </div>
+            <div className="border border-slate-800 rounded p-2 bg-slate-950 text-[10.5px] space-y-1 text-slate-300">
+              <div className="text-emerald-400">● [INFO] Operating mode switched to RUN without diagnostic alarms.</div>
+              <div className="text-slate-400">● [INFO] Power supply 24V DC within nominal tolerance (24.1 V).</div>
+              <div className="text-slate-400">● [INFO] PROFINET IO system synchronized. Real-time cyclic data exchange active.</div>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
   );
 }
 
 export const PlcWorkspaceView: React.FC<PlcWorkspaceViewProps> = ({
+  projectName = 'دائرة عبدالقاهر',
+  authorName = 'عبدالقاهر',
+  onProjectMetaChange,
   components,
   wires,
   simState,
@@ -293,6 +725,8 @@ export const PlcWorkspaceView: React.FC<PlcWorkspaceViewProps> = ({
   onAddPlcComponent,
   onAutoPowerPlc,
   onSwitchTo2d,
+  onOpenHardwareModal,
+  onRegisterBackStep,
 }) => {
   const plcComps = useMemo(
     () =>
@@ -319,6 +753,65 @@ export const PlcWorkspaceView: React.FC<PlcWorkspaceViewProps> = ({
   const [splitPan, setSplitPan] = useState<WirePoint>({ x: 30, y: 18 });
   const [notice, setNotice] = useState<string | null>(null);
 
+  // Siemens TIA Portal State
+  const [centralTab, setCentralTab] = useState<'ob1' | 'tags' | 'device' | 'watch' | 'settings' | 'split'>('ob1');
+  const [inspectorTab, setInspectorTab] = useState<'properties' | 'info' | 'diagnostics' | 'watch'>('info');
+  const [monitoringOnline, setMonitoringOnline] = useState<boolean>(true);
+  const [projectTreeOpen, setProjectTreeOpen] = useState<boolean>(true);
+  const [instructionsOpen, setInstructionsOpen] = useState<boolean>(true);
+  const [inspectorOpen, setInspectorOpen] = useState<boolean>(true);
+  const [appSettings, setAppSettings] = useState<AppSettings>(() => loadAppSettings());
+
+  useEffect(() => {
+    const sync = () => setAppSettings(loadAppSettings());
+    window.addEventListener('abdulqaher:settings-changed', sync);
+    window.addEventListener('storage', sync);
+    return () => {
+      window.removeEventListener('abdulqaher:settings-changed', sync);
+      window.removeEventListener('storage', sync);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!onRegisterBackStep) return;
+    onRegisterBackStep(() => {
+      if (centralTab !== 'ob1') {
+        setCentralTab('ob1');
+        return true;
+      }
+      return false;
+    });
+    return () => onRegisterBackStep(null);
+  }, [centralTab, onRegisterBackStep]);
+
+  const updateTiaSettings = (patch: Partial<AppSettings>) => {
+    setAppSettings((prev) => {
+      const next = { ...prev, ...patch };
+      saveAppSettings(next);
+      return next;
+    });
+    setNotice('تم حفظ الإعدادات محلياً');
+    window.setTimeout(() => setNotice(null), 1800);
+  };
+  const [leftNavTab, setLeftNavTab] = useState<'project_tree' | 'hmi'>('project_tree');
+  const [rightTaskTab, setRightTaskTab] = useState<'instructions' | 'classic'>('instructions');
+  const [treeSearch, setTreeSearch] = useState<string>('');
+  const [activeBlockId, setActiveBlockId] = useState<string>('OB1');
+  const [editorMode, setEditorMode] = useState<'edit' | 'simulation'>(() =>
+    simState.running ? 'simulation' : 'edit'
+  );
+  const [simTagBits, setSimTagBits] = useState<Record<string, boolean>>({});
+  const [standaloneMem, setStandaloneMem] = useState<PlcRuntimeMemory | undefined>(undefined);
+  const importFileRef = React.useRef<HTMLInputElement | null>(null);
+  const hydratedCompIdRef = React.useRef<string | null>(null);
+
+  const [plcTags, setPlcTags] = useState<PlcTag[]>(() => clonePlcTags(DEFAULT_PLC_TAGS));
+  const [compileLogs, setCompileLogs] = useState<string[]>([
+    `[${new Date().toLocaleTimeString()}] TIA Portal V19: Initializing automation project...`,
+    `[${new Date().toLocaleTimeString()}] Target: PLC_1 [CPU 1214C DC/DC/DC, 6ES7 214-1AG40-0XB0].`,
+    `[${new Date().toLocaleTimeString()}] Block "Main" [OB1] checked: 0 Errors, 0 Warnings. Ready for online monitoring.`,
+  ]);
+
   useEffect(() => {
     if (initialCompId && plcComps.some((c) => c.id === initialCompId)) {
       setSelectedCompId(initialCompId);
@@ -340,16 +833,120 @@ export const PlcWorkspaceView: React.FC<PlcWorkspaceViewProps> = ({
       : getDefaultPlcProgram('latch_motor')
   );
 
+  // Load saved PLC program & tags from localStorage when switching PLC device
   useEffect(() => {
-    if (activeComp) {
+    if (!activeComp) return;
+    if (hydratedCompIdRef.current !== activeComp.id) {
+      hydratedCompIdRef.current = activeComp.id;
+      const stored = loadPlcEditorStorage(activeComp.id);
+      if (stored) {
+        setDraftProg(stored.program);
+        setPlcTags(stored.tags);
+        setSelectedRungId(stored.program.rungs[0]?.id ?? '');
+        setSelectedNode(null);
+        return;
+      }
       const next = activeComp.props.plcProgram
         ? clonePlcProgram(activeComp.props.plcProgram)
         : getDefaultPlcProgram('latch_motor');
       setDraftProg(next);
+      setPlcTags(clonePlcTags(next.tags ?? DEFAULT_PLC_TAGS));
       setSelectedRungId(next.rungs[0]?.id ?? '');
       setSelectedNode(null);
     }
   }, [activeComp?.id, activeComp?.props.plcProgram]);
+
+  // Keep draftProg synced if external template changes activeComp program
+  useEffect(() => {
+    if (!activeComp || hydratedCompIdRef.current !== activeComp.id) return;
+    if (activeComp.props.plcProgram) {
+      setDraftProg(clonePlcProgram(activeComp.props.plcProgram));
+      if (activeComp.props.plcProgram.tags && activeComp.props.plcProgram.tags.length > 0) {
+        setPlcTags(clonePlcTags(activeComp.props.plcProgram.tags));
+      }
+    }
+  }, [activeComp?.props.plcProgram]);
+
+  const diagnostics = useMemo(
+    () => validatePlcNetworks(draftProg, plcTags),
+    [draftProg, plcTags]
+  );
+
+  // Auto-save program and tags to localStorage
+  useEffect(() => {
+    if (!activeComp) return;
+    savePlcEditorStorage(activeComp.id, draftProg, plcTags);
+  }, [activeComp?.id, draftProg, plcTags]);
+
+  // Run standalone real-time PLC scan cycle during Simulation Mode
+  const activeCompCpuRun = activeComp
+    ? activeComp.props.runMode !== false && activeComp.props.runMode !== 'stop'
+    : true;
+  const activeCompEnergized = activeComp
+    ? Boolean(simState.components[activeComp.id]?.energized)
+    : false;
+  const activeCompForced = activeComp
+    ? simState.interactive.plcForcedInputs?.[activeComp.id] ?? {}
+    : {};
+  const activeCompAnalog = activeComp
+    ? simState.interactive.plcAnalogInputs?.[activeComp.id] ?? activeComp.props.initialAnalog ?? 0
+    : 0;
+
+  useEffect(() => {
+    if (!activeComp || editorMode !== 'simulation' || !activeCompCpuRun) {
+      return;
+    }
+    const useStandaloneLoop =
+      !simState.running || !activeCompEnergized || Object.keys(simTagBits).length > 0;
+    if (!useStandaloneLoop) return;
+
+    const runTick = () => {
+      const mergedInputs: Record<string, boolean> = {
+        ...activeCompForced,
+      };
+      const mergedMarkers: Record<string, boolean> = {
+        ...(simState.interactive.hmiBits ?? {}),
+      };
+      const hwMem = simState.components[activeComp.id]?.plcMemory;
+      if (hwMem?.inputs) {
+        for (const [k, v] of Object.entries(hwMem.inputs)) {
+          if (v) mergedInputs[k] = true;
+        }
+      }
+      for (const [k, v] of Object.entries(simTagBits)) {
+        const norm = normalizePlcAddress(k);
+        if (/^I/.test(norm)) mergedInputs[norm] = v;
+        else if (/^M/.test(norm)) mergedMarkers[norm] = v;
+      }
+      setStandaloneMem((prev) =>
+        executePlcScan(
+          draftProg,
+          mergedInputs,
+          prev,
+          0.1,
+          activeCompAnalog,
+          mergedMarkers,
+          plcTags
+        )
+      );
+    };
+
+    runTick();
+    const timer = window.setInterval(runTick, 100);
+    return () => window.clearInterval(timer);
+  }, [
+    activeComp?.id,
+    editorMode,
+    activeCompCpuRun,
+    simState.running,
+    activeCompEnergized,
+    activeCompForced,
+    simState.interactive.hmiBits,
+    simTagBits,
+    draftProg,
+    plcTags,
+    activeCompAnalog,
+  ]);
 
   const poultryTpl = CIRCUIT_TEMPLATES.find((t) => t.id === 'plc_poultry_216_sorter');
   const bottleTpl = CIRCUIT_TEMPLATES.find((t) => t.id === 'plc_bottle_packaging_line');
@@ -377,7 +974,7 @@ export const PlcWorkspaceView: React.FC<PlcWorkspaceViewProps> = ({
 
   const showToast = (msg: string) => {
     setNotice(msg);
-    window.setTimeout(() => setNotice(null), 2200);
+    window.setTimeout(() => setNotice(null), 2400);
   };
 
   if (!activeComp) {
@@ -521,7 +1118,6 @@ export const PlcWorkspaceView: React.FC<PlcWorkspaceViewProps> = ({
 
   const activeLang = draftProg.activeLanguage;
   const compRuntime = simState.components[activeComp.id];
-  const plcMem = compRuntime?.plcMemory;
   const hasPowerWiring = wires.some(
     (w) =>
       (w.fromComponentId === activeComp.id && (w.fromTerminalId === 'L+' || w.fromTerminalId === 'M')) ||
@@ -531,7 +1127,11 @@ export const PlcWorkspaceView: React.FC<PlcWorkspaceViewProps> = ({
   const needsPowerBanner = (!hasPowerWiring && Boolean(onAutoPowerPlc)) || (simState.running && !isPowered);
   const isCpuRun =
     activeComp.props.runMode !== false && activeComp.props.runMode !== 'stop';
-  const isRunning = isPowered && isCpuRun;
+  const isSimulationMode = editorMode === 'simulation';
+  const isRunning = (isPowered || isSimulationMode) && isCpuRun;
+  const useStandaloneMem =
+    isSimulationMode && (!isPowered || !simState.running || Object.keys(simTagBits).length > 0);
+  const plcMem = useStandaloneMem ? standaloneMem : compRuntime?.plcMemory;
   const forcedMap = simState.interactive.plcForcedInputs?.[activeComp.id] ?? {};
   const hmiBits = simState.interactive.hmiBits ?? {};
   const anyHmiPowered = hmiComps.some((h) => Boolean(simState.components[h.id]?.energized));
@@ -539,14 +1139,14 @@ export const PlcWorkspaceView: React.FC<PlcWorkspaceViewProps> = ({
   const usedTimerIds = new Set(
     draftProg.rungs
       .filter((r) => r.coil.kind === 'TON' || r.coil.kind === 'TOF')
-      .map((r) => normalizePlcAddress(r.coil.operand).slice(0, 2))
+      .map((r) => extractBaseKey(normalizePlcAddress(r.coil.operand)))
   );
   const nextFreeTimer = ['T0', 'T1', 'T2', 'T3'].find((t) => !usedTimerIds.has(t)) ?? 'T0';
 
   const usedCounterIds = new Set(
     draftProg.rungs
       .filter((r) => r.coil.kind === 'CTU')
-      .map((r) => normalizePlcAddress(r.coil.operand).slice(0, 2))
+      .map((r) => extractBaseKey(normalizePlcAddress(r.coil.operand)))
   );
   const nextFreeCounter = ['C0', 'C1', 'C2', 'C3'].find((c) => !usedCounterIds.has(c)) ?? 'C0';
 
@@ -555,9 +1155,123 @@ export const PlcWorkspaceView: React.FC<PlcWorkspaceViewProps> = ({
     : draftProg.rungs[0]?.id ?? '';
 
   const applyProgram = (nextProg: PlcProgram, msg?: string) => {
-    setDraftProg(nextProg);
-    onUpdatePlcProgram(activeComp.id, nextProg, brandId);
+    const withTags: PlcProgram = { ...nextProg, tags: plcTags };
+    setDraftProg(withTags);
+    savePlcEditorStorage(activeComp.id, withTags, plcTags);
+    onUpdatePlcProgram(activeComp.id, withTags, brandId);
     if (msg) showToast(msg);
+  };
+
+  const handleChangeTags = (nextTags: PlcTag[]) => {
+    setPlcTags(nextTags);
+    const withTags: PlcProgram = { ...draftProg, tags: nextTags };
+    setDraftProg(withTags);
+    savePlcEditorStorage(activeComp.id, withTags, nextTags);
+    onUpdatePlcProgram(activeComp.id, withTags, brandId);
+  };
+
+  const handleToggleSimBit = (rawAddress: string) => {
+    const norm = normalizePlcAddress(rawAddress);
+    if (/^I[0-5]$/.test(norm) && isPowered && simState.running) {
+      onToggleForcedInput(activeComp.id, norm);
+    }
+    if (/^M[0-3]$/.test(norm) && isPowered && simState.running) {
+      onToggleHmiBit(norm);
+    }
+    setSimTagBits((prev) => {
+      const cur =
+        norm in prev
+          ? prev[norm]
+          : /^I/.test(norm)
+          ? Boolean(plcMem?.inputs[norm])
+          : Boolean(plcMem?.markers[norm]);
+      return { ...prev, [norm]: !cur };
+    });
+  };
+
+  const handleSwitchEditorMode = (nextMode: 'edit' | 'simulation') => {
+    const ts = new Date().toLocaleTimeString();
+    if (nextMode === 'simulation') {
+      setEditorMode('simulation');
+      setMonitoringOnline(true);
+      if (hasPowerWiring && !simState.running) {
+        onStartSim();
+      }
+      setCompileLogs((prev) => [
+        ...prev.slice(-30),
+        `[${ts}] تم تشغيل وضع المحاكاة (Simulation Mode ON) — يمكنك تبديل حالة العلامات والمداخل لحظياً.`,
+      ]);
+      showToast('تم تفعيل وضع المحاكاة (Simulation Mode)');
+    } else {
+      setEditorMode('edit');
+      setStandaloneMem(undefined);
+      if (simState.running) {
+        onStopSim();
+      }
+      setCompileLogs((prev) => [
+        ...prev.slice(-30),
+        `[${ts}] تم الرجوع إلى وضع التحرير (Edit Mode).`,
+      ]);
+      showToast('تم الرجوع إلى وضع التحرير (Edit Mode)');
+    }
+  };
+
+  const handleExportProjectJson = () => {
+    const json = exportPlcProjectJson(projectName, draftProg, plcTags);
+    const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${activeComp.tag}_plc_program.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    showToast('تم تصدير البرنامج وجدول العلامات بصيغة JSON');
+  };
+
+  const handleImportProjectJson = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const res = parseImportedPlcJson(String(reader.result ?? ''));
+      if (!res.ok) {
+        showToast(res.error);
+        return;
+      }
+      setPlcTags(res.tags);
+      const nextProg: PlcProgram = { ...res.program, tags: res.tags };
+      setDraftProg(nextProg);
+      setSelectedRungId(nextProg.rungs[0]?.id ?? '');
+      setSelectedNode(null);
+      savePlcEditorStorage(activeComp.id, nextProg, res.tags);
+      onUpdatePlcProgram(activeComp.id, nextProg, brandId);
+      setCompileLogs((prev) => [
+        ...prev.slice(-30),
+        `[${new Date().toLocaleTimeString()}] تم استيراد برنامج PLC بنجاح (${nextProg.rungs.length} شبكات، ${res.tags.length} علامة).`,
+      ]);
+      showToast('تم استيراد البرنامج وجدول العلامات بنجاح');
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  };
+
+  const handleResetProgramAndTags = () => {
+    const fresh = resetPlcEditorStorage(activeComp.id);
+    setPlcTags(fresh.tags);
+    const nextProg: PlcProgram = { ...fresh.program, tags: fresh.tags };
+    setDraftProg(nextProg);
+    setSimTagBits({});
+    setStandaloneMem(undefined);
+    setSelectedRungId(nextProg.rungs[0]?.id ?? '');
+    setSelectedNode(null);
+    onUpdatePlcProgram(activeComp.id, nextProg, brandId);
+    setCompileLogs((prev) => [
+      ...prev.slice(-30),
+      `[${new Date().toLocaleTimeString()}] تمت إعادة تعيين البرنامج وجدول العلامات إلى الإعداد الافتراضي.`,
+    ]);
+    showToast('تمت إعادة تعيين البرنامج والعلامات');
   };
 
   const in0 = brandInfo.inLabels[0] ?? 'I0.0';
@@ -569,6 +1283,152 @@ export const PlcWorkspaceView: React.FC<PlcWorkspaceViewProps> = ({
   const out3 = outLabels[3] ?? 'Q0.3';
 
   const uid = () => `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+
+  const handleExportSt = () => {
+    const code = draftProg.stCode || '// PLC Structured Text Program\n';
+    const blob = new Blob([code], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${activeComp.tag}_program.st`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    showToast('تم تصدير كود IEC 61131-3 ST بنجاح');
+  };
+
+  const handleExportArduino = () => {
+    const sketch = `/*
+ * Project: ${activeComp.tag} (${activeComp.label})
+ * Brand: ${brandInfo.modelCode}
+ * Generated by دائرة عبدالقاهر PLC Studio
+ */
+#include <Arduino.h>
+
+void setup() {
+  Serial.begin(9600);
+  pinMode(2, INPUT_PULLUP); // I0.0
+  pinMode(3, INPUT_PULLUP); // I0.1
+  pinMode(4, INPUT_PULLUP); // I0.2
+  pinMode(8, OUTPUT);       // Q0.0
+  pinMode(9, OUTPUT);       // Q0.1
+}
+
+void loop() {
+  bool I0_0 = (digitalRead(2) == LOW);
+  bool I0_1 = (digitalRead(3) == LOW);
+  bool I0_2 = (digitalRead(4) == LOW);
+  bool Q0_0 = false;
+  bool Q0_1 = false;
+  bool M0 = false;
+
+  // --- PLC Structured Text Logic ---
+  ${draftProg.stCode || '// No logic defined'}
+  // ---------------------------------
+
+  digitalWrite(8, Q0_0 ? HIGH : LOW);
+  digitalWrite(9, Q0_1 ? HIGH : LOW);
+  delay(50);
+}
+`;
+    const blob = new Blob([sketch], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${activeComp.tag}_arduino.ino`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    showToast('تم تصدير كود Arduino C++ بنجاح');
+  };
+
+  const handleWebSerialUpload = async () => {
+    if (!('serial' in navigator)) {
+      alert('متصفحك لا يدعم Web Serial API. يرجى استخدام متصفح Chrome أو Edge لتوصيل الأردوينو أو الـ PLC عبر USB.');
+      return;
+    }
+    try {
+      const port = await (navigator as unknown as { serial: { requestPort: () => Promise<any> } }).serial.requestPort();
+      await port.open({ baudRate: 9600 });
+      const encoder = new TextEncoder();
+      const writer = port.writable.getWriter();
+      await writer.write(encoder.encode(`// UPLOAD: ${activeComp.tag}\n` + draftProg.stCode + '\n'));
+      writer.releaseLock();
+      await port.close();
+      showToast('تم إرسال البرنامج بنجاح عبر منفذ USB Serial!');
+    } catch (err: unknown) {
+      console.error(err);
+      alert('تعذر الاتصال بالمنفذ التسلسلي أو تم إلغاء العملية.');
+    }
+  };
+
+  const handleCompileOB1 = () => {
+    const ts = new Date().toLocaleTimeString();
+    const stRes = validatePlcStCode(draftProg.stCode);
+    if (!stRes.ok) {
+      setCompileLogs((prev) => [
+        ...prev.slice(-30),
+        `[${ts}] Compiling block "Main" [OB1]...`,
+        `[${ts}] ERROR in SCL/ST: ${stRes.error}`,
+        `[${ts}] Compilation finished with errors (1 Error, 0 Warnings).`,
+      ]);
+      setInspectorTab('info');
+      setInspectorOpen(true);
+      showToast('خطأ في ترجمة الكود! راجع نافذة Inspector Info');
+      return;
+    }
+    setCompileLogs((prev) => [
+      ...prev.slice(-30),
+      `[${ts}] Compiling block "Main" [OB1] (Cycle execution)...`,
+      `[${ts}] Checking syntax: LAD (${draftProg.rungs.length} Networks), FBD (${draftProg.fbdBlocks.length} Blocks), SCL syntax OK.`,
+      `[${ts}] Block "Main" [OB1] compiled successfully. 0 Errors, 0 Warnings. Size: 1.4 KB.`,
+    ]);
+    setInspectorTab('info');
+    setInspectorOpen(true);
+    showToast('تمت ترجمة Block Main [OB1] بنجاح (0 أخطاء)');
+  };
+
+  const handleDownloadToPlc = () => {
+    const ts = new Date().toLocaleTimeString();
+    applyProgram(draftProg, 'تم تحميل البرنامج بنجاح إلى وحدة الـ PLC');
+    setCompileLogs((prev) => [
+      ...prev.slice(-30),
+      `[${ts}] Downloading configuration and blocks to PLC_1 [${brandInfo.nameAr}]...`,
+      `[${ts}] Transferring block "Main" [OB1]...`,
+      `[${ts}] Transferring PLC tag table...`,
+      `[${ts}] Download finished successfully. CPU operating mode: ${isCpuRun ? 'RUN' : 'STOP'}.`,
+    ]);
+    setInspectorTab('info');
+  };
+
+  const handleUploadFromPlc = () => {
+    const ts = new Date().toLocaleTimeString();
+    if (activeComp?.props.plcProgram) {
+      setDraftProg(clonePlcProgram(activeComp.props.plcProgram));
+      setCompileLogs((prev) => [
+        ...prev.slice(-30),
+        `[${ts}] Uploading configuration and blocks from hardware PLC_1...`,
+        `[${ts}] Block "Main" [OB1] loaded (${activeComp.props.plcProgram?.rungs.length ?? 0} Networks).`,
+        `[${ts}] Upload complete.`,
+      ]);
+      showToast('تم سحب البرنامج من وحدة الـ PLC بنجاح');
+    }
+  };
+
+  const toggleMonitoring = () => {
+    if (!monitoringOnline) {
+      setMonitoringOnline(true);
+      if (!simState.running) {
+        onStartSim();
+      }
+      showToast('تم تفعيل المراقبة الحية (Online Monitoring ON)');
+    } else {
+      setMonitoringOnline(false);
+      showToast('تم إيقاف المراقبة الحية (Offline Mode)');
+    }
+  };
 
   const handleAddRung = () => {
     const outIdx = Math.min(outLabels.length - 1, draftProg.rungs.length);
@@ -583,8 +1443,12 @@ export const PlcWorkspaceView: React.FC<PlcWorkspaceViewProps> = ({
     applyProgram({ ...draftProg, rungs: [...draftProg.rungs, newRung] }, 'تمت إضافة خط تحكم جديد');
   };
 
-  const handleAddContactToSelectedRung = (kind: LadderContactKind, isOrBranch = false) => {
-    if (!targetRungId) {
+  const handleAddContactToRungId = (
+    rungId: string,
+    kind: LadderContactKind,
+    isOrBranch = false
+  ) => {
+    if (!rungId) {
       handleAddRung();
       return;
     }
@@ -600,7 +1464,7 @@ export const PlcWorkspaceView: React.FC<PlcWorkspaceViewProps> = ({
         : in1;
     const newId = `c_${uid()}`;
     const updated = draftProg.rungs.map((r) => {
-      if (r.id !== targetRungId) return r;
+      if (r.id !== rungId) return r;
       const nc: LadderContact = {
         id: newId,
         kind,
@@ -610,8 +1474,13 @@ export const PlcWorkspaceView: React.FC<PlcWorkspaceViewProps> = ({
       if (isOrBranch) return { ...r, orBranch: [...(r.orBranch ?? []), nc] };
       return { ...r, contacts: [...r.contacts, nc] };
     });
-    setSelectedNode({ rungId: targetRungId, section: isOrBranch ? 'or' : 'main', contactId: newId });
+    setSelectedRungId(rungId);
+    setSelectedNode({ rungId, section: isOrBranch ? 'or' : 'main', contactId: newId });
     applyProgram({ ...draftProg, rungs: updated });
+  };
+
+  const handleAddContactToSelectedRung = (kind: LadderContactKind, isOrBranch = false) => {
+    handleAddContactToRungId(targetRungId, kind, isOrBranch);
   };
 
   const handleSetCoilOnSelectedRung = (kind: LadderCoilKind) => {
@@ -884,205 +1753,358 @@ export const PlcWorkspaceView: React.FC<PlcWorkspaceViewProps> = ({
     applyProgram({ ...draftProg, rungs: copy });
   };
 
-  const quickOperands = [
-    ...brandInfo.inLabels,
-    ...outLabels,
-    'M0',
-    'M1',
-    'M2',
-    'M3',
-    'T0',
-    'T1',
-    'C0',
-  ];
-
-  const isContactPassing = (c: LadderContact): boolean => {
-    if (!isRunning || !plcMem) return false;
-    if (c.kind === 'GT_AI') return (plcMem.words?.AI0 ?? 0) >= (c.compareVal ?? 50);
-    if (c.kind === 'LT_AI') return (plcMem.words?.AI0 ?? 0) <= (c.compareVal ?? 50);
-    const norm = normalizePlcAddress(c.operand);
-    let raw = false;
-    if (/^I[0-5]$/.test(norm)) raw = Boolean(plcMem.inputs[norm]);
-    else if (/^Q([0-9]|1[01])$/.test(norm)) raw = Boolean(plcMem.outputs[norm]);
-    else if (/^M[0-7]$/.test(norm)) raw = Boolean(plcMem.markers[norm]);
-    else if (/^T[0-3]/.test(norm)) raw = Boolean(plcMem.timers[norm.slice(0, 2)]?.q);
-    else if (/^C[0-3]/.test(norm)) raw = Boolean(plcMem.counters[norm.slice(0, 2)]?.q);
-    if (c.kind === 'NC') return !raw;
-    return raw;
-  };
-
-  const computeChainHotStates = (contacts: LadderContact[]): boolean[] => {
-    const hot: boolean[] = [isRunning];
-    for (let i = 0; i < contacts.length; i++) {
-      hot.push(hot[i] && isContactPassing(contacts[i]));
-    }
-    return hot;
-  };
-
-  // Resolve currently selected contact or coil for the clean Inspector Bar
-  const selectedRungObj = selectedNode
-    ? draftProg.rungs.find((r) => r.id === selectedNode.rungId) ?? null
-    : null;
-  const selectedContactObj =
-    selectedRungObj && selectedNode && selectedNode.section !== 'coil'
-      ? (selectedNode.section === 'main'
-          ? selectedRungObj.contacts
-          : selectedRungObj.orBranch ?? []
-        ).find((c) => c.id === selectedNode.contactId) ?? null
-      : null;
-
-  const updateSelectedContact = (patch: Partial<LadderContact>) => {
-    if (!selectedNode || selectedNode.section === 'coil') return;
-    const updated = draftProg.rungs.map((r) => {
-      if (r.id !== selectedNode.rungId) return r;
-      if (selectedNode.section === 'main') {
-        return {
-          ...r,
-          contacts: r.contacts.map((c) =>
-            c.id === selectedNode.contactId ? { ...c, ...patch } : c
-          ),
-        };
-      }
-      return {
-        ...r,
-        orBranch: (r.orBranch ?? []).map((c) =>
-          c.id === selectedNode.contactId ? { ...c, ...patch } : c
-        ),
-      };
-    });
-    applyProgram({ ...draftProg, rungs: updated });
-  };
-
-  const deleteSelectedContact = () => {
-    if (!selectedNode || selectedNode.section === 'coil') return;
-    const updated = draftProg.rungs.map((r) => {
-      if (r.id !== selectedNode.rungId) return r;
-      if (selectedNode.section === 'main') {
-        return { ...r, contacts: r.contacts.filter((c) => c.id !== selectedNode.contactId) };
-      }
-      return {
-        ...r,
-        orBranch: (r.orBranch ?? []).filter((c) => c.id !== selectedNode.contactId),
-      };
-    });
-    setSelectedNode(null);
-    applyProgram({ ...draftProg, rungs: updated });
-  };
+  const quickOperands = Array.from(
+    new Set([
+      ...plcTags.map((t) => t.address),
+      ...brandInfo.inLabels,
+      ...outLabels,
+      'M0',
+      'M1',
+      'M10.0',
+      'T0',
+      'T1',
+      'C0',
+    ])
+  );
 
   const stValidation = validatePlcStCode(draftProg.stCode);
 
   return (
-    <div dir="rtl" className="flex-1 h-full flex flex-col bg-slate-950 text-slate-100 overflow-hidden">
-      {/* TOP PLC LAB HEADER BAR */}
-      <div className="px-3 sm:px-4 py-2 bg-slate-900 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 shrink-0">
-        <div className="flex items-center gap-2.5 flex-wrap">
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-lg bg-sky-500/20 border border-sky-400/40 flex items-center justify-center text-sky-400">
-              <Cpu className="w-4 h-4" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 className="text-xs sm:text-sm font-bold text-white whitespace-nowrap">
-                  محرر دوائر الـ PLC (كلاسيك كنترول ولادار)
-                </h2>
-                <span className="text-xs font-mono font-semibold text-slate-300">
-                  · {brandInfo.modelCode}
+    <div dir="rtl" className="flex-1 h-full flex flex-col bg-slate-950 text-slate-100 overflow-hidden select-none">
+      {/* 1. SIEMENS CORPORATE & TIA PORTAL TITLE BAR */}
+      <div className="px-3 py-1.5 bg-slate-900 border-b border-slate-800 flex items-center justify-between text-xs shrink-0 select-none">
+        <div className="flex items-center gap-2.5">
+          <span className="font-mono text-xs px-2 py-0.5 rounded bg-teal-950/90 border border-teal-500/50 text-teal-400 font-black tracking-widest">
+            SIEMENS
+          </span>
+          <div className="flex items-center gap-1.5 font-bold text-white tracking-wide">
+            <span>Totally Integrated Automation Portal</span>
+            <span className="text-teal-400 font-mono text-[11px] px-1.5 py-0.2 rounded bg-teal-950/60 border border-teal-800">
+              V19
+            </span>
+          </div>
+          <span className="text-slate-600 hidden sm:inline">|</span>
+          <span className="text-slate-300 font-semibold text-[11px] hidden sm:inline truncate max-w-[240px]">
+            {projectName}
+          </span>
+          <span className="text-slate-500 font-mono text-[10px] hidden md:inline">
+            \ PLC_1 [{brandInfo.modelCode}]
+          </span>
+        </div>
+
+        <div className="flex items-center gap-2">
+          {/* Online / Simulation / Offline Status Pill */}
+          {(() => {
+            const isOnline =
+              appSettings.hardwareConnected ||
+              (monitoringOnline && simState.running && appSettings.connectionMethod !== 'simulation');
+            const isSim = (simState.running || isSimulationMode) && !isOnline;
+            return (
+              <div
+                className={`flex items-center gap-1.5 px-2.5 py-0.5 rounded text-[11px] font-mono font-bold transition-all ${
+                  isOnline
+                    ? 'bg-emerald-950 text-emerald-300 border border-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.4)]'
+                    : isSim
+                    ? 'bg-sky-950 text-sky-300 border border-sky-500/70 shadow-[0_0_8px_rgba(56,189,248,0.25)]'
+                    : 'bg-slate-800 text-slate-400 border border-slate-700'
+                }`}
+              >
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    isOnline
+                      ? 'bg-emerald-400 animate-ping'
+                      : isSim
+                      ? 'bg-sky-400 animate-pulse'
+                      : 'bg-slate-600'
+                  }`}
+                />
+                <span>
+                  {isOnline ? 'ONLINE' : isSim ? 'SIMULATION' : 'OFFLINE'}
                 </span>
               </div>
-              <div className="text-[10px] text-slate-400">
-                تخطيط كلاسيك كنترول تفاعلي لسريان التيار مع تقسيم شاشة التوصيل 2D ومحاكاة فورية
-              </div>
-            </div>
+            );
+          })()}
+
+          {/* CPU Operating Mode LED */}
+          <div
+            className={`flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-mono font-bold border ${
+              isCpuRun
+                ? 'bg-emerald-950/80 text-emerald-300 border-emerald-600/60'
+                : 'bg-amber-950/80 text-amber-300 border-amber-600/60'
+            }`}
+          >
+            <span
+              className={`w-2 h-2 rounded-full ${
+                isCpuRun ? 'bg-emerald-400 shadow-[0_0_6px_#34d399]' : 'bg-amber-400'
+              }`}
+            />
+            <span>CPU: {isCpuRun ? 'RUN' : 'STOP'}</span>
           </div>
 
-          {plcComps.length > 1 && (
-            <select
-              value={activeComp.id}
-              onChange={(e) => setSelectedCompId(e.target.value)}
-              className="px-2 py-1 text-xs rounded-lg bg-slate-800 border border-slate-700 text-slate-100"
+          <button
+            type="button"
+            onClick={onSwitchTo2d}
+            className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 cursor-pointer whitespace-nowrap"
+            title="الرجوع إلى لوحة المخطط الهندسي 2D"
+          >
+            لوحة 2D
+          </button>
+        </div>
+      </div>
+
+      {/* 2. SIEMENS CLASSIC DESKTOP MENU BAR */}
+      <div className="px-3 py-1 bg-slate-900/90 border-b border-slate-800 flex items-center gap-4 text-xs font-medium text-slate-300 shrink-0 select-none overflow-x-auto">
+        <button
+          type="button"
+          onClick={() => showToast('مشروع TIA Portal نشط')}
+          className="hover:text-white hover:bg-slate-800 px-1.5 py-0.5 rounded cursor-pointer transition-colors"
+        >
+          Project (مشروع)
+        </button>
+        <button
+          type="button"
+          onClick={() => showToast('تعديل الكتل والشبكات')}
+          className="hover:text-white hover:bg-slate-800 px-1.5 py-0.5 rounded cursor-pointer transition-colors"
+        >
+          Edit (تعديل)
+        </button>
+        <button
+          type="button"
+          onClick={() => setCentralTab(centralTab === 'ob1' ? 'device' : 'ob1')}
+          className="hover:text-white hover:bg-slate-800 px-1.5 py-0.5 rounded cursor-pointer transition-colors"
+        >
+          View (عرض)
+        </button>
+        <button
+          type="button"
+          onClick={handleAddRung}
+          className="hover:text-white hover:bg-slate-800 px-1.5 py-0.5 rounded cursor-pointer transition-colors"
+        >
+          Insert (إدراج خط / شبكة)
+        </button>
+        <button
+          type="button"
+          onClick={toggleMonitoring}
+          className="hover:text-white hover:bg-slate-800 px-1.5 py-0.5 rounded cursor-pointer transition-colors text-emerald-400 font-bold"
+        >
+          Online (أونلاين وتشخيص)
+        </button>
+        <button
+          type="button"
+          onClick={() => setInspectorOpen((o) => !o)}
+          className="hover:text-white hover:bg-slate-800 px-1.5 py-0.5 rounded cursor-pointer transition-colors"
+        >
+          Options (خيارات)
+        </button>
+        <button
+          type="button"
+          onClick={() => handleCompileOB1()}
+          className="hover:text-white hover:bg-slate-800 px-1.5 py-0.5 rounded cursor-pointer transition-colors"
+        >
+          Tools (أدوات الترجمة)
+        </button>
+        <button
+          type="button"
+          onClick={() => showToast('مساعدة Siemens TIA Portal V19')}
+          className="hover:text-white hover:bg-slate-800 px-1.5 py-0.5 rounded cursor-pointer transition-colors"
+        >
+          Help (مساعدة)
+        </button>
+      </div>
+
+      {/* 3. TIA PORTAL INDUSTRIAL AUTOMATION TOOLBAR */}
+      <div className="px-3 py-1.5 bg-slate-900/95 border-b border-slate-800 flex items-center justify-between gap-2 shrink-0 flex-wrap">
+        <div className="flex items-center gap-1.5 flex-wrap">
+          {/* Save */}
+          <button
+            type="button"
+            onClick={() => showToast('تم حفظ المشروع بنجاح')}
+            className="p-1.5 rounded hover:bg-slate-800 text-slate-300 hover:text-white cursor-pointer"
+            title="حفظ المشروع (Save)"
+          >
+            <Save className="w-4 h-4 text-sky-400" />
+          </button>
+
+          {/* Compile */}
+          <button
+            type="button"
+            onClick={handleCompileOB1}
+            className="flex items-center gap-1 px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200 border border-slate-700 cursor-pointer"
+            title="ترجمة كتل البرنامج (Compile OB1)"
+          >
+            <Settings className="w-3.5 h-3.5 text-amber-400" />
+            <span>ترجمة (Compile)</span>
+          </button>
+
+          {/* Download to Device */}
+          <button
+            type="button"
+            onClick={handleDownloadToPlc}
+            className="flex items-center gap-1 px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200 border border-slate-700 cursor-pointer"
+            title="تحميل البرنامج إلى جهاز الـ PLC (Download to device)"
+          >
+            <Download className="w-3.5 h-3.5 text-emerald-400" />
+            <span>تحميل (Download)</span>
+          </button>
+
+          {/* Upload from Device */}
+          <button
+            type="button"
+            onClick={handleUploadFromPlc}
+            className="flex items-center gap-1 px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-200 border border-slate-700 cursor-pointer"
+            title="سحب البرنامج من جهاز الـ PLC (Upload from device)"
+          >
+            <Upload className="w-3.5 h-3.5 text-sky-400" />
+            <span>سحب (Upload)</span>
+          </button>
+
+          <span className="h-4 w-px bg-slate-700 mx-0.5" />
+
+          {/* Clear Switch: Edit Mode vs Simulation Mode */}
+          <div className="flex items-center rounded-lg bg-slate-950 border border-slate-700 p-0.5">
+            <button
+              type="button"
+              onClick={() => handleSwitchEditorMode('edit')}
+              className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-bold cursor-pointer transition-all whitespace-nowrap ${
+                !isSimulationMode
+                  ? 'bg-sky-600 text-white shadow-xs'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+              title="الانتقال إلى وضع التحرير وبناء الشبكات"
             >
-              {plcComps.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.tag} — {c.label}
-                </option>
-              ))}
-            </select>
+              <Code2 className="w-3.5 h-3.5" />
+              <span>وضع التحرير (Edit)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSwitchEditorMode('simulation')}
+              className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-bold cursor-pointer transition-all whitespace-nowrap ${
+                isSimulationMode
+                  ? 'bg-emerald-600 text-white shadow-[0_0_10px_rgba(16,185,129,0.45)]'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+              title="تشغيل وضع المحاكاة وتبديل حالة المدخلات والعلامات لحظياً"
+            >
+              <Play className="w-3.5 h-3.5 fill-current" />
+              <span>وضع المحاكاة (Simulation)</span>
+            </button>
+          </div>
+
+          {/* TIA Portal Online Monitoring Glasses Button */}
+          <button
+            type="button"
+            onClick={toggleMonitoring}
+            className={`flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-bold border cursor-pointer transition-all whitespace-nowrap ${
+              monitoringOnline && isRunning
+                ? 'bg-emerald-600 text-white border-emerald-400 shadow-[0_0_12px_rgba(16,185,129,0.5)]'
+                : 'bg-slate-800 text-slate-300 border-slate-700 hover:bg-slate-700'
+            }`}
+            title="تفعيل أو إيقاف المراقبة الحية لتدفق التيار (Monitoring ON/OFF)"
+          >
+            <Glasses className="w-4 h-4" />
+            <span>مراقبة حية</span>
+            {monitoringOnline && isRunning && (
+              <span className="w-1.5 h-1.5 rounded-full bg-white animate-ping" />
+            )}
+          </button>
+
+          {/* CPU RUN / STOP Toggle */}
+          <button
+            type="button"
+            onClick={() => onTogglePlcRunMode(activeComp.id)}
+            className={`flex items-center gap-1 px-2.5 py-1 rounded text-xs font-bold border cursor-pointer whitespace-nowrap ${
+              isCpuRun
+                ? 'bg-emerald-950 text-emerald-300 border-emerald-600'
+                : 'bg-amber-950 text-amber-300 border-amber-600'
+            }`}
+            title="تبديل وضع تشغيل المعالج RUN / STOP"
+          >
+            {isCpuRun ? <Play className="w-3 h-3 fill-current" /> : <Square className="w-3 h-3 fill-current" />}
+            <span>CPU: {isCpuRun ? 'RUN' : 'STOP'}</span>
+          </button>
+
+          <span className="h-4 w-px bg-slate-700 mx-0.5" />
+
+          {/* Export / Import / Reset JSON */}
+          <button
+            type="button"
+            onClick={handleExportProjectJson}
+            className="flex items-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-300 text-[11px] font-semibold cursor-pointer"
+            title="تصدير البرنامج وجدول العلامات كملف JSON"
+          >
+            <FileDown className="w-3.5 h-3.5" />
+            <span className="hidden xl:inline">تصدير JSON</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => importFileRef.current?.click()}
+            className="flex items-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-emerald-300 text-[11px] font-semibold cursor-pointer"
+            title="استيراد برنامج وجدول علامات من ملف JSON"
+          >
+            <FileUp className="w-3.5 h-3.5" />
+            <span className="hidden xl:inline">استيراد JSON</span>
+          </button>
+          <input
+            ref={importFileRef}
+            type="file"
+            accept=".json,application/json"
+            onChange={handleImportProjectJson}
+            className="hidden"
+          />
+
+          <button
+            type="button"
+            onClick={handleResetProgramAndTags}
+            title="إعادة تعيين البرنامج وجدول العلامات للافتراضي"
+            className="flex items-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-rose-950/70 border border-slate-700 hover:border-rose-600/60 text-slate-300 hover:text-rose-200 text-[11px] font-semibold cursor-pointer"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            <span className="hidden xl:inline">إعادة تعيين</span>
+          </button>
+
+          {/* Hardware USB Connection */}
+          {onOpenHardwareModal && (
+            <button
+              type="button"
+              onClick={onOpenHardwareModal}
+              className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-sky-600/30 hover:bg-sky-600/50 text-sky-200 border border-sky-500/50 text-xs font-bold cursor-pointer whitespace-nowrap"
+              title="ربط جهاز حقيقي عبر منفذ USB Serial"
+            >
+              <Usb className="w-3.5 h-3.5" />
+              <span className="hidden md:inline">ربط USB</span>
+            </button>
           )}
 
+          {/* Brand Selector */}
           <select
             disabled={simState.running}
             value={brandId}
             onChange={(e) => onUpdateComponentBrand(activeComp.id, e.target.value as PlcBrandId)}
-            title="تغيير نوع وطراز الـ PLC"
-            className="px-2 py-1 text-xs rounded-lg bg-slate-800 border border-slate-700 text-slate-200 disabled:opacity-50"
+            title="تغيير طراز الـ PLC"
+            className="px-2 py-1 text-xs rounded bg-slate-800 border border-slate-700 text-slate-200 disabled:opacity-50 font-mono"
           >
-            <option value="eaton_easy">Eaton easyE4 (إيتون)</option>
-            <option value="siemens_s7_1200">Siemens S7-1200</option>
+            <option value="siemens_s7_1200">Siemens S7-1200 (CPU 1214C)</option>
             <option value="siemens_logo_8">Siemens LOGO! 8</option>
+            <option value="eaton_easy">Eaton easyE4</option>
             <option value="schneider_m221">Schneider M221</option>
             <option value="delta_dvp_fx">Delta / FX3U</option>
             <option value="ab_micro850">Allen-Bradley Micro850</option>
           </select>
         </div>
 
-        {/* Simulation, Templates & Controls */}
+        {/* Template & Preset Selectors */}
         <div className="flex items-center gap-1.5 flex-wrap">
-          {poultryTpl && (
-            <button
-              type="button"
-              onClick={() => onSelectTemplate(poultryTpl)}
-              className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-amber-600/25 hover:bg-amber-600/40 text-amber-200 border border-amber-500/45 cursor-pointer whitespace-nowrap"
-            >
-              فرز الدواجن 216 معلق
-            </button>
-          )}
-          {bottleTpl && (
-            <button
-              type="button"
-              onClick={() => onSelectTemplate(bottleTpl)}
-              className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-teal-600/20 hover:bg-teal-600/35 text-teal-200 border border-teal-500/40 cursor-pointer whitespace-nowrap"
-            >
-              تعبئة العبوات
-            </button>
-          )}
-          {tankTpl && (
-            <button
-              type="button"
-              onClick={() => onSelectTemplate(tankTpl)}
-              className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-cyan-600/20 hover:bg-cyan-600/35 text-cyan-200 border border-cyan-500/40 cursor-pointer whitespace-nowrap"
-            >
-              تعبئة خزان PLC
-            </button>
-          )}
-          {eatonTpl && (
-            <button
-              type="button"
-              onClick={() => onSelectTemplate(eatonTpl)}
-              className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-red-600/20 hover:bg-red-600/35 text-red-200 border border-red-500/40 cursor-pointer whitespace-nowrap"
-            >
-              Eaton + HMI
-            </button>
-          )}
-          {logicTpl && (
-            <button
-              type="button"
-              onClick={() => onSelectTemplate(logicTpl)}
-              className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-emerald-600/20 hover:bg-emerald-600/35 text-emerald-200 border border-emerald-500/40 cursor-pointer whitespace-nowrap"
-            >
-              بوابات منطقية
-            </button>
-          )}
-
           <select
             value=""
             onChange={(e) => {
               const found = PLC_PROGRAM_PRESETS.find((p) => p.id === e.target.value);
               if (found) applyProgram(clonePlcProgram(found.program), `تم تحميل قالب: ${found.titleAr}`);
             }}
-            className="px-2 py-1 text-xs rounded-lg bg-slate-800 border border-slate-700 text-slate-200"
+            className="px-2 py-1 text-xs rounded bg-slate-800 border border-slate-700 text-slate-200 font-sans"
           >
             <option value="" disabled>
-              قوالب برامج جاهزة...
+              برامج نموذجية جاهزة...
             </option>
             {PLC_PROGRAM_PRESETS.map((p) => (
               <option key={p.id} value={p.id}>
@@ -1091,151 +2113,267 @@ export const PlcWorkspaceView: React.FC<PlcWorkspaceViewProps> = ({
             ))}
           </select>
 
-          <button
-            type="button"
-            onClick={() => onTogglePlcRunMode(activeComp.id)}
-            className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold border cursor-pointer whitespace-nowrap ${
-              isCpuRun
-                ? 'bg-emerald-600/25 text-emerald-300 border-emerald-500/50'
-                : 'bg-amber-600/25 text-amber-300 border-amber-500/50'
-            }`}
-          >
-            {isCpuRun ? <Play className="w-3 h-3 fill-current" /> : <Square className="w-3 h-3 fill-current" />}
-            CPU: {isCpuRun ? 'RUN' : 'STOP'}
-          </button>
-
-          {!simState.running ? (
+          {tankTpl && (
             <button
               type="button"
-              onClick={onStartSim}
-              className="flex items-center gap-1 px-3 py-1 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white shadow cursor-pointer whitespace-nowrap"
+              onClick={() => onSelectTemplate(tankTpl)}
+              className="px-2 py-1 rounded text-[11px] font-semibold bg-cyan-600/20 hover:bg-cyan-600/35 text-cyan-200 border border-cyan-500/40 cursor-pointer whitespace-nowrap"
             >
-              <Play className="w-3.5 h-3.5 fill-current" />
-              تشغيل المحاكاة
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={onStopSim}
-              className="flex items-center gap-1 px-3 py-1 rounded-lg text-xs font-bold bg-red-600 hover:bg-red-500 text-white shadow cursor-pointer whitespace-nowrap"
-            >
-              <Square className="w-3.5 h-3.5 fill-current" />
-              إيقاف المحاكاة
+              تعبئة خزان PLC
             </button>
           )}
-
-          <button
-            type="button"
-            onClick={onResetSim}
-            title="تصفير المؤقتات والعدادات"
-            className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 cursor-pointer"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-          </button>
-
-          <button
-            type="button"
-            onClick={onSwitchTo2d}
-            className="px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 cursor-pointer whitespace-nowrap"
-          >
-            ملء اللوحة 2D
-          </button>
+          {poultryTpl && (
+            <button
+              type="button"
+              onClick={() => onSelectTemplate(poultryTpl)}
+              className="px-2 py-1 rounded text-[11px] font-semibold bg-amber-600/20 hover:bg-amber-600/35 text-amber-200 border border-amber-500/40 cursor-pointer whitespace-nowrap"
+            >
+              فرز الدواجن
+            </button>
+          )}
+          {bottleTpl && (
+            <button
+              type="button"
+              onClick={() => onSelectTemplate(bottleTpl)}
+              className="px-2 py-1 rounded text-[11px] font-semibold bg-teal-600/20 hover:bg-teal-600/35 text-teal-200 border border-teal-500/40 cursor-pointer whitespace-nowrap"
+            >
+              تعبئة العبوات
+            </button>
+          )}
         </div>
       </div>
 
-      {/* LANGUAGE + CLASSIC CONTROL SHEET + SPLIT VIEW BAR */}
-      <div className="px-3 sm:px-4 py-1.5 bg-slate-900/75 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 shrink-0">
-        <div className="flex items-center gap-1.5 flex-wrap">
+      {/* 4. TIA PORTAL DOCUMENT TABS + LANGUAGE BAR */}
+      <div className="px-3 py-1 bg-slate-900/90 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <div className="flex items-center gap-1 flex-wrap">
+          {/* Pane Toggle: Project Tree */}
           <button
             type="button"
-            onClick={() => applyProgram({ ...draftProg, activeLanguage: 'lad' })}
-            className={`flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap ${
-              activeLang === 'lad'
-                ? 'bg-sky-600 text-white shadow-sm'
-                : 'text-slate-400 hover:text-white hover:bg-slate-800'
+            onClick={() => setProjectTreeOpen((v) => !v)}
+            className={`px-2 py-1 rounded text-[11px] font-semibold border cursor-pointer flex items-center gap-1 ${
+              projectTreeOpen
+                ? 'bg-slate-800 border-teal-500/50 text-teal-300'
+                : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
+            }`}
+            title="إظهار / إخفاء شجرة المشروع (Project tree)"
+          >
+            <FolderOpen className="w-3.5 h-3.5" />
+            <span className="hidden xl:inline">شجرة المشروع</span>
+          </button>
+
+          <span className="h-4 w-px bg-slate-800 mx-0.5" />
+
+          {/* Document Tabs */}
+          <button
+            type="button"
+            onClick={() => setCentralTab('ob1')}
+            className={`flex items-center gap-1.5 px-3 py-1 rounded-t-lg text-xs font-bold border-b-2 cursor-pointer whitespace-nowrap transition-colors ${
+              centralTab === 'ob1'
+                ? 'bg-slate-950 border-teal-400 text-white'
+                : 'bg-slate-900/50 border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
             }`}
           >
-            <Workflow className="w-3.5 h-3.5" />
-            مخطط السلم (لادار LAD) · {draftProg.rungs.length}
+            <FileCode className="w-3.5 h-3.5 text-sky-400" />
+            <span>Main [OB1]</span>
           </button>
 
           <button
             type="button"
-            onClick={() => applyProgram({ ...draftProg, activeLanguage: 'fbd' })}
-            className={`flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap ${
-              activeLang === 'fbd'
-                ? 'bg-sky-600 text-white shadow-sm'
-                : 'text-slate-400 hover:text-white hover:bg-slate-800'
+            onClick={() => setCentralTab('tags')}
+            className={`flex items-center gap-1.5 px-3 py-1 rounded-t-lg text-xs font-bold border-b-2 cursor-pointer whitespace-nowrap transition-colors ${
+              centralTab === 'tags'
+                ? 'bg-slate-950 border-teal-400 text-white'
+                : 'bg-slate-900/50 border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
             }`}
           >
-            <Layers className="w-3.5 h-3.5" />
-            بوابات منطقية (FBD) · {draftProg.fbdBlocks.length}
+            <Table className="w-3.5 h-3.5 text-amber-400" />
+            <span>جدول العلامات ({plcTags.length})</span>
           </button>
 
           <button
             type="button"
-            onClick={() => applyProgram({ ...draftProg, activeLanguage: 'st' })}
-            className={`flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold cursor-pointer whitespace-nowrap ${
-              activeLang === 'st'
-                ? 'bg-sky-600 text-white shadow-sm'
-                : 'text-slate-400 hover:text-white hover:bg-slate-800'
+            onClick={() => setCentralTab('device')}
+            className={`flex items-center gap-1.5 px-3 py-1 rounded-t-lg text-xs font-bold border-b-2 cursor-pointer whitespace-nowrap transition-colors ${
+              centralTab === 'device'
+                ? 'bg-slate-950 border-teal-400 text-white'
+                : 'bg-slate-900/50 border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
             }`}
           >
-            <Code2 className="w-3.5 h-3.5" />
-            النص المهيكل (ST / IL)
+            <HardDrive className="w-3.5 h-3.5 text-teal-400" />
+            <span>Device view</span>
           </button>
 
-          <span className="h-4 w-px bg-slate-700 mx-1" />
+          <button
+            type="button"
+            onClick={() => setCentralTab('watch')}
+            className={`flex items-center gap-1.5 px-3 py-1 rounded-t-lg text-xs font-bold border-b-2 cursor-pointer whitespace-nowrap transition-colors ${
+              centralTab === 'watch'
+                ? 'bg-slate-950 border-teal-400 text-white'
+                : 'bg-slate-900/50 border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
+            }`}
+          >
+            <Activity className="w-3.5 h-3.5 text-emerald-400" />
+            <span>Watch table_1</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setCentralTab('settings')}
+            className={`flex items-center gap-1.5 px-3 py-1 rounded-t-lg text-xs font-bold border-b-2 cursor-pointer whitespace-nowrap transition-colors ${
+              centralTab === 'settings'
+                ? 'bg-slate-950 border-teal-400 text-white'
+                : 'bg-slate-900/50 border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
+            }`}
+          >
+            <Settings className="w-3.5 h-3.5 text-sky-400" />
+            <span>الإعدادات</span>
+          </button>
 
           {splitCanvas && (
             <button
               type="button"
-              onClick={() => setShowSplitCanvas((v) => !v)}
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold border cursor-pointer whitespace-nowrap ${
-                showSplitCanvas
-                  ? 'bg-emerald-600/20 border-emerald-500/50 text-emerald-300'
-                  : 'bg-slate-800 border-slate-700 text-slate-300 hover:text-white'
+              onClick={() => setCentralTab('split')}
+              className={`flex items-center gap-1.5 px-3 py-1 rounded-t-lg text-xs font-bold border-b-2 cursor-pointer whitespace-nowrap transition-colors ${
+                centralTab === 'split'
+                  ? 'bg-slate-950 border-teal-400 text-white'
+                  : 'bg-slate-900/50 border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
               }`}
             >
-              <SplitSquareVertical className="w-3.5 h-3.5" />
-              {showSplitCanvas ? 'إظهار الدائرة + اللادار معاً' : 'اللادار فقط'}
+              <LayoutGrid className="w-3.5 h-3.5 text-cyan-400" />
+              <span>لوحة التوصيل 2D</span>
             </button>
           )}
 
-          {activeLang === 'lad' && (
-            <button
-              type="button"
-              onClick={() => setClassicSheet((v) => !v)}
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold border cursor-pointer whitespace-nowrap ${
-                classicSheet
-                  ? 'bg-amber-500/20 border-amber-400/50 text-amber-200'
-                  : 'bg-slate-800 border-slate-700 text-slate-300'
-              }`}
-            >
-              <FileSpreadsheet className="w-3.5 h-3.5" />
-              {classicSheet ? 'ورقة كلاسيك كنترول (بيضاء)' : 'الورقة الهندسية الداكنة'}
-            </button>
+          {centralTab === 'ob1' && (
+            <>
+              <span className="h-4 w-px bg-slate-700 mx-1" />
+
+              <button
+                type="button"
+                onClick={() => applyProgram({ ...draftProg, activeLanguage: 'lad' })}
+                className={`flex items-center gap-1 px-2.5 py-1 rounded text-[11px] font-bold cursor-pointer whitespace-nowrap ${
+                  activeLang === 'lad'
+                    ? 'bg-sky-600 text-white shadow-xs'
+                    : 'text-slate-400 hover:text-white hover:bg-slate-800'
+                }`}
+              >
+                <Workflow className="w-3 h-3" />
+                LAD ({draftProg.rungs.length})
+              </button>
+
+              <button
+                type="button"
+                onClick={() => applyProgram({ ...draftProg, activeLanguage: 'fbd' })}
+                className={`flex items-center gap-1 px-2.5 py-1 rounded text-[11px] font-bold cursor-pointer whitespace-nowrap ${
+                  activeLang === 'fbd'
+                    ? 'bg-sky-600 text-white shadow-xs'
+                    : 'text-slate-400 hover:text-white hover:bg-slate-800'
+                }`}
+              >
+                <Layers className="w-3 h-3" />
+                FBD ({draftProg.fbdBlocks.length})
+              </button>
+
+              <button
+                type="button"
+                onClick={() => applyProgram({ ...draftProg, activeLanguage: 'st' })}
+                className={`flex items-center gap-1 px-2.5 py-1 rounded text-[11px] font-bold cursor-pointer whitespace-nowrap ${
+                  activeLang === 'st'
+                    ? 'bg-sky-600 text-white shadow-xs'
+                    : 'text-slate-400 hover:text-white hover:bg-slate-800'
+                }`}
+              >
+                <Code2 className="w-3 h-3" />
+                SCL / ST
+              </button>
+
+              {splitCanvas && (
+                <button
+                  type="button"
+                  onClick={() => setShowSplitCanvas((v) => !v)}
+                  className={`flex items-center gap-1 px-2 py-1 rounded text-[11px] font-semibold border cursor-pointer whitespace-nowrap ${
+                    showSplitCanvas
+                      ? 'bg-emerald-600/20 border-emerald-500/50 text-emerald-300'
+                      : 'bg-slate-800 border-slate-700 text-slate-300 hover:text-white'
+                  }`}
+                >
+                  <SplitSquareVertical className="w-3 h-3" />
+                  {showSplitCanvas ? 'تقسيم 2D + OB1' : 'OB1 فقط'}
+                </button>
+              )}
+
+              {activeLang === 'lad' && (
+                <button
+                  type="button"
+                  onClick={() => setClassicSheet((v) => !v)}
+                  className={`flex items-center gap-1 px-2 py-1 rounded text-[11px] font-semibold border cursor-pointer whitespace-nowrap ${
+                    classicSheet
+                      ? 'bg-amber-500/20 border-amber-400/50 text-amber-200'
+                      : 'bg-slate-800 border-slate-700 text-slate-300'
+                  }`}
+                >
+                  <FileSpreadsheet className="w-3 h-3" />
+                  {classicSheet ? 'ورقة بيضاء' : 'ورقة TIA داكنة'}
+                </button>
+              )}
+            </>
           )}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <button
+            type="button"
+            onClick={handleExportSt}
+            className="flex items-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-[11px] font-medium cursor-pointer whitespace-nowrap"
+            title="تصدير كود ST القياسي"
+          >
+            <Download className="w-3 h-3 text-sky-400" />
+            ST
+          </button>
+
+          <button
+            type="button"
+            onClick={handleExportArduino}
+            className="flex items-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-[11px] font-medium cursor-pointer whitespace-nowrap"
+            title="تصدير كود Arduino C++"
+          >
+            <Download className="w-3 h-3 text-amber-400" />
+            INO
+          </button>
+
+          {centralTab === 'ob1' && activeLang === 'lad' && (
+            <button
+              type="button"
+              onClick={() => setInstructionsOpen((v) => !v)}
+              className={`px-2 py-1 rounded text-[11px] font-semibold border cursor-pointer flex items-center gap-1 ${
+                instructionsOpen
+                  ? 'bg-slate-800 border-sky-500/50 text-sky-300'
+                  : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white'
+              }`}
+              title="إظهار / إخفاء قائمة التعليمات (Instructions Task Card)"
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              <span className="hidden xl:inline">التعليمات</span>
+            </button>
+          )}
+
           {needsPowerBanner && (
-            <div className="flex items-center gap-2 px-2.5 py-0.5 rounded-lg bg-amber-950/70 border border-amber-700 text-amber-300 text-[11px]">
+            <div className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-amber-950/70 border border-amber-700 text-amber-300 text-[11px]">
               <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-              <span>وحدة الـ PLC بدون تغذية 24V (L+ / M)</span>
+              <span>بدون تغذية 24V</span>
               {onAutoPowerPlc && (
                 <button
                   type="button"
                   onClick={() => onAutoPowerPlc(activeComp.id)}
                   className="px-2 py-0.5 rounded bg-amber-500 hover:bg-amber-400 text-black font-bold text-[10px] cursor-pointer"
                 >
-                  توصيل 24V تلقائياً
+                  توصيل 24V
                 </button>
               )}
             </div>
           )}
           {notice && (
-            <span className="text-[11px] text-emerald-400 flex items-center gap-1">
+            <span className="text-[11px] text-emerald-400 flex items-center gap-1 font-semibold">
               <CheckCircle2 className="w-3.5 h-3.5" />
               {notice}
             </span>
@@ -1243,25 +2381,54 @@ export const PlcWorkspaceView: React.FC<PlcWorkspaceViewProps> = ({
         </div>
       </div>
 
-      {/* MAIN 3-ZONE WORKBENCH */}
-      <div className="flex-1 flex flex-col lg:flex-row overflow-hidden">
-        {/* RIGHT TOOLBOX: CLASSIC CONTROL & LADDER ELEMENTS */}
-        {activeLang === 'lad' && (
-          <aside className="w-full lg:w-64 shrink-0 border-b lg:border-b-0 lg:border-l border-slate-800 bg-slate-900/80 overflow-y-auto p-3 space-y-4">
+      {/* MAIN TIA PORTAL WORKBENCH + BOTTOM INSPECTOR */}
+      <div className="flex-1 flex flex-col overflow-hidden min-h-0">
+        <div className="flex-1 flex flex-col lg:flex-row overflow-y-auto lg:overflow-hidden min-h-0">
+          {/* RIGHT TASK CARD: TIA INSTRUCTIONS & CLASSIC CONTROL */}
+          {centralTab === 'ob1' && activeLang === 'lad' && instructionsOpen && (
+            <aside className="w-full lg:w-64 shrink-0 border-b lg:border-b-0 lg:border-l border-slate-800 bg-slate-900/85 overflow-y-auto flex flex-col">
+              {/* Task Card Header Tabs */}
+              <div className="grid grid-cols-2 border-b border-slate-800 bg-slate-950/70 text-[11px] font-bold shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setRightTaskTab('instructions')}
+                  className={`py-2 px-2 border-b-2 cursor-pointer transition-colors ${
+                    rightTaskTab === 'instructions'
+                      ? 'border-teal-400 text-teal-300 bg-slate-900'
+                      : 'border-transparent text-slate-400 hover:text-white'
+                  }`}
+                >
+                  تعليمات (Instructions)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRightTaskTab('classic')}
+                  className={`py-2 px-2 border-b-2 cursor-pointer transition-colors ${
+                    rightTaskTab === 'classic'
+                      ? 'border-amber-400 text-amber-300 bg-slate-900'
+                      : 'border-transparent text-slate-400 hover:text-white'
+                  }`}
+                >
+                  دوائر كلاسيك كنترول
+                </button>
+              </div>
+              <div className="p-3 space-y-4 overflow-y-auto flex-1">
+                {rightTaskTab === 'instructions' && (
+                  <>
             <div className="space-y-2">
               <div className="flex items-center justify-between">
-                <h3 className="text-xs font-bold text-sky-300">رموز الكلاسيك واللادار</h3>
+                <h3 className="text-xs font-bold text-teal-300">Basic instructions</h3>
                 <button
                   type="button"
                   onClick={handleAddRung}
                   className="px-2 py-1 rounded bg-sky-600 hover:bg-sky-500 text-white text-[10px] font-bold flex items-center gap-1 cursor-pointer"
                 >
                   <Plus className="w-3 h-3" />
-                  خط جديد
+                  + Network
                 </button>
               </div>
               <p className="text-[10px] text-slate-400">
-                حدد خطاً من اللادار ثم أضف التلامس أو الملف:
+                حدد Network من المحرر ثم أضف التلامس أو الملف:
               </p>
 
               <div className="grid grid-cols-2 gap-1.5">
@@ -1363,9 +2530,13 @@ export const PlcWorkspaceView: React.FC<PlcWorkspaceViewProps> = ({
                 </button>
               </div>
             </div>
+                  </>
+                )}
 
+                {rightTaskTab === 'classic' && (
+                  <>
             {/* CLASSIC CONTROL PATTERNS */}
-            <div className="pt-3 border-t border-slate-800 space-y-1.5">
+            <div className="space-y-1.5">
               <div className="flex items-center gap-1.5 text-xs font-bold text-amber-300">
                 <Columns2 className="w-3.5 h-3.5" />
                 دوائر كلاسيك كنترول جاهزة
@@ -1429,14 +2600,251 @@ export const PlcWorkspaceView: React.FC<PlcWorkspaceViewProps> = ({
                 ))}
               </div>
             </div>
-          </aside>
-        )}
+                  </>
+                )}
+              </div>
+            </aside>
+          )}
 
-        {/* CENTER WORKSPACE: OPTIONAL SPLIT 2D BOARD + CLASSIC LADDER SCHEMATIC */}
-        <div className="flex-1 flex flex-col overflow-hidden bg-slate-950">
-          {/* SPLIT-SCREEN LIVE 2D SCHEMATIC / REALISTIC WIRING BOARD */}
-          {showSplitCanvas && splitCanvas && (
-            <div className="h-[40%] min-h-[220px] max-h-[380px] border-b border-slate-700 relative bg-slate-100 dark:bg-slate-950 shrink-0 flex flex-col">
+          {/* CENTER WORKSPACE: TIA MULTI-VIEW EDITOR (OB1 / TAGS / DEVICE / WATCH / SPLIT 2D) */}
+          <div className="flex-1 flex flex-col overflow-hidden bg-slate-950 min-w-0">
+            {centralTab === 'device' && (
+              <div className="flex-1 overflow-y-auto bg-slate-950">
+                <TiaDeviceConfigurationView
+                  brandInfo={brandInfo}
+                  isCpuRun={isCpuRun}
+                  isRunning={isRunning}
+                  plcMem={plcMem}
+                  forcedMap={forcedMap}
+                  onToggleForcedInput={onToggleForcedInput}
+                  activeComp={activeComp}
+                  simState={simState}
+                />
+              </div>
+            )}
+
+            {centralTab === 'tags' && (
+              <div className="flex-1 overflow-y-auto bg-slate-950">
+                <PlcTagsTable
+                  tags={plcTags}
+                  onChangeTags={handleChangeTags}
+                  plcMem={plcMem}
+                  isSimulationMode={isSimulationMode}
+                  onToggleSimBit={handleToggleSimBit}
+                />
+              </div>
+            )}
+
+            {centralTab === 'watch' && (
+              <div className="flex-1 overflow-y-auto bg-slate-950">
+                <TiaWatchTableView
+                  brandInfo={brandInfo}
+                  outLabels={outLabels}
+                  plcMem={plcMem}
+                  forcedMap={forcedMap}
+                  onToggleForcedInput={onToggleForcedInput}
+                  activeComp={activeComp}
+                  isRunning={isRunning}
+                />
+              </div>
+            )}
+
+            {centralTab === 'settings' && (
+              <div className="flex-1 overflow-y-auto bg-slate-950 p-4 sm:p-6">
+                <div className="max-w-4xl mx-auto space-y-5">
+                  <div className="flex items-center justify-between border-b border-slate-800 pb-3 flex-wrap gap-2">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <Settings className="w-4 h-4 text-teal-400" />
+                        <h3 className="text-sm font-bold text-white">إعدادات المشروع والاتصال (Settings)</h3>
+                      </div>
+                      <p className="text-xs text-slate-400 mt-0.5">
+                        تخصيص إعدادات المستخدم، ربط الأجهزة، طريقة الاتصال، وبيانات المالك (محفوظة محلياً).
+                      </p>
+                    </div>
+                    <span className="text-[11px] font-mono text-emerald-400 bg-emerald-950/50 border border-emerald-700/50 px-2.5 py-1 rounded">
+                      ✓ LocalStorage Sync Active
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                    {/* User Settings */}
+                    <div className="p-4 rounded-xl bg-slate-900 border border-slate-800 space-y-3">
+                      <div className="font-bold text-sky-300 flex items-center gap-1.5">
+                        <User className="w-4 h-4" />
+                        <span>إعدادات المستخدم</span>
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-slate-400 mb-1">اسم المستخدم / المهندس:</label>
+                        <input
+                          type="text"
+                          value={appSettings.userName}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            updateTiaSettings({ userName: val });
+                            if (onProjectMetaChange) onProjectMetaChange(projectName, val);
+                          }}
+                          className="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white text-xs"
+                        />
+                      </div>
+                      <label className="flex items-center justify-between cursor-pointer pt-1">
+                        <span className="text-slate-300">حفظ تلقائي للمشاريع محلياً</span>
+                        <input
+                          type="checkbox"
+                          checked={appSettings.autoSave}
+                          onChange={(e) => updateTiaSettings({ autoSave: e.target.checked })}
+                          className="accent-teal-500 w-4 h-4 cursor-pointer"
+                        />
+                      </label>
+                      <label className="flex items-center justify-between cursor-pointer">
+                        <span className="text-slate-300">سؤال فتح المحرر عند إنزال PLC</span>
+                        <input
+                          type="checkbox"
+                          checked={appSettings.promptOnPlcDrop}
+                          onChange={(e) => updateTiaSettings({ promptOnPlcDrop: e.target.checked })}
+                          className="accent-teal-500 w-4 h-4 cursor-pointer"
+                        />
+                      </label>
+                    </div>
+
+                    {/* Connection Method */}
+                    <div className="p-4 rounded-xl bg-slate-900 border border-slate-800 space-y-3">
+                      <div className="font-bold text-amber-300 flex items-center gap-1.5">
+                        <Radio className="w-4 h-4" />
+                        <span>طريقة الربط (Connection Method)</span>
+                      </div>
+                      <div className="grid grid-cols-3 gap-2">
+                        {(
+                          [
+                            { id: 'simulation', label: 'محاكاة', icon: Cpu },
+                            { id: 'usb', label: 'USB Serial', icon: Usb },
+                            { id: 'tcp', label: 'TCP/IP', icon: Network },
+                          ] as const
+                        ).map((m) => {
+                          const Icon = m.icon;
+                          const active = appSettings.connectionMethod === m.id;
+                          return (
+                            <button
+                              key={m.id}
+                              type="button"
+                              onClick={() =>
+                                updateTiaSettings({
+                                  connectionMethod: m.id,
+                                  hardwareConnected: m.id === 'simulation' ? false : appSettings.hardwareConnected,
+                                })
+                              }
+                              className={`py-2 px-2 rounded-lg border text-[11px] font-bold flex flex-col items-center gap-1 cursor-pointer ${
+                                active
+                                  ? 'bg-teal-600 text-white border-teal-400'
+                                  : 'bg-slate-950 text-slate-400 border-slate-800 hover:text-white'
+                              }`}
+                            >
+                              <Icon className="w-4 h-4" />
+                              <span>{m.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                      {appSettings.connectionMethod === 'usb' && (
+                        <select
+                          value={appSettings.usbBaudRate}
+                          onChange={(e) => updateTiaSettings({ usbBaudRate: Number(e.target.value) })}
+                          className="w-full px-3 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white font-mono text-xs"
+                        >
+                          <option value={9600}>Baud Rate: 9600 bps</option>
+                          <option value={19200}>Baud Rate: 19200 bps</option>
+                          <option value={38400}>Baud Rate: 38400 bps</option>
+                          <option value={115200}>Baud Rate: 115200 bps</option>
+                        </select>
+                      )}
+                      {appSettings.connectionMethod === 'tcp' && (
+                        <div className="grid grid-cols-3 gap-2">
+                          <input
+                            type="text"
+                            dir="ltr"
+                            value={appSettings.tcpHost}
+                            onChange={(e) => updateTiaSettings({ tcpHost: e.target.value })}
+                            className="col-span-2 px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white font-mono text-xs"
+                          />
+                          <input
+                            type="number"
+                            dir="ltr"
+                            value={appSettings.tcpPort}
+                            onChange={(e) => updateTiaSettings({ tcpPort: Number(e.target.value) || 502 })}
+                            className="px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white font-mono text-xs"
+                          />
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Device Connection */}
+                    <div className="p-4 rounded-xl bg-slate-900 border border-slate-800 space-y-3">
+                      <div className="font-bold text-emerald-300 flex items-center gap-1.5">
+                        <Usb className="w-4 h-4" />
+                        <span>ربط الأجهزة الحقيقية</span>
+                      </div>
+                      <p className="text-[11px] text-slate-400">
+                        توصيل وحدة {brandInfo.nameAr} لنقل الكود وتشغيل المراقبة الحية.
+                      </p>
+                      <div className="flex items-center gap-2">
+                        {onOpenHardwareModal && (
+                          <button
+                            type="button"
+                            onClick={onOpenHardwareModal}
+                            className="flex-1 py-2 px-3 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs cursor-pointer"
+                          >
+                            فتح واجهة اتصال USB / Serial
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={handleDownloadToPlc}
+                          className="py-2 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs cursor-pointer"
+                        >
+                          تحميل البرنامج
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Owner Info */}
+                    <div className="p-4 rounded-xl bg-slate-900 border border-slate-800 space-y-2.5">
+                      <div className="font-bold text-teal-300 flex items-center gap-1.5">
+                        <User className="w-4 h-4" />
+                        <span>بيانات المالك (Owner Info)</span>
+                      </div>
+                      <div className="space-y-1.5 text-[11px] text-slate-300">
+                        <div className="flex justify-between">
+                          <span className="text-slate-500">مالك المشروع:</span>
+                          <span className="font-bold text-white">عبدالقاهر أحمد علي محمد</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-slate-500">البريد الإلكتروني:</span>
+                          <span className="font-mono text-sky-400">abdulqaher33@gmail.com</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-slate-500">رقم التواصل:</span>
+                          <span className="font-mono" dir="ltr">967734971701</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-slate-500">المصمم الحالي:</span>
+                          <span className="text-slate-200">{authorName}</span>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {((centralTab === 'split' && splitCanvas) ||
+              (centralTab === 'ob1' && showSplitCanvas && splitCanvas)) && (
+              <div
+                className={
+                  centralTab === 'split'
+                    ? 'flex-1 relative bg-slate-100 dark:bg-slate-950 flex flex-col overflow-hidden'
+                    : 'h-[38%] min-h-[200px] max-h-[340px] border-b border-slate-700 relative bg-slate-100 dark:bg-slate-950 shrink-0 flex flex-col'
+                }
+              >
               <div className="px-3 py-1 bg-slate-900/95 border-b border-slate-800 flex items-center justify-between gap-2 text-[11px] shrink-0">
                 <div className="flex items-center gap-2 text-slate-200 font-semibold">
                   <span>لوحة التوصيل الحية (اضغط على الأزرار والقواطع والعوامات للتشغيل)</span>
@@ -1507,725 +2915,191 @@ export const PlcWorkspaceView: React.FC<PlcWorkspaceViewProps> = ({
                 />
               </div>
             </div>
-          )}
-
-          {/* LIVE MONITOR STRIP (I / Q / M STATUS LIKE CLASSIC PLC MONITOR) */}
-          <div className="px-3 py-1.5 bg-slate-900 border-b border-slate-800 flex flex-wrap items-center gap-3 text-[10px] font-mono shrink-0">
-            <div className="flex items-center gap-1 flex-wrap">
-              <span className="text-slate-400 font-bold">MONITOR DI:</span>
-              {brandInfo.inLabels.map((lbl, idx) => {
-                const ch = `I${idx}`;
-                const high = isPowered && Boolean(plcMem?.inputs[ch]);
-                return (
-                  <button
-                    key={lbl}
-                    type="button"
-                    onClick={() => onToggleForcedInput(activeComp.id, ch)}
-                    title="اضغط لاختبار أو تثبيت إشارة المدخل"
-                    className={`px-1.5 py-0.5 rounded border cursor-pointer tabular-nums ${
-                      high
-                        ? 'bg-emerald-500 text-black border-emerald-300 font-bold'
-                        : 'bg-slate-800 text-slate-400 border-slate-700 hover:text-white'
-                    }`}
-                  >
-                    {lbl}
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="flex items-center gap-1 flex-wrap">
-              <span className="text-slate-400 font-bold">DO:</span>
-              {outLabels.map((lbl, idx) => {
-                const ch = `Q${idx}`;
-                const high = isRunning && Boolean(plcMem?.outputs[ch]);
-                return (
-                  <span
-                    key={lbl}
-                    className={`px-1.5 py-0.5 rounded border tabular-nums ${
-                      high
-                        ? 'bg-sky-500 text-black border-sky-300 font-bold'
-                        : 'bg-slate-800 text-slate-500 border-slate-700'
-                    }`}
-                  >
-                    {lbl}
-                  </span>
-                );
-              })}
-            </div>
-
-            <div className="flex items-center gap-1 flex-wrap">
-              <span className="text-slate-400 font-bold">M:</span>
-              {['M0', 'M1', 'M2', 'M3'].map((m) => {
-                const high = isRunning ? Boolean(plcMem?.markers[m]) : Boolean(hmiBits[m]);
-                return (
-                  <span
-                    key={m}
-                    className={`px-1.5 py-0.5 rounded border tabular-nums ${
-                      high
-                        ? 'bg-purple-500 text-white border-purple-300 font-bold'
-                        : 'bg-slate-800 text-slate-500 border-slate-700'
-                    }`}
-                  >
-                    {m}
-                  </span>
-                );
-              })}
-            </div>
-
-            {(typeof activeComp.props.initialAnalog === 'number' ||
-              draftProg.rungs.some(
-                (r) =>
-                  r.contacts.some((c) => c.kind === 'GT_AI' || c.kind === 'LT_AI') ||
-                  r.orBranch?.some((c) => c.kind === 'GT_AI' || c.kind === 'LT_AI')
-              )) && (
-              <div className="flex items-center gap-1">
-                <span className="text-amber-400 font-bold">AI0:</span>
-                <span className="px-1.5 py-0.5 rounded border border-amber-500/50 bg-amber-500/20 text-amber-200 font-bold tabular-nums">
-                  {plcMem?.words?.AI0 ??
-                    simState.interactive.plcAnalogInputs?.[activeComp.id] ??
-                    activeComp.props.initialAnalog ??
-                    0}
-                  {activeComp.props.analogUnit ?? ''}
-                </span>
-              </div>
             )}
-          </div>
 
-          {/* SELECTED ELEMENT INSPECTOR BAR (KEEPS LADDER RUNG DRAWINGS CLEAN LIKE CLASSIC CONTROL) */}
-          {activeLang === 'lad' && selectedRungObj && selectedNode && (
-            <div className="px-3 py-1.5 bg-slate-900/95 border-b border-sky-500/40 flex flex-wrap items-center gap-2 text-xs shrink-0">
-              <span className="font-bold text-sky-300">
-                {selectedNode.section === 'coil' ? 'تحرير ملف الخرج:' : 'تحرير نقطة التلامس:'}
-              </span>
-
-              {selectedNode.section === 'coil' ? (
-                <>
-                  <select
-                    value={selectedRungObj.coil.kind}
-                    onChange={(e) => {
-                      const updated = draftProg.rungs.map((r) =>
-                        r.id === selectedRungObj.id
-                          ? { ...r, coil: { ...r.coil, kind: e.target.value as LadderCoilKind } }
-                          : r
-                      );
-                      applyProgram({ ...draftProg, rungs: updated });
-                    }}
-                    className="px-2 py-1 rounded bg-slate-800 border border-slate-700 text-xs text-slate-100"
-                  >
-                    {Object.entries(COIL_LABELS).map(([k, lbl]) => (
-                      <option key={k} value={k}>
-                        {lbl}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    type="text"
-                    list={`plc-ops-${activeComp.id}`}
-                    value={selectedRungObj.coil.operand}
-                    onChange={(e) => {
-                      const updated = draftProg.rungs.map((r) =>
-                        r.id === selectedRungObj.id
-                          ? { ...r, coil: { ...r.coil, operand: e.target.value } }
-                          : r
-                      );
-                      applyProgram({ ...draftProg, rungs: updated });
-                    }}
-                    className="w-24 text-center font-mono font-bold text-xs bg-slate-800 text-sky-300 rounded border border-slate-700 px-2 py-1"
-                  />
-                  {(selectedRungObj.coil.kind === 'TON' ||
-                    selectedRungObj.coil.kind === 'TOF' ||
-                    selectedRungObj.coil.kind === 'CTU') && (
-                    <label className="flex items-center gap-1 text-[11px] text-slate-300">
-                      <span>{selectedRungObj.coil.kind === 'CTU' ? 'الهدف (PV):' : 'الزمن (ث):'}</span>
-                      <input
-                        type="number"
-                        min={0.5}
-                        step={0.5}
-                        value={
-                          selectedRungObj.coil.preset ??
-                          (selectedRungObj.coil.kind === 'CTU' ? 5 : 3)
-                        }
-                        onChange={(e) => {
-                          const updated = draftProg.rungs.map((r) =>
-                            r.id === selectedRungObj.id
-                              ? { ...r, coil: { ...r.coil, preset: Number(e.target.value) } }
-                              : r
-                          );
-                          applyProgram({ ...draftProg, rungs: updated });
-                        }}
-                        className="w-16 text-center font-mono text-xs bg-slate-800 text-slate-100 rounded border border-slate-700 px-1.5 py-1"
-                      />
-                    </label>
-                  )}
-                </>
-              ) : selectedContactObj ? (
-                <>
-                  <select
-                    value={selectedContactObj.kind}
-                    onChange={(e) =>
-                      updateSelectedContact({ kind: e.target.value as LadderContactKind })
-                    }
-                    className="px-2 py-1 rounded bg-slate-800 border border-slate-700 text-xs text-slate-100"
-                  >
-                    {Object.entries(CONTACT_LABELS).map(([k, lbl]) => (
-                      <option key={k} value={k}>
-                        {lbl}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    type="text"
-                    list={`plc-ops-${activeComp.id}`}
-                    value={selectedContactObj.operand}
-                    onChange={(e) => updateSelectedContact({ operand: e.target.value })}
-                    className="w-24 text-center font-mono font-bold text-xs bg-slate-800 text-amber-300 rounded border border-slate-700 px-2 py-1"
-                  />
-                  {(selectedContactObj.kind === 'GT_AI' ||
-                    selectedContactObj.kind === 'LT_AI') && (
-                    <label className="flex items-center gap-1 text-[11px] text-slate-300">
-                      <span>القيمة:</span>
-                      <input
-                        type="number"
-                        step={5}
-                        value={selectedContactObj.compareVal ?? 50}
-                        onChange={(e) =>
-                          updateSelectedContact({ compareVal: Number(e.target.value) })
-                        }
-                        className="w-20 text-center font-mono text-xs bg-slate-800 text-emerald-300 rounded border border-slate-700 px-1.5 py-1"
-                      />
-                    </label>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() =>
-                      updateSelectedContact({
-                        kind: selectedContactObj.kind === 'NC' ? 'NO' : 'NC',
-                      })
-                    }
-                    className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] text-slate-200 cursor-pointer"
-                  >
-                    قلب NO ↔ NC
-                  </button>
-                  <button
-                    type="button"
-                    onClick={deleteSelectedContact}
-                    className="px-2 py-1 rounded bg-rose-950/60 hover:bg-rose-900 border border-rose-700 text-[11px] text-rose-200 cursor-pointer"
-                  >
-                    حذف التلامس
-                  </button>
-                </>
-              ) : null}
-            </div>
-          )}
-
-          {/* MAIN SCROLLABLE CLASSIC CONTROL LADDER / FBD / ST CANVAS */}
-          <div
-            className={`flex-1 overflow-y-auto p-3 sm:p-4 ${
-              activeLang === 'lad' && classicSheet
-                ? 'bg-slate-50 text-slate-900 bg-[radial-gradient(#cbd5e1_1px,transparent_1px)] [background-size:18px_18px]'
-                : 'bg-slate-950/90 text-slate-100'
-            }`}
-          >
-            {activeLang === 'lad' && (
-              <div className="max-w-5xl mx-auto space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div
-                    className={`text-xs font-bold ${
-                      classicSheet ? 'text-slate-700' : 'text-slate-300'
-                    }`}
-                  >
-                    مخطط السلم الكلاسيكي (اضغط على أي نقطة تلامس أو ملف لتعديلها، واضغط مرتين لقلب NO ↔ NC)
-                  </div>
-                  <div className="flex items-center gap-2">
-                    {draftProg.rungs.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedRungId('');
-                          setSelectedNode(null);
-                          applyProgram(
-                            { ...draftProg, rungs: [] },
-                            'تم مسح أسطر اللادار للبدء من الصفر'
-                          );
-                        }}
-                        className={`flex items-center gap-1 px-2.5 py-1 rounded-lg border text-xs cursor-pointer ${
-                          classicSheet
-                            ? 'bg-white border-slate-300 text-slate-700 hover:border-rose-400 hover:text-rose-700'
-                            : 'bg-slate-800 border-slate-700 text-slate-300 hover:border-rose-700 hover:text-rose-300'
-                        }`}
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        مسح الأسطر
-                      </button>
-                    )}
+            {/* OB1 PROGRAMMING BLOCK VIEW */}
+            {centralTab === 'ob1' && (
+              <>
+                {/* TIA PORTAL LADDER FAVORITES SHORTCUT BAR */}
+                {activeLang === 'lad' && (
+                  <div className="px-3 py-1 bg-slate-900/95 border-b border-slate-800 flex items-center gap-1.5 flex-wrap text-[11px] font-mono shrink-0">
+                    <span className="text-[10px] text-teal-400 font-bold mr-1">OB1 Favorites:</span>
+                    <button
+                      type="button"
+                      onClick={() => handleAddContactToSelectedRung('NO', false)}
+                      className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-emerald-300 cursor-pointer font-bold"
+                      title="إدراج تلامس مفتوح NO"
+                    >
+                      --| |--
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleAddContactToSelectedRung('NC', false)}
+                      className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-amber-300 cursor-pointer font-bold"
+                      title="إدراج تلامس مغلق NC"
+                    >
+                      --|/|--
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleAddContactToSelectedRung('NO', true)}
+                      className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-300 cursor-pointer font-bold"
+                      title="فتح فرع توازي Open branch"
+                    >
+                      └| |┘
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSetCoilOnSelectedRung('COIL')}
+                      className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-sky-300 cursor-pointer font-bold"
+                      title="إدراج ملف خرج Coil"
+                    >
+                      --( )--
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSetCoilOnSelectedRung('SET')}
+                      className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-emerald-300 cursor-pointer font-bold"
+                      title="تثبيت الخرج SET"
+                    >
+                      --(S)--
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSetCoilOnSelectedRung('RESET')}
+                      className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-rose-300 cursor-pointer font-bold"
+                      title="إلغاء تثبيت الخرج RESET"
+                    >
+                      --(R)--
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSetCoilOnSelectedRung('TON')}
+                      className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-purple-300 cursor-pointer font-bold"
+                      title="تايمر TON"
+                    >
+                      [TON]
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSetCoilOnSelectedRung('CTU')}
+                      className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-teal-300 cursor-pointer font-bold"
+                      title="عداد CTU"
+                    >
+                      [CTU]
+                    </button>
                     <button
                       type="button"
                       onClick={handleAddRung}
-                      className="flex items-center gap-1 px-3 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-xs font-semibold cursor-pointer shadow-xs"
+                      className="px-2 py-0.5 rounded bg-teal-600/30 hover:bg-teal-600/50 border border-teal-500/50 text-teal-200 cursor-pointer font-bold"
                     >
-                      <Plus className="w-3.5 h-3.5" />
-                      إضافة خط تحكم
+                      + Insert Network
                     </button>
-                  </div>
-                </div>
-
-                {draftProg.rungs.length === 0 ? (
-                  <div
-                    className={`p-8 rounded-xl border border-dashed text-center space-y-2 ${
-                      classicSheet
-                        ? 'border-slate-300 bg-white/80 text-slate-600'
-                        : 'border-slate-700 text-slate-400'
-                    }`}
-                  >
-                    <Workflow className="w-8 h-8 mx-auto opacity-60" />
-                    <p className="text-xs">
-                      لا توجد خطوط تحكم بعد. أضف خطاً جديداً أو اختر دائرة كلاسيك كنترول من القائمة الجانبية.
-                    </p>
-                  </div>
-                ) : (
-                  <div
-                    className={`rounded-xl border overflow-hidden shadow-sm ${
-                      classicSheet
-                        ? 'border-slate-300 bg-white'
-                        : 'border-slate-800 bg-slate-900/75'
-                    }`}
-                  >
-                    {draftProg.rungs.map((rung, rIdx) => {
-                      const isSelected = rung.id === targetRungId;
-                      const mainHot = computeChainHotStates(rung.contacts);
-                      const hasOr = Boolean(rung.orBranch && rung.orBranch.length > 0);
-                      const orHot = hasOr ? computeChainHotStates(rung.orBranch!) : [false];
-                      const mainOutHot = mainHot[mainHot.length - 1];
-                      const orOutHot = hasOr && orHot[orHot.length - 1];
-                      const coilHot = Boolean(
-                        isRunning && (mainOutHot || orOutHot || plcMem?.rungEnergized?.[rung.id])
-                      );
-                      const wireHotColor = classicSheet ? 'bg-red-600' : 'bg-emerald-400';
-                      const wireIdleColor = classicSheet ? 'bg-slate-400' : 'bg-slate-700';
-
-                      return (
-                        <div
-                          key={rung.id}
-                          onClick={() => setSelectedRungId(rung.id)}
-                          className={`border-b last:border-b-0 transition-colors cursor-pointer ${
-                            classicSheet
-                              ? isSelected
-                                ? 'border-slate-200 bg-sky-50/45'
-                                : 'border-slate-200 hover:bg-slate-50/70'
-                              : isSelected
-                              ? 'border-slate-800 bg-slate-900'
-                              : 'border-slate-800 hover:bg-slate-900/60'
-                          }`}
-                        >
-                          {/* Rung Number & Editable Description */}
-                          <div
-                            className={`px-3 py-1 flex items-center justify-between gap-2 border-b ${
-                              classicSheet ? 'border-slate-100 bg-slate-50/80' : 'border-slate-800/70 bg-slate-950/30'
-                            }`}
-                          >
-                            <div className="flex items-center gap-2 flex-1 min-w-[180px]">
-                              <span
-                                className={`font-mono text-[10px] font-bold px-1.5 py-0.5 rounded tabular-nums ${
-                                  coilHot
-                                    ? classicSheet
-                                      ? 'bg-red-600 text-white'
-                                      : 'bg-emerald-500 text-black'
-                                    : isSelected
-                                    ? 'bg-sky-600 text-white'
-                                    : classicSheet
-                                    ? 'bg-slate-200 text-slate-700'
-                                    : 'bg-slate-800 text-slate-300'
-                                }`}
-                              >
-                                {String(rIdx + 1).padStart(2, '0')}
-                              </span>
-                              <input
-                                type="text"
-                                value={rung.comment ?? ''}
-                                onClick={(e) => e.stopPropagation()}
-                                onChange={(e) => {
-                                  const updated = draftProg.rungs.map((r) =>
-                                    r.id === rung.id ? { ...r, comment: e.target.value } : r
-                                  );
-                                  applyProgram({ ...draftProg, rungs: updated });
-                                }}
-                                placeholder="وصف خط التحكم..."
-                                className={`flex-1 bg-transparent text-xs focus:outline-none ${
-                                  classicSheet
-                                    ? 'text-slate-700 placeholder-slate-400 focus:text-slate-950'
-                                    : 'text-slate-300 placeholder-slate-600 focus:text-white'
-                                }`}
-                              />
-                            </div>
-                            <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
-                              <button
-                                type="button"
-                                onClick={() => handleMoveRung(rIdx, -1)}
-                                disabled={rIdx === 0}
-                                className="p-1 rounded hover:bg-slate-500/20 disabled:opacity-30"
-                                title="تحريك للأعلى"
-                              >
-                                <ArrowUp className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handleMoveRung(rIdx, 1)}
-                                disabled={rIdx === draftProg.rungs.length - 1}
-                                className="p-1 rounded hover:bg-slate-500/20 disabled:opacity-30"
-                                title="تحريك للأسفل"
-                              >
-                                <ArrowDown className="w-3.5 h-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (selectedNode?.rungId === rung.id) setSelectedNode(null);
-                                  applyProgram({
-                                    ...draftProg,
-                                    rungs: draftProg.rungs.filter((r) => r.id !== rung.id),
-                                  });
-                                }}
-                                className="p-1 rounded hover:bg-rose-500/20 text-rose-500"
-                                title="حذف الخط"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          </div>
-
-                          {/* CLASSIC CONTROL LADDER SCHEMATIC ROW (L+ RAIL -> WIRE -> CONTACTS/OR -> COIL -> 0V RAIL) */}
-                          <div dir="ltr" className="px-3 py-2.5 flex items-stretch overflow-x-auto">
-                            {/* +24V HOT BUS RAIL */}
-                            <div
-                              className={`w-2 shrink-0 rounded-xs flex flex-col items-center justify-center font-mono text-[7.5px] font-bold ${
-                                isRunning
-                                  ? classicSheet
-                                    ? 'bg-red-600 text-white'
-                                    : 'bg-emerald-500 text-black'
-                                  : classicSheet
-                                  ? 'bg-slate-700 text-white'
-                                  : 'bg-slate-700 text-slate-300'
-                              }`}
-                            >
-                              <span className="-rotate-90 whitespace-nowrap">+24V</span>
-                            </div>
-
-                            {/* Series + Parallel Classic Branches */}
-                            <div className="flex-1 flex flex-col justify-center min-w-[260px]">
-                              {/* Main Horizontal Line */}
-                              <div className="flex items-center">
-                                <div
-                                  className={`h-0.5 w-4 shrink-0 ${
-                                    isRunning ? wireHotColor : wireIdleColor
-                                  }`}
-                                />
-                                {rung.contacts.map((c, cIdx) => {
-                                  const wireInHot = mainHot[cIdx];
-                                  const wireOutHot = mainHot[cIdx + 1];
-                                  const nodeSelected =
-                                    selectedNode?.rungId === rung.id &&
-                                    selectedNode.section === 'main' &&
-                                    selectedNode.contactId === c.id;
-                                  return (
-                                    <React.Fragment key={c.id}>
-                                      <button
-                                        type="button"
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          setSelectedRungId(rung.id);
-                                          setSelectedNode({
-                                            rungId: rung.id,
-                                            section: 'main',
-                                            contactId: c.id,
-                                          });
-                                        }}
-                                        onDoubleClick={(e) => {
-                                          e.stopPropagation();
-                                          const updated = draftProg.rungs.map((r) =>
-                                            r.id === rung.id
-                                              ? {
-                                                  ...r,
-                                                  contacts: r.contacts.map((x) =>
-                                                    x.id === c.id
-                                                      ? {
-                                                          ...x,
-                                                          kind: (x.kind === 'NC'
-                                                            ? 'NO'
-                                                            : 'NC') as LadderContactKind,
-                                                        }
-                                                      : x
-                                                  ),
-                                                }
-                                              : r
-                                          );
-                                          applyProgram({ ...draftProg, rungs: updated });
-                                        }}
-                                        className={`group flex flex-col items-center px-0.5 py-0.5 rounded-md transition-all cursor-pointer ${
-                                          nodeSelected
-                                            ? 'ring-2 ring-sky-500 bg-sky-500/10'
-                                            : 'hover:bg-sky-500/10'
-                                        }`}
-                                      >
-                                        <span
-                                          className={`font-mono text-[11px] font-bold leading-tight ${
-                                            wireOutHot
-                                              ? classicSheet
-                                                ? 'text-red-700'
-                                                : 'text-emerald-300'
-                                              : classicSheet
-                                              ? 'text-slate-800'
-                                              : 'text-amber-300'
-                                          }`}
-                                        >
-                                          {c.kind === 'GT_AI'
-                                            ? `${c.operand || 'AI0'}≥${c.compareVal ?? 50}`
-                                            : c.kind === 'LT_AI'
-                                            ? `${c.operand || 'AI0'}≤${c.compareVal ?? 50}`
-                                            : c.operand}
-                                        </span>
-                                        <ClassicContactSvg
-                                          kind={c.kind}
-                                          wireInHot={wireInHot}
-                                          wireOutHot={wireOutHot}
-                                          classicSheet={classicSheet}
-                                        />
-                                        <span className="text-[9px] font-mono text-slate-400 leading-none">
-                                          {c.kind}
-                                        </span>
-                                      </button>
-                                      <div
-                                        className={`h-0.5 flex-1 min-w-[14px] ${
-                                          wireOutHot ? wireHotColor : wireIdleColor
-                                        }`}
-                                      />
-                                    </React.Fragment>
-                                  );
-                                })}
-                              </div>
-
-                              {/* Parallel OR Latch Branch (Classic Holding Contact Line) */}
-                              {hasOr && (
-                                <div className="flex items-center mt-1.5 relative">
-                                  <div
-                                    className={`w-0.5 h-8 -mt-8 ml-3 shrink-0 ${
-                                      isRunning ? wireHotColor : wireIdleColor
-                                    }`}
-                                  />
-                                  <div
-                                    className={`h-0.5 w-3 shrink-0 ${
-                                      isRunning ? wireHotColor : wireIdleColor
-                                    }`}
-                                  />
-                                  {rung.orBranch!.map((c, cIdx) => {
-                                    const wireInHot = orHot[cIdx];
-                                    const wireOutHot = orHot[cIdx + 1];
-                                    const nodeSelected =
-                                      selectedNode?.rungId === rung.id &&
-                                      selectedNode.section === 'or' &&
-                                      selectedNode.contactId === c.id;
-                                    return (
-                                      <React.Fragment key={c.id}>
-                                        <button
-                                          type="button"
-                                          onClick={(e) => {
-                                            e.stopPropagation();
-                                            setSelectedRungId(rung.id);
-                                            setSelectedNode({
-                                              rungId: rung.id,
-                                              section: 'or',
-                                              contactId: c.id,
-                                            });
-                                          }}
-                                          onDoubleClick={(e) => {
-                                            e.stopPropagation();
-                                            const updated = draftProg.rungs.map((r) =>
-                                              r.id === rung.id
-                                                ? {
-                                                    ...r,
-                                                    orBranch: (r.orBranch ?? []).map((x) =>
-                                                      x.id === c.id
-                                                        ? {
-                                                            ...x,
-                                                            kind: (x.kind === 'NC'
-                                                              ? 'NO'
-                                                              : 'NC') as LadderContactKind,
-                                                          }
-                                                        : x
-                                                    ),
-                                                  }
-                                                : r
-                                            );
-                                            applyProgram({ ...draftProg, rungs: updated });
-                                          }}
-                                          className={`flex flex-col items-center px-0.5 py-0.5 rounded-md transition-all cursor-pointer ${
-                                            nodeSelected
-                                              ? 'ring-2 ring-sky-500 bg-sky-500/10'
-                                              : 'hover:bg-sky-500/10'
-                                          }`}
-                                        >
-                                          <span
-                                            className={`font-mono text-[11px] font-bold leading-tight ${
-                                              wireOutHot
-                                                ? classicSheet
-                                                  ? 'text-red-700'
-                                                  : 'text-emerald-300'
-                                                : classicSheet
-                                                ? 'text-slate-800'
-                                                : 'text-amber-300'
-                                            }`}
-                                          >
-                                            {c.kind === 'GT_AI'
-                                              ? `${c.operand || 'AI0'}≥${c.compareVal ?? 50}`
-                                              : c.kind === 'LT_AI'
-                                              ? `${c.operand || 'AI0'}≤${c.compareVal ?? 50}`
-                                              : c.operand}
-                                          </span>
-                                          <ClassicContactSvg
-                                            kind={c.kind}
-                                            wireInHot={wireInHot}
-                                            wireOutHot={wireOutHot}
-                                            classicSheet={classicSheet}
-                                          />
-                                          <span className="text-[9px] font-mono text-slate-400 leading-none">
-                                            OR·{c.kind}
-                                          </span>
-                                        </button>
-                                        <div
-                                          className={`h-0.5 flex-1 min-w-[14px] ${
-                                            wireOutHot ? wireHotColor : wireIdleColor
-                                          }`}
-                                        />
-                                      </React.Fragment>
-                                    );
-                                  })}
-                                  <div
-                                    className={`w-0.5 h-8 -mt-8 shrink-0 ${
-                                      orOutHot ? wireHotColor : wireIdleColor
-                                    }`}
-                                  />
-                                </div>
-                              )}
-                            </div>
-
-                            {/* Pre-coil Bus Wire */}
-                            <div className="flex items-center">
-                              <div
-                                className={`h-0.5 w-6 shrink-0 ${
-                                  coilHot ? wireHotColor : wireIdleColor
-                                }`}
-                              />
-                              {/* Output Coil / Timer / Counter Symbol */}
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setSelectedRungId(rung.id);
-                                  setSelectedNode({ rungId: rung.id, section: 'coil' });
-                                }}
-                                className={`flex flex-col items-center px-1 py-0.5 rounded-md transition-all cursor-pointer ${
-                                  selectedNode?.rungId === rung.id &&
-                                  selectedNode.section === 'coil'
-                                    ? 'ring-2 ring-sky-500 bg-sky-500/10'
-                                    : 'hover:bg-sky-500/10'
-                                }`}
-                              >
-                                <span
-                                  className={`font-mono text-[11px] font-bold leading-tight ${
-                                    coilHot
-                                      ? classicSheet
-                                        ? 'text-red-700'
-                                        : 'text-sky-300'
-                                      : classicSheet
-                                      ? 'text-slate-900'
-                                      : 'text-sky-400'
-                                  }`}
-                                >
-                                  {rung.coil.operand}
-                                  {(rung.coil.kind === 'TON' ||
-                                    rung.coil.kind === 'TOF' ||
-                                    rung.coil.kind === 'CTU') &&
-                                    ` (${rung.coil.preset ?? (rung.coil.kind === 'CTU' ? 5 : 3)}${
-                                      rung.coil.kind === 'CTU' ? '' : 's'
-                                    })`}
-                                </span>
-                                <ClassicCoilSvg
-                                  kind={rung.coil.kind}
-                                  energized={coilHot}
-                                  classicSheet={classicSheet}
-                                />
-                                {isRunning &&
-                                  (rung.coil.kind === 'TON' || rung.coil.kind === 'TOF') &&
-                                  (() => {
-                                    const tid = normalizePlcAddress(rung.coil.operand).slice(0, 2);
-                                    const tState = plcMem?.timers[tid];
-                                    if (!tState) return null;
-                                    return (
-                                      <span
-                                        className={`text-[9.5px] font-mono tabular-nums ${
-                                          tState.q
-                                            ? 'text-emerald-600 font-bold'
-                                            : classicSheet
-                                            ? 'text-sky-700'
-                                            : 'text-sky-300'
-                                        }`}
-                                      >
-                                        {tState.et.toFixed(1)}s {tState.q ? 'Q=1' : ''}
-                                      </span>
-                                    );
-                                  })()}
-                                {isRunning &&
-                                  rung.coil.kind === 'CTU' &&
-                                  (() => {
-                                    const cid = normalizePlcAddress(rung.coil.operand).slice(0, 2);
-                                    const cState = plcMem?.counters[cid];
-                                    if (!cState) return null;
-                                    return (
-                                      <span
-                                        className={`text-[9.5px] font-mono tabular-nums ${
-                                          cState.q
-                                            ? 'text-emerald-600 font-bold'
-                                            : classicSheet
-                                            ? 'text-amber-700'
-                                            : 'text-amber-300'
-                                        }`}
-                                      >
-                                        CV={cState.cv} {cState.q ? 'Q=1' : ''}
-                                      </span>
-                                    );
-                                  })()}
-                              </button>
-                              <div
-                                className={`h-0.5 w-4 shrink-0 ${
-                                  coilHot ? wireHotColor : wireIdleColor
-                                }`}
-                              />
-                            </div>
-
-                            {/* 0V NEUTRAL BUS RAIL */}
-                            <div
-                              className={`w-2 shrink-0 rounded-xs flex flex-col items-center justify-center font-mono text-[7.5px] font-bold ${
-                                classicSheet
-                                  ? 'bg-blue-700 text-white'
-                                  : 'bg-slate-700 text-slate-300'
-                              }`}
-                            >
-                              <span className="-rotate-90 whitespace-nowrap">0V</span>
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })}
                   </div>
                 )}
 
-                <datalist id={`plc-ops-${activeComp.id}`}>
-                  {quickOperands.map((op) => (
-                    <option key={op} value={op} />
-                  ))}
-                </datalist>
-              </div>
-            )}
+                {/* LIVE SIMULATION MONITOR & BOOL TAG TOGGLES + STATUS DIAGNOSTICS LOG */}
+                <div className="px-3 py-1.5 bg-slate-900 border-b border-slate-800 flex flex-wrap items-center gap-3 text-[10px] font-mono shrink-0">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="text-slate-400 font-bold">
+                      {isSimulationMode ? 'SIMULATION (تبديل المداخل/العلامات):' : 'MONITOR DI:'}
+                    </span>
+                    {plcTags.filter(isTagToggleable).map((tag) => {
+                      const norm = normalizePlcAddress(tag.address);
+                      const high =
+                        isRunning &&
+                        (/^I/.test(norm)
+                          ? Boolean(plcMem?.inputs[norm])
+                          : Boolean(plcMem?.markers[norm]));
+                      return (
+                        <button
+                          key={tag.id}
+                          type="button"
+                          onClick={() => {
+                            if (!isSimulationMode) {
+                              handleSwitchEditorMode('simulation');
+                            }
+                            handleToggleSimBit(tag.address);
+                          }}
+                          title={`${tag.name} (${tag.address}) — اضغط لتبديل ON / OFF`}
+                          className={`px-2 py-0.5 rounded border cursor-pointer tabular-nums transition-all ${
+                            high
+                              ? 'bg-emerald-500 text-black border-emerald-300 font-bold shadow-[0_0_8px_rgba(16,185,129,0.4)]'
+                              : 'bg-slate-800 text-slate-300 border-slate-700 hover:border-sky-500'
+                          }`}
+                        >
+                          {tag.name} ({tag.address}) {high ? 'ON' : 'OFF'}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="flex items-center gap-1 flex-wrap">
+                    <span className="text-slate-400 font-bold">DO:</span>
+                    {outLabels.map((lbl, idx) => {
+                      const ch = `Q${idx}`;
+                      const high = isRunning && Boolean(plcMem?.outputs[ch]);
+                      return (
+                        <span
+                          key={lbl}
+                          className={`px-1.5 py-0.5 rounded border tabular-nums ${
+                            high
+                              ? 'bg-sky-500 text-black border-sky-300 font-bold'
+                              : 'bg-slate-800 text-slate-500 border-slate-700'
+                          }`}
+                        >
+                          {lbl}
+                        </span>
+                      );
+                    })}
+                  </div>
+
+                  <span className="text-[10px] text-emerald-400/90 font-sans mr-auto">
+                    ✓ محفوظ محلياً
+                  </span>
+                </div>
+
+                {/* DIAGNOSTIC / STATUS WARNING BANNER */}
+                {diagnostics.some((d) => d.severity !== 'info') && (
+                  <div className="px-3 py-1.5 bg-amber-950/45 border-b border-amber-700/50 flex flex-col gap-1 text-[11px] shrink-0 max-h-24 overflow-y-auto">
+                    {diagnostics
+                      .filter((d) => d.severity !== 'info')
+                      .map((d) => (
+                        <div
+                          key={d.id}
+                          className={`flex items-center gap-1.5 ${
+                            d.severity === 'error' ? 'text-rose-300 font-semibold' : 'text-amber-300'
+                          }`}
+                        >
+                          <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                          <span>{d.message}</span>
+                        </div>
+                      ))}
+                  </div>
+                )}
+
+                {/* MAIN LADDER NETWORKS / FBD / ST WORKSPACE */}
+                {activeLang === 'lad' ? (
+                  <PlcNetworksEditor
+                    plcId={activeComp.id}
+                    program={draftProg}
+                    tags={plcTags}
+                    diagnostics={diagnostics}
+                    plcMem={plcMem}
+                    isSimulationActive={isRunning && monitoringOnline}
+                    classicSheet={classicSheet}
+                    selectedRungId={targetRungId}
+                    selectedNode={selectedNode}
+                    quickOperands={quickOperands}
+                    onSelectRung={setSelectedRungId}
+                    onSelectNode={setSelectedNode}
+                    onUpdateProgram={applyProgram}
+                    onAddNetwork={handleAddRung}
+                    onAddElementToRung={handleAddContactToRungId}
+                    onMoveRung={handleMoveRung}
+                  />
+                ) : (
+                  <div className="flex-1 overflow-y-auto p-3 sm:p-4 bg-slate-950/90 text-slate-100">
 
             {/* TAB: FBD LOGIC GATES */}
             {activeLang === 'fbd' && (
@@ -2350,18 +3224,44 @@ export const PlcWorkspaceView: React.FC<PlcWorkspaceViewProps> = ({
             {/* TAB: ST / IL */}
             {activeLang === 'st' && (
               <div className="max-w-4xl mx-auto space-y-3 h-full flex flex-col">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between flex-wrap gap-2">
                   <div className="text-xs font-semibold text-slate-300">
                     النص المهيكل وقائمة الأوامر ({stValidation.detectedDialect})
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => applyProgram(draftProg, 'تم تحميل الكود للـ PLC')}
-                    className="flex items-center gap-1.5 px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    تحميل الكود
-                  </button>
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <button
+                      type="button"
+                      onClick={handleExportSt}
+                      className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-medium cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5 text-sky-400" />
+                      تصدير ST (.st)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleExportArduino}
+                      className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-medium cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5 text-amber-400" />
+                      تصدير Arduino (.ino)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleWebSerialUpload}
+                      className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-600/30 hover:bg-sky-600/50 text-sky-200 border border-sky-500/50 text-xs font-bold cursor-pointer"
+                    >
+                      <Cpu className="w-3.5 h-3.5" />
+                      تحميل إلى PLC عبر USB Serial
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => applyProgram(draftProg, 'تم تحميل الكود للـ PLC')}
+                      className="flex items-center gap-1.5 px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      تفعيل المحاكاة
+                    </button>
+                  </div>
                 </div>
                 <textarea
                   dir="ltr"
@@ -2377,11 +3277,244 @@ export const PlcWorkspaceView: React.FC<PlcWorkspaceViewProps> = ({
                 )}
               </div>
             )}
+                  </div>
+                )}
+              </>
+            )}
           </div>
-        </div>
 
-        {/* LEFT PANEL: LIVE HMI TOUCH PANEL + FIELD & VIRTUAL I/O SIMULATOR */}
-        <aside className="w-full lg:w-76 shrink-0 border-t lg:border-t-0 lg:border-r border-slate-800 bg-slate-900/85 overflow-y-auto p-3 space-y-4">
+          {/* LEFT PANEL: TIA PORTAL PROJECT TREE + LIVE HMI TOUCH & I/O SIMULATOR */}
+          {projectTreeOpen && (
+            <aside className="w-full lg:w-76 shrink-0 border-t lg:border-t-0 lg:border-r border-slate-800 bg-slate-900/90 overflow-hidden flex flex-col">
+              {/* Top Switcher Tabs: Project Tree vs HMI & I/O */}
+              <div className="grid grid-cols-2 border-b border-slate-800 bg-slate-950/80 text-[11px] font-bold shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setLeftNavTab('project_tree')}
+                  className={`py-2 px-2 border-b-2 flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                    leftNavTab === 'project_tree'
+                      ? 'border-teal-400 text-teal-300 bg-slate-900'
+                      : 'border-transparent text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <FolderOpen className="w-3.5 h-3.5" />
+                  <span>شجرة المشروع</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLeftNavTab('hmi')}
+                  className={`py-2 px-2 border-b-2 flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                    leftNavTab === 'hmi'
+                      ? 'border-cyan-400 text-cyan-300 bg-slate-900'
+                      : 'border-transparent text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <Monitor className="w-3.5 h-3.5" />
+                  <span>شاشة HMI والمداخل</span>
+                </button>
+              </div>
+
+              {leftNavTab === 'project_tree' ? (
+                <div className="flex-1 overflow-y-auto p-3 space-y-3 text-xs">
+                  {/* Tree Search Filter */}
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-slate-500 absolute right-2.5 top-2" />
+                    <input
+                      type="text"
+                      value={treeSearch}
+                      onChange={(e) => setTreeSearch(e.target.value)}
+                      placeholder="بحث في شجرة المشروع..."
+                      className="w-full pr-8 pl-2 py-1.5 rounded bg-slate-950 border border-slate-800 text-[11px] text-slate-200 placeholder-slate-500 focus:outline-none focus:border-teal-500"
+                    />
+                  </div>
+
+                  {/* Project Root */}
+                  <div className="space-y-1 font-sans">
+                    <div className="flex items-center gap-1.5 px-1.5 py-1 rounded bg-slate-800/70 text-white font-bold">
+                      <FolderOpen className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                      <span className="truncate">Abdulqaher_Automation</span>
+                    </div>
+
+                    {/* PLC_1 Node */}
+                    <div className="pr-3 space-y-1 border-r border-slate-800 mr-2">
+                      <div className="flex items-center justify-between px-1.5 py-1 rounded bg-slate-950/60 text-teal-300 font-bold text-[11px]">
+                        <div className="flex items-center gap-1.5 truncate">
+                          <Cpu className="w-3.5 h-3.5 text-teal-400 shrink-0" />
+                          <span className="truncate font-mono">PLC_1 [{brandInfo.modelCode}]</span>
+                        </div>
+                        <span
+                          className={`w-2 h-2 rounded-full shrink-0 ${
+                            isCpuRun ? 'bg-emerald-400' : 'bg-amber-400'
+                          }`}
+                        />
+                      </div>
+
+                      <div className="pr-3 space-y-0.5 border-r border-slate-800 mr-1.5">
+                        {(!treeSearch || 'device configuration إعداد الجهاز'.includes(treeSearch.toLowerCase())) && (
+                          <button
+                            type="button"
+                            onClick={() => setCentralTab('device')}
+                            className={`w-full text-right flex items-center gap-1.5 px-2 py-1.5 rounded text-[11px] cursor-pointer transition-colors ${
+                              centralTab === 'device'
+                                ? 'bg-teal-600/25 text-teal-200 border border-teal-500/40 font-bold'
+                                : 'text-slate-300 hover:bg-slate-800'
+                            }`}
+                          >
+                            <HardDrive className="w-3.5 h-3.5 text-teal-400 shrink-0" />
+                            <span className="truncate">Device configuration</span>
+                          </button>
+                        )}
+
+                        {(!treeSearch || 'online diagnostics التشخيص'.includes(treeSearch.toLowerCase())) && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setInspectorTab('diagnostics');
+                              setInspectorOpen(true);
+                              setCentralTab('device');
+                            }}
+                            className="w-full text-right flex items-center gap-1.5 px-2 py-1.5 rounded text-[11px] text-slate-300 hover:bg-slate-800 cursor-pointer"
+                          >
+                            <Activity className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                            <span className="truncate">Online & diagnostics</span>
+                          </button>
+                        )}
+
+                        {/* Program Blocks Folder */}
+                        <div className="pt-1 space-y-0.5">
+                          <div className="flex items-center gap-1.5 px-1.5 py-1 text-[11px] font-semibold text-slate-400">
+                            <Folder className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                            <span>Program blocks</span>
+                          </div>
+                          <div className="pr-3 space-y-0.5 border-r border-slate-800 mr-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setActiveBlockId('OB1');
+                                setCentralTab('ob1');
+                              }}
+                              className={`w-full text-right flex items-center justify-between px-2 py-1.5 rounded text-[11px] cursor-pointer transition-colors ${
+                                centralTab === 'ob1' && activeBlockId === 'OB1'
+                                  ? 'bg-sky-600/30 text-white border border-sky-500/50 font-bold'
+                                  : 'text-slate-300 hover:bg-slate-800'
+                              }`}
+                            >
+                              <div className="flex items-center gap-1.5 truncate">
+                                <FileCode className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                                <span className="font-mono">Main [OB1]</span>
+                              </div>
+                              <span className="text-[9px] font-mono text-sky-300 bg-sky-950 px-1 rounded">
+                                {activeLang.toUpperCase()}
+                              </span>
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* PLC Tags Folder */}
+                        <div className="pt-1 space-y-0.5">
+                          <div className="flex items-center gap-1.5 px-1.5 py-1 text-[11px] font-semibold text-slate-400">
+                            <Folder className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                            <span>PLC tags</span>
+                          </div>
+                          <div className="pr-3 space-y-0.5 border-r border-slate-800 mr-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setCentralTab('tags')}
+                              className={`w-full text-right flex items-center gap-1.5 px-2 py-1.5 rounded text-[11px] cursor-pointer transition-colors ${
+                                centralTab === 'tags'
+                                  ? 'bg-amber-600/25 text-amber-200 border border-amber-500/40 font-bold'
+                                  : 'text-slate-300 hover:bg-slate-800'
+                              }`}
+                            >
+                              <Table className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                              <span>Default tag table</span>
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Watch & Force Tables Folder */}
+                        <div className="pt-1 space-y-0.5">
+                          <div className="flex items-center gap-1.5 px-1.5 py-1 text-[11px] font-semibold text-slate-400">
+                            <Folder className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                            <span>Watch and force tables</span>
+                          </div>
+                          <div className="pr-3 space-y-0.5 border-r border-slate-800 mr-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setCentralTab('watch')}
+                              className={`w-full text-right flex items-center gap-1.5 px-2 py-1.5 rounded text-[11px] cursor-pointer transition-colors ${
+                                centralTab === 'watch'
+                                  ? 'bg-emerald-600/25 text-emerald-200 border border-emerald-500/40 font-bold'
+                                  : 'text-slate-300 hover:bg-slate-800'
+                              }`}
+                            >
+                              <Sliders className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                              <span>Watch table_1</span>
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* HMI_1 Node */}
+                      <div className="pt-2 space-y-0.5">
+                        <div className="flex items-center gap-1.5 px-1.5 py-1 rounded bg-slate-950/60 text-cyan-300 font-bold text-[11px]">
+                          <Monitor className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                          <span className="truncate font-mono">HMI_1 [TP700 Comfort]</span>
+                        </div>
+                        <div className="pr-3 space-y-0.5 border-r border-slate-800 mr-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setLeftNavTab('hmi')}
+                            className="w-full text-right flex items-center gap-1.5 px-2 py-1.5 rounded text-[11px] text-cyan-200 hover:bg-cyan-950/40 border border-cyan-800/40 cursor-pointer"
+                          >
+                            <ChevronLeft className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                            <span>فتح شاشة اللمس والمداخل HMI</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Settings Node inside Project Tree */}
+                      {(!treeSearch || 'settings الإعدادات الاتصال المستخدم'.includes(treeSearch.toLowerCase())) && (
+                        <div className="pt-2 space-y-0.5">
+                          <div className="flex items-center gap-1.5 px-1.5 py-1 text-[11px] font-semibold text-slate-400">
+                            <Folder className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                            <span>Settings & Communication</span>
+                          </div>
+                          <div className="pr-3 space-y-0.5 border-r border-slate-800 mr-1.5">
+                            <button
+                              type="button"
+                              onClick={() => setCentralTab('settings')}
+                              className={`w-full text-right flex items-center gap-1.5 px-2 py-1.5 rounded text-[11px] cursor-pointer transition-colors ${
+                                centralTab === 'settings'
+                                  ? 'bg-sky-600/25 text-sky-200 border border-sky-500/40 font-bold'
+                                  : 'text-slate-300 hover:bg-slate-800'
+                              }`}
+                            >
+                              <Settings className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                              <span>الإعدادات والاتصال (Settings)</span>
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Quick Hardware Diagnostics Summary inside Tree */}
+                  <div className="mt-4 p-2.5 rounded-xl bg-slate-950 border border-slate-800 space-y-1.5 text-[10.5px]">
+                    <div className="flex items-center justify-between text-slate-400">
+                      <span>المراقبة الحية:</span>
+                      <span className={monitoringOnline && simState.running ? 'text-emerald-400 font-bold' : 'text-slate-500'}>
+                        {monitoringOnline && simState.running ? 'ONLINE 👓' : 'OFFLINE'}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between text-slate-400">
+                      <span>دورات المسح:</span>
+                      <span className="font-mono text-white tabular-nums">{plcMem?.scanCount ?? 0}</span>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex-1 overflow-y-auto p-3 space-y-4">
           {/* Simulated 7" HMI Touch Panel */}
           <div className="rounded-xl border border-cyan-500/40 bg-slate-950 p-3 space-y-2.5 shadow-lg">
             <div className="flex items-center justify-between border-b border-slate-800 pb-2">
@@ -2649,7 +3782,24 @@ export const PlcWorkspaceView: React.FC<PlcWorkspaceViewProps> = ({
               })}
             </div>
           </div>
-        </aside>
+                </div>
+              )}
+            </aside>
+          )}
+        </div>
+
+        {/* BOTTOM TIA PORTAL INSPECTOR WINDOW */}
+        <TiaInspectorWindow
+          activeTab={inspectorTab}
+          setActiveTab={setInspectorTab}
+          compileLogs={compileLogs}
+          diagnostics={diagnostics}
+          brandInfo={brandInfo}
+          isCpuRun={isCpuRun}
+          plcMem={plcMem}
+          isOpen={inspectorOpen}
+          setIsOpen={setInspectorOpen}
+        />
       </div>
     </div>
   );

@@ -3,8 +3,10 @@ import {
   LadderContact,
   LadderRung,
   PlcBrandId,
+  PlcDiagnosticMessage,
   PlcProgram,
   PlcRuntimeMemory,
+  PlcTag,
 } from '../types/plc';
 
 export interface PlcBrandInfo {
@@ -107,7 +109,7 @@ export function inferBrandFromType(compType: string, propBrand?: PlcBrandId): Pl
   }
 }
 
-/** Normalize Siemens/LOGO/Schneider/Delta/Allen-Bradley operands into canonical keys (I0..I5, Q0..Q3, M0..M7, T0..T3, C0..C3) */
+/** Normalize Siemens/LOGO/Schneider/Delta/Allen-Bradley operands into canonical keys (I0..I5, Q0..Q11, M0..M7, M10.0, T0.., C0..) */
 export function normalizePlcAddress(raw: string): string {
   const s = raw.trim().toUpperCase().replace(/^%/, '');
   // Inputs
@@ -121,8 +123,9 @@ export function normalizePlcAddress(raw: string): string {
   if (mXIn) return `I${mXIn[1]}`;
   const mAbIn = s.match(/^IN([0-5])$/);
   if (mAbIn) return `I${mAbIn[1]}`;
+  if (/^I\d+\.\d+$/.test(s)) return s;
 
-  // Outputs (supports Q0..Q11 including Q0.0..Q0.7 and Q1.0..Q1.3)
+  // Outputs (supports Q0..Q11 including Q0.0..Q0.7 and Q1.0..Q1.3, plus extended Qx.y)
   const mS7Out0 = s.match(/^Q0\.([0-7])$/);
   if (mS7Out0) return `Q${mS7Out0[1]}`;
   const mS7Out1 = s.match(/^Q1\.([0-3])$/);
@@ -135,15 +138,31 @@ export function normalizePlcAddress(raw: string): string {
   if (mYOut) return `Q${mYOut[1]}`;
   const mAbOut = s.match(/^OUT([0-9]|1[01])$/);
   if (mAbOut) return `Q${mAbOut[1]}`;
+  if (/^Q\d+\.\d+$/.test(s)) return s;
 
-  // Memory Bits / Words / Timers / Counters
+  // Memory Bits / Words / Timers / Counters (preserves M10.0, T10, C10, etc.)
   if (/^M0\.([0-7])$/.test(s)) return `M${s.slice(-1)}`;
-  if (/^M([0-7])$/.test(s)) return s;
-  if (/^MW([0-7])$/.test(s)) return s;
-  if (/^T([0-3])(\.Q|\.ET)?$/.test(s)) return s;
-  if (/^C([0-3])(\.Q|\.CV)?$/.test(s)) return s;
-  if (s === 'AI0' || s === 'AIW0') return 'AI0';
+  if (/^M\d+\.\d+$/.test(s)) return s;
+  if (/^M(\d+)$/.test(s)) return s;
+  if (/^MW(\d+)$/.test(s)) return s;
+  if (/^T(\d+)(\.Q|\.ET)?$/.test(s)) return s;
+  if (/^C(\d+)(\.Q|\.CV)?$/.test(s)) return s;
+  if (s === 'AI0' || s === 'AIW0' || s === 'IW64') return 'AI0';
   return s;
+}
+
+export function extractBaseKey(norm: string): string {
+  return norm.replace(/\.(Q|ET|CV)$/i, '');
+}
+
+export function resolveOperandAddress(raw: string, tags?: PlcTag[]): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  if (tags && tags.length > 0) {
+    const byName = tags.find((t) => t.name.trim().toUpperCase() === trimmed.toUpperCase());
+    if (byName) return normalizePlcAddress(byName.address);
+  }
+  return normalizePlcAddress(trimmed);
 }
 
 export function createEmptyPlcMemory(): PlcRuntimeMemory {
@@ -380,11 +399,11 @@ export function getDefaultPlcProgram(presetId = 'latch_motor'): PlcProgram {
 function readBoolCanonical(mem: PlcRuntimeMemory, op: string, prevInputs: Record<string, boolean>): boolean {
   if (op === '1' || op === 'TRUE') return true;
   if (op === '0' || op === 'FALSE') return false;
-  if (/^I[0-5]$/.test(op)) return Boolean(mem.inputs[op]);
-  if (/^Q([0-9]|1[01])$/.test(op)) return Boolean(mem.outputs[op]);
-  if (/^M[0-7]$/.test(op)) return Boolean(mem.markers[op]);
-  if (/^T[0-3](\.Q)?$/.test(op)) return Boolean(mem.timers[op.slice(0, 2)]?.q);
-  if (/^C[0-3](\.Q)?$/.test(op)) return Boolean(mem.counters[op.slice(0, 2)]?.q);
+  if (/^I(\d+|\d+\.\d+)$/.test(op)) return Boolean(mem.inputs[op]);
+  if (/^Q(\d+|\d+\.\d+)$/.test(op)) return Boolean(mem.outputs[op]);
+  if (/^M(\d+|\d+\.\d+)$/.test(op)) return Boolean(mem.markers[op]);
+  if (/^T\d+(\.Q)?$/.test(op)) return Boolean(mem.timers[extractBaseKey(op)]?.q);
+  if (/^C\d+(\.Q)?$/.test(op)) return Boolean(mem.counters[extractBaseKey(op)]?.q);
   if (op === 'EDGE_CLEAR') return !prevInputs[op];
   return false;
 }
@@ -398,17 +417,17 @@ function readNumCanonical(mem: PlcRuntimeMemory, op: string): number {
   if (op === 'TRUE') return 1;
   if (op === 'FALSE') return 0;
   if (op === 'AI0') return mem.words.AI0 ?? 0;
-  if (/^MW[0-7]$/.test(op)) return mem.words[op] ?? 0;
-  if (/^T[0-3]\.ET$/.test(op)) return mem.timers[op.slice(0, 2)]?.et ?? 0;
-  if (/^T[0-3]\.Q$/.test(op)) return mem.timers[op.slice(0, 2)]?.q ? 1 : 0;
-  if (/^C[0-3]\.CV$/.test(op)) return mem.counters[op.slice(0, 2)]?.cv ?? 0;
-  if (/^C[0-3]\.Q$/.test(op)) return mem.counters[op.slice(0, 2)]?.q ? 1 : 0;
+  if (/^MW\d+$/.test(op)) return mem.words[op] ?? 0;
+  if (/^T\d+\.ET$/.test(op)) return mem.timers[extractBaseKey(op)]?.et ?? 0;
+  if (/^T\d+\.Q$/.test(op)) return mem.timers[extractBaseKey(op)]?.q ? 1 : 0;
+  if (/^C\d+\.CV$/.test(op)) return mem.counters[extractBaseKey(op)]?.cv ?? 0;
+  if (/^C\d+\.Q$/.test(op)) return mem.counters[extractBaseKey(op)]?.q ? 1 : 0;
   return readBoolCanonical(mem, op, mem.prevInputs) ? 1 : 0;
 }
 
 function writeBoolCanonical(mem: PlcRuntimeMemory, op: string, val: boolean) {
-  if (/^Q([0-9]|1[01])$/.test(op)) mem.outputs[op] = val;
-  else if (/^M[0-7]$/.test(op)) mem.markers[op] = val;
+  if (/^Q(\d+|\d+\.\d+)$/.test(op)) mem.outputs[op] = val;
+  else if (/^M(\d+|\d+\.\d+)$/.test(op)) mem.markers[op] = val;
 }
 
 function writeBoolOperand(mem: PlcRuntimeMemory, rawOp: string, val: boolean) {
@@ -416,7 +435,7 @@ function writeBoolOperand(mem: PlcRuntimeMemory, rawOp: string, val: boolean) {
 }
 
 function updateTon(mem: PlcRuntimeMemory, tId: string, inSig: boolean, ptSec: number, dt: number): boolean {
-  const key = normalizePlcAddress(tId).slice(0, 2);
+  const key = extractBaseKey(normalizePlcAddress(tId)) || 'T0';
   const t = mem.timers[key] ?? { et: 0, q: false, prevIn: false };
   const pt = Math.max(0.05, ptSec || 1);
   if (inSig) {
@@ -432,7 +451,7 @@ function updateTon(mem: PlcRuntimeMemory, tId: string, inSig: boolean, ptSec: nu
 }
 
 function updateTof(mem: PlcRuntimeMemory, tId: string, inSig: boolean, ptSec: number, dt: number): boolean {
-  const key = normalizePlcAddress(tId).slice(0, 2);
+  const key = extractBaseKey(normalizePlcAddress(tId)) || 'T0';
   const t = mem.timers[key] ?? { et: 0, q: false, prevIn: false };
   const pt = Math.max(0.05, ptSec || 1);
   if (inSig) {
@@ -451,7 +470,7 @@ function updateTof(mem: PlcRuntimeMemory, tId: string, inSig: boolean, ptSec: nu
 }
 
 function updateCtu(mem: PlcRuntimeMemory, cId: string, cuSig: boolean, resetSig: boolean, pv: number): boolean {
-  const key = normalizePlcAddress(cId).slice(0, 2);
+  const key = extractBaseKey(normalizePlcAddress(cId)) || 'C0';
   const ctr = mem.counters[key] ?? { cv: 0, q: false, prevCu: false };
   const target = Math.max(1, Math.round(pv || 1));
   if (resetSig) {
@@ -468,8 +487,8 @@ function updateCtu(mem: PlcRuntimeMemory, cId: string, cuSig: boolean, resetSig:
   return ctr.q;
 }
 
-function evalContact(c: LadderContact, mem: PlcRuntimeMemory): boolean {
-  const op = normalizePlcAddress(c.operand);
+function evalContact(c: LadderContact, mem: PlcRuntimeMemory, tags?: PlcTag[]): boolean {
+  const op = resolveOperandAddress(c.operand, tags);
   const cur = readBoolCanonical(mem, op, mem.prevInputs);
   switch (c.kind) {
     case 'NO':
@@ -481,9 +500,9 @@ function evalContact(c: LadderContact, mem: PlcRuntimeMemory): boolean {
       return cur && !prev;
     }
     case 'TIMER_Q':
-      return Boolean(mem.timers[op.slice(0, 2)]?.q);
+      return Boolean(mem.timers[extractBaseKey(op)]?.q);
     case 'CTR_Q':
-      return Boolean(mem.counters[op.slice(0, 2)]?.q);
+      return Boolean(mem.counters[extractBaseKey(op)]?.q);
     case 'GT_AI':
       return (mem.words.AI0 ?? 0) >= (c.compareVal ?? 50);
     case 'LT_AI':
@@ -493,19 +512,19 @@ function evalContact(c: LadderContact, mem: PlcRuntimeMemory): boolean {
   }
 }
 
-function executeLadder(rungs: LadderRung[], mem: PlcRuntimeMemory, dt: number) {
+function executeLadder(rungs: LadderRung[], mem: PlcRuntimeMemory, dt: number, tags?: PlcTag[]) {
   mem.rungEnergized = {};
   for (const rung of rungs) {
     const seriesOk =
-      rung.contacts.length === 0 ? true : rung.contacts.every((c) => evalContact(c, mem));
+      rung.contacts.length === 0 ? true : rung.contacts.every((c) => evalContact(c, mem, tags));
     const branchOk =
       rung.orBranch && rung.orBranch.length > 0
-        ? rung.orBranch.every((c) => evalContact(c, mem))
+        ? rung.orBranch.every((c) => evalContact(c, mem, tags))
         : false;
     const powerFlow = seriesOk || branchOk;
     mem.rungEnergized[rung.id] = powerFlow;
 
-    const target = normalizePlcAddress(rung.coil.operand);
+    const target = resolveOperandAddress(rung.coil.operand, tags);
     switch (rung.coil.kind) {
       case 'COIL':
         writeBoolCanonical(mem, target, powerFlow);
@@ -523,16 +542,16 @@ function executeLadder(rungs: LadderRung[], mem: PlcRuntimeMemory, dt: number) {
         updateTof(mem, target, powerFlow, rung.coil.preset ?? 3, dt);
         break;
       case 'CTU': {
-        const ctr = mem.counters[target.slice(0, 2)] ?? { cv: 0, q: false, prevCu: false };
+        const key = extractBaseKey(target) || 'C0';
+        const ctr = mem.counters[key] ?? { cv: 0, q: false, prevCu: false };
         updateCtu(mem, target, powerFlow, false, rung.coil.preset ?? 5);
-        // Keep current cv if not reset
-        if (ctr.cv > 0 && mem.counters[target.slice(0, 2)].cv === 0) {
-          mem.counters[target.slice(0, 2)].cv = ctr.cv;
+        if (ctr.cv > 0 && mem.counters[key]?.cv === 0) {
+          mem.counters[key].cv = ctr.cv;
         }
         break;
       }
       case 'CTR_RESET': {
-        const key = target.slice(0, 2);
+        const key = extractBaseKey(target) || 'C0';
         if (powerFlow && mem.counters[key]) {
           mem.counters[key].cv = 0;
           mem.counters[key].q = false;
@@ -1044,17 +1063,146 @@ export function validatePlcStCode(code: string): {
   return { ok: true, detectedDialect: 'ST' };
 }
 
+export function validatePlcNetworks(
+  program: PlcProgram,
+  tags: PlcTag[]
+): PlcDiagnosticMessage[] {
+  const messages: PlcDiagnosticMessage[] = [];
+  const tagByAddress = new Map<string, PlcTag>();
+  const tagByName = new Map<string, PlcTag>();
+
+  for (const t of tags) {
+    tagByAddress.set(extractBaseKey(normalizePlcAddress(t.address)), t);
+    tagByName.set(t.name.trim().toUpperCase(), t);
+  }
+
+  const coilUsage = new Map<string, number[]>();
+
+  if (program.rungs.length === 0 && program.activeLanguage === 'lad') {
+    messages.push({
+      id: 'diag_no_rungs',
+      severity: 'warning',
+      message: 'البرنامج لا يحتوي على أي شبكات منطقية (Networks). أضف شبكة جديدة للبدء.',
+    });
+    return messages;
+  }
+
+  program.rungs.forEach((rung, idx) => {
+    const netNum = idx + 1;
+    const allContacts = [...rung.contacts, ...(rung.orBranch ?? [])];
+
+    if (rung.contacts.length === 0) {
+      messages.push({
+        id: `diag_empty_contacts_${rung.id}`,
+        severity: 'warning',
+        networkIndex: netNum,
+        message: `Network ${netNum}: لا توجد نقاط تلامس (NO / NC) — سيعمل الخرج بشكل دائم بدون شرط.`,
+      });
+    }
+
+    for (const c of allContacts) {
+      if (!c.operand.trim()) {
+        messages.push({
+          id: `diag_empty_contact_op_${c.id}`,
+          severity: 'error',
+          networkIndex: netNum,
+          message: `Network ${netNum}: يوجد عنصر تلامس (${c.kind}) بدون عنوان أو علامة مرتبطة.`,
+        });
+        continue;
+      }
+      if (c.kind === 'GT_AI' || c.kind === 'LT_AI') continue;
+      const baseOp = extractBaseKey(resolveOperandAddress(c.operand, tags));
+      const matchedTag =
+        tagByName.get(c.operand.trim().toUpperCase()) ?? tagByAddress.get(baseOp);
+      if (!matchedTag && c.operand !== '1' && c.operand !== '0') {
+        messages.push({
+          id: `diag_unbound_contact_${c.id}`,
+          severity: 'warning',
+          networkIndex: netNum,
+          message: `Network ${netNum}: العنوان "${c.operand}" في نقطة التلامس غير مسجل في جدول العلامات (Tags Table).`,
+        });
+      }
+    }
+
+    const coilOp = rung.coil.operand.trim();
+    if (!coilOp) {
+      messages.push({
+        id: `diag_empty_coil_${rung.id}`,
+        severity: 'error',
+        networkIndex: netNum,
+        message: `Network ${netNum}: ملف الخرج (${rung.coil.kind}) غير مرتبط بعنوان أو علامة.`,
+      });
+    } else {
+      const baseCoil = extractBaseKey(resolveOperandAddress(coilOp, tags));
+      const matchedTag = tagByName.get(coilOp.toUpperCase()) ?? tagByAddress.get(baseCoil);
+      if (!matchedTag) {
+        messages.push({
+          id: `diag_unbound_coil_${rung.id}`,
+          severity: 'warning',
+          networkIndex: netNum,
+          message: `Network ${netNum}: عنوان الخرج "${coilOp}" غير مسجل في جدول العلامات.`,
+        });
+      } else {
+        if ((rung.coil.kind === 'TON' || rung.coil.kind === 'TOF') && matchedTag.type !== 'Timer') {
+          messages.push({
+            id: `diag_type_timer_${rung.id}`,
+            severity: 'warning',
+            networkIndex: netNum,
+            message: `Network ${netNum}: المؤقت ${rung.coil.kind} مرتبط بالعلامة "${matchedTag.name}" من نوع ${matchedTag.type} بدلاً من Timer.`,
+          });
+        }
+        if ((rung.coil.kind === 'CTU' || rung.coil.kind === 'CTR_RESET') && matchedTag.type !== 'Counter') {
+          messages.push({
+            id: `diag_type_ctr_${rung.id}`,
+            severity: 'warning',
+            networkIndex: netNum,
+            message: `Network ${netNum}: العداد ${rung.coil.kind} مرتبط بالعلامة "${matchedTag.name}" من نوع ${matchedTag.type} بدلاً من Counter.`,
+          });
+        }
+      }
+
+      if (rung.coil.kind === 'COIL') {
+        const list = coilUsage.get(baseCoil) ?? [];
+        list.push(netNum);
+        coilUsage.set(baseCoil, list);
+      }
+    }
+  });
+
+  for (const [op, nets] of coilUsage.entries()) {
+    if (nets.length > 1) {
+      messages.push({
+        id: `diag_dup_coil_${op}`,
+        severity: 'warning',
+        message: `تعارض منطقي: ملف الخرج "${op}" مكرر في الشبكات (${nets.join(', ')})؛ الشبكة الأخيرة ستطغى على السابقة.`,
+      });
+    }
+  }
+
+  if (messages.length === 0) {
+    messages.push({
+      id: 'diag_ok',
+      severity: 'info',
+      message: `تم فحص البرنامج (${program.rungs.length} شبكات و${tags.length} علامة): المنطق سليم ولا توجد أخطاء أو علامات مفقودة.`,
+    });
+  }
+
+  return messages;
+}
+
 export function executePlcScan(
   program: PlcProgram | undefined,
   inputs: Record<string, boolean>,
   prevMem: PlcRuntimeMemory | undefined,
   dt: number,
   analogPercent = 0,
-  hmiMarkers?: Record<string, boolean>
+  hmiMarkers?: Record<string, boolean>,
+  tagsOverride?: PlcTag[]
 ): PlcRuntimeMemory {
   const prog = program ?? getDefaultPlcProgram('conveyor_sorter');
-  const base = prevMem ? JSON.parse(JSON.stringify(prevMem)) as PlcRuntimeMemory : createEmptyPlcMemory();
-  base.inputs = {
+  const activeTags = tagsOverride ?? prog.tags;
+  const base = prevMem ? (JSON.parse(JSON.stringify(prevMem)) as PlcRuntimeMemory) : createEmptyPlcMemory();
+  const nextInputs: Record<string, boolean> = {
     I0: Boolean(inputs.I0),
     I1: Boolean(inputs.I1),
     I2: Boolean(inputs.I2),
@@ -1062,16 +1210,20 @@ export function executePlcScan(
     I4: Boolean(inputs.I4),
     I5: Boolean(inputs.I5),
   };
+  for (const [k, v] of Object.entries(inputs)) {
+    nextInputs[normalizePlcAddress(k)] = Boolean(v);
+  }
+  base.inputs = nextInputs;
   base.words.AI0 = Math.round(analogPercent);
   if (hmiMarkers) {
     for (const [k, v] of Object.entries(hmiMarkers)) {
-      base.markers[k] = Boolean(v);
+      base.markers[normalizePlcAddress(k)] = Boolean(v);
     }
   }
 
   let err: string | undefined;
   if (prog.activeLanguage === 'lad') {
-    executeLadder(prog.rungs ?? [], base, dt);
+    executeLadder(prog.rungs ?? [], base, dt, activeTags);
   } else if (prog.activeLanguage === 'fbd') {
     executeFbd(prog.fbdBlocks ?? [], base, dt);
   } else {

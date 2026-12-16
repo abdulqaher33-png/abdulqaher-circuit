@@ -40,7 +40,7 @@ import { soundEngine } from './engine/audioEngine';
 import { createInitialSimulationState, stepSimulation } from './engine/simulator';
 import { LibraryPanel } from './components/LibraryPanel';
 import { SideMenuPanel } from './components/SideMenuPanel';
-import { PropertiesPanel } from './components/PropertiesPanel';
+import { PropertiesPanel, AppSettings, loadAppSettings } from './components/PropertiesPanel';
 import { ForkliftCabinHUD } from './components/ForkliftCabinHUD';
 import {
   ComponentVisualStyle,
@@ -53,6 +53,9 @@ import { ThreePanelView } from './components/ThreePanelView';
 import { BomModal, ExportModal, GuideModal, TemplatesModal } from './components/Modals';
 import { PlcIdeModal } from './components/PlcIdeModal';
 import { PlcWorkspaceView } from './components/PlcWorkspaceView';
+import { PlcHardwareConnectionModal } from './components/PlcHardwareConnectionModal';
+import { useMobileBackButton } from './hooks/useMobileBackButton';
+import { getDefaultPlcProgram } from './engine/plcEngine';
 import { PlcBrandId, PlcProgram } from './types/plc';
 import { HvacCalculatorModal } from './components/HvacCalculatorModal';
 import { ElectricianCalculatorModal } from './components/ElectricianCalculatorModal';
@@ -100,8 +103,23 @@ interface HistorySnapshot {
 export default function App() {
   const initialTemplate = CIRCUIT_TEMPLATES[0];
 
+  const [appSettings, setAppSettings] = useState<AppSettings>(() => loadAppSettings());
   const [projectName, setProjectName] = useState<string>(initialTemplate.titleAr);
-  const [authorName, setAuthorName] = useState<string>('عبدالقاهر');
+  const [authorName, setAuthorName] = useState<string>(() => loadAppSettings().userName || 'عبدالقاهر');
+
+  useEffect(() => {
+    const sync = () => {
+      const s = loadAppSettings();
+      setAppSettings(s);
+      if (s.userName) setAuthorName(s.userName);
+    };
+    window.addEventListener('abdulqaher:settings-changed', sync);
+    window.addEventListener('storage', sync);
+    return () => {
+      window.removeEventListener('abdulqaher:settings-changed', sync);
+      window.removeEventListener('storage', sync);
+    };
+  }, []);
   const [components, setComponents] = useState<CircuitComponent[]>(() =>
     structuredClone(initialTemplate.components)
   );
@@ -164,6 +182,8 @@ export default function App() {
   const [aboutOpen, setAboutOpen] = useState<boolean>(false);
   const [plcIdeOpen, setPlcIdeOpen] = useState<boolean>(false);
   const [plcIdeCompId, setPlcIdeCompId] = useState<string | null>(null);
+  const [hardwareModalOpen, setHardwareModalOpen] = useState<boolean>(false);
+  const [plcDropPromptComp, setPlcDropPromptComp] = useState<CircuitComponent | null>(null);
   const [videoModalOpen, setVideoModalOpen] = useState<boolean>(false);
   const [isRecordingVideo, setIsRecordingVideo] = useState<boolean>(false);
   const [recordedVideo, setRecordedVideo] = useState<RecordedSimulationVideo | null>(null);
@@ -215,6 +235,123 @@ export default function App() {
   const activeRecorderRef = useRef<ActiveSimulationRecorder | null>(null);
   const recTimerRef = useRef<number | null>(null);
   const recordedVideoUrlRef = useRef<string | null>(null);
+
+  // Mobile Hardware Back Button & Back Gesture Handler
+  const closeTopModal = useCallback((): boolean => {
+    if (plcDropPromptComp) {
+      setPlcDropPromptComp(null);
+      return true;
+    }
+    if (hardwareModalOpen) {
+      setHardwareModalOpen(false);
+      return true;
+    }
+    if (saveConfirmOpen) {
+      setSaveConfirmOpen(false);
+      return true;
+    }
+    if (saveAsOpen) {
+      setSaveAsOpen(false);
+      return true;
+    }
+    if (plcIdeOpen) {
+      setPlcIdeOpen(false);
+      return true;
+    }
+    if (videoModalOpen) {
+      setVideoModalOpen(false);
+      return true;
+    }
+    if (photoScanOpen) {
+      setPhotoScanOpen(false);
+      return true;
+    }
+    if (engineerCalcOpen) {
+      setEngineerCalcOpen(false);
+      return true;
+    }
+    if (elecCalcOpen) {
+      setElecCalcOpen(false);
+      return true;
+    }
+    if (hvacCalcOpen) {
+      setHvacCalcOpen(false);
+      return true;
+    }
+    if (unitConverterOpen) {
+      setUnitConverterOpen(false);
+      return true;
+    }
+    if (templatesOpen) {
+      setTemplatesOpen(false);
+      return true;
+    }
+    if (exportOpen) {
+      setExportOpen(false);
+      return true;
+    }
+    if (bomOpen) {
+      setBomOpen(false);
+      return true;
+    }
+    if (guideOpen) {
+      setGuideOpen(false);
+      return true;
+    }
+    if (aboutOpen) {
+      setAboutOpen(false);
+      return true;
+    }
+    return false;
+  }, [
+    plcDropPromptComp,
+    hardwareModalOpen,
+    saveConfirmOpen,
+    saveAsOpen,
+    plcIdeOpen,
+    videoModalOpen,
+    photoScanOpen,
+    engineerCalcOpen,
+    elecCalcOpen,
+    hvacCalcOpen,
+    unitConverterOpen,
+    templatesOpen,
+    exportOpen,
+    bomOpen,
+    guideOpen,
+    aboutOpen,
+  ]);
+
+  const plcBackStepRef = useRef<(() => boolean) | null>(null);
+  const registerPlcBackStep = useCallback((fn: (() => boolean) | null) => {
+    plcBackStepRef.current = fn;
+  }, []);
+
+  const { showExitConfirm, confirmExit, cancelExit } = useMobileBackButton({
+    closeTopModal,
+    stepBackInView: () => {
+      if (viewMode === 'plc' && plcBackStepRef.current) {
+        return plcBackStepRef.current();
+      }
+      return false;
+    },
+    viewMode,
+    setViewMode,
+    isMobileDrawerOpen:
+      typeof window !== 'undefined' &&
+      window.innerWidth < 1024 &&
+      Boolean(libraryOpen || propertiesOpen || menuOpen),
+    closeMobileDrawers: () => {
+      setLibraryOpen(false);
+      setPropertiesOpen(false);
+      setMenuOpen(false);
+    },
+    hasSelection: Boolean(selectedComponentId || selectedWireId),
+    clearSelection: () => {
+      setSelectedComponentId(null);
+      setSelectedWireId(null);
+    },
+  });
 
   useEffect(() => {
     soundEngine.setEnabled(soundEnabled);
@@ -687,6 +824,20 @@ export default function App() {
     setComponents((prev) => [...prev, newComp]);
     setSelectedComponentId(newComp.id);
     setSelectedWireId(null);
+    if (
+      type === 'plc_cpu' ||
+      type === 'plc_s7_1200_ext' ||
+      type === 'plc_logo' ||
+      type === 'plc_schneider' ||
+      type === 'plc_delta' ||
+      type === 'plc_ab' ||
+      type === 'plc_eaton' ||
+      type === 'programming_pc'
+    ) {
+      if (appSettings.promptOnPlcDrop !== false) {
+        setPlcDropPromptComp(newComp);
+      }
+    }
     return newComp;
   };
 
@@ -1245,51 +1396,44 @@ export default function App() {
 
   const handleOpenPlcIde = useCallback(
     (compId?: string) => {
-      if (compId) {
-        setPlcIdeCompId(compId);
-        setSelectedComponentId(compId);
-        setPlcIdeOpen(true);
-        return;
+      let targetId = compId;
+      if (!targetId && selectedComponent && (
+        selectedComponent.type === 'plc_cpu' ||
+        selectedComponent.type === 'plc_s7_1200_ext' ||
+        selectedComponent.type === 'plc_logo' ||
+        selectedComponent.type === 'plc_schneider' ||
+        selectedComponent.type === 'plc_delta' ||
+        selectedComponent.type === 'plc_ab' ||
+        selectedComponent.type === 'plc_eaton' ||
+        selectedComponent.type === 'programming_pc' ||
+        selectedComponent.type === 'hmi_touch'
+      )) {
+        targetId = selectedComponent.id;
       }
-      if (
-        selectedComponent &&
-        (selectedComponent.type === 'plc_cpu' ||
-          selectedComponent.type === 'plc_s7_1200_ext' ||
-          selectedComponent.type === 'plc_logo' ||
-          selectedComponent.type === 'plc_schneider' ||
-          selectedComponent.type === 'plc_delta' ||
-          selectedComponent.type === 'plc_ab' ||
-          selectedComponent.type === 'plc_eaton' ||
-          selectedComponent.type === 'programming_pc' ||
-          selectedComponent.type === 'hmi_touch')
-      ) {
-        setPlcIdeCompId(selectedComponent.id);
-        setPlcIdeOpen(true);
-        return;
-      }
-      const plcComp = components.find(
-        (c) =>
-          c.type === 'plc_cpu' ||
-          c.type === 'plc_s7_1200_ext' ||
-          c.type === 'plc_logo' ||
-          c.type === 'plc_schneider' ||
-          c.type === 'plc_delta' ||
-          c.type === 'plc_ab' ||
-          c.type === 'plc_eaton' ||
-          c.type === 'programming_pc'
-      );
-      if (plcComp) {
-        setPlcIdeCompId(plcComp.id);
-        setSelectedComponentId(plcComp.id);
-        setPlcIdeOpen(true);
-      } else {
-        const newPlc = addComponentAt('plc_cpu', 400, 260);
-        if (newPlc) {
-          setPlcIdeCompId(newPlc.id);
-          setSelectedComponentId(newPlc.id);
+      if (!targetId) {
+        const plcComp = components.find(
+          (c) =>
+            c.type === 'plc_cpu' ||
+            c.type === 'plc_s7_1200_ext' ||
+            c.type === 'plc_logo' ||
+            c.type === 'plc_schneider' ||
+            c.type === 'plc_delta' ||
+            c.type === 'plc_ab' ||
+            c.type === 'plc_eaton' ||
+            c.type === 'programming_pc'
+        );
+        if (plcComp) {
+          targetId = plcComp.id;
+        } else {
+          const newPlc = addComponentAt('plc_cpu', 400, 260);
+          if (newPlc) targetId = newPlc.id;
         }
-        setPlcIdeOpen(true);
       }
+      if (targetId) {
+        setPlcIdeCompId(targetId);
+        setSelectedComponentId(targetId);
+      }
+      setViewMode('plc');
     },
     [components, selectedComponent, addComponentAt]
   );
@@ -1521,9 +1665,9 @@ export default function App() {
 
   return (
     <div className="h-[100dvh] w-full flex flex-col overflow-hidden bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100">
-      {/* Top Bar: App Brand on right + File/Export Actions on left */}
-      <header className="no-print relative z-40 h-14 shrink-0 px-2.5 sm:px-5 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-between gap-2 lg:gap-6">
-        <div className="flex items-center gap-2 min-w-0">
+      {/* Top Bar: App Brand + Active Project & Connection Status on right + File/Export Actions on left */}
+      <header className="no-print relative z-40 h-14 shrink-0 px-2.5 sm:px-5 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-center justify-between gap-2 lg:gap-4">
+        <div className="flex items-center gap-2.5 min-w-0">
           <button
             type="button"
             onClick={() => setAboutOpen(true)}
@@ -1532,6 +1676,40 @@ export default function App() {
           >
             <AppLogo size="sm" />
           </button>
+
+          <span className="hidden md:inline-block h-5 w-px bg-slate-200 dark:bg-slate-700" />
+
+          <div className="hidden md:flex items-center gap-2 min-w-0">
+            <span className="text-xs font-bold text-slate-700 dark:text-slate-200 truncate max-w-[180px] lg:max-w-[240px]">
+              {projectName}
+            </span>
+            {(() => {
+              const isOnline = appSettings.hardwareConnected;
+              const isSim = simState.running && !isOnline;
+              return (
+                <span
+                  className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10px] font-mono font-bold border shrink-0 ${
+                    isOnline
+                      ? 'bg-emerald-50 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 border-emerald-300 dark:border-emerald-600'
+                      : isSim
+                      ? 'bg-sky-50 dark:bg-sky-950/70 text-sky-700 dark:text-sky-300 border-sky-300 dark:border-sky-600'
+                      : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-slate-200 dark:border-slate-700'
+                  }`}
+                >
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      isOnline
+                        ? 'bg-emerald-500 animate-ping'
+                        : isSim
+                        ? 'bg-sky-500 animate-pulse'
+                        : 'bg-slate-400'
+                    }`}
+                  />
+                  {isOnline ? 'ONLINE' : isSim ? 'SIMULATION' : 'OFFLINE'}
+                </span>
+              );
+            })()}
+          </div>
         </div>
 
         <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
@@ -1977,6 +2155,13 @@ export default function App() {
       <main className="no-print flex-1 flex overflow-hidden relative">
         {viewMode === 'plc' ? (
           <PlcWorkspaceView
+            projectName={projectName}
+            authorName={authorName}
+            onProjectMetaChange={(n, a) => {
+              setProjectName(n);
+              setAuthorName(a);
+            }}
+            onRegisterBackStep={registerPlcBackStep}
             components={components}
             wires={wires}
             simState={simState}
@@ -2029,6 +2214,7 @@ export default function App() {
             onAddPlcComponent={(t) => addComponentAt(t, 440, 220)}
             onAutoPowerPlc={handleAutoPowerPlc}
             onSwitchTo2d={() => setViewMode('2d')}
+            onOpenHardwareModal={() => setHardwareModalOpen(true)}
           />
         ) : viewMode === '3d' ? (
           <div className="relative flex-1 h-full overflow-hidden">
@@ -2436,6 +2622,7 @@ export default function App() {
                   onOpenPlcIde={handleOpenPlcIde}
                   onToggleHmiBit={handleToggleHmiBit}
                   onSetPlcAnalog={handleSetPlcAnalog}
+                  onOpenHardwareModal={() => setHardwareModalOpen(true)}
                 />
               </div>
 
@@ -2728,6 +2915,128 @@ export default function App() {
                 className="px-5 py-2 rounded-xl text-xs font-bold bg-sky-600 hover:bg-sky-700 disabled:opacity-40 text-white shadow-md shadow-sky-600/30 transition-all cursor-pointer"
               >
                 حفظ بالاسم الجديد
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* PLC Hardware USB Connection & Code Flasher Modal */}
+      <PlcHardwareConnectionModal
+        open={hardwareModalOpen}
+        onClose={() => setHardwareModalOpen(false)}
+        activeComp={
+          (selectedComponent?.props?.plcProgram ? selectedComponent : null) ||
+          components.find((c) => c.props?.plcProgram) ||
+          null
+        }
+        program={
+          (selectedComponent?.props?.plcProgram as PlcProgram) ||
+          (components.find((c) => c.props?.plcProgram)?.props?.plcProgram as PlcProgram) ||
+          getDefaultPlcProgram('siemens')
+        }
+        onImportProgram={(prog) => {
+          const target =
+            (selectedComponent?.props?.plcProgram ? selectedComponent : null) ||
+            components.find((c) => c.props?.plcProgram);
+          if (target) {
+            handleUpdatePlcProgram(target.id, prog);
+          }
+        }}
+      />
+
+      {/* Prompt on Dropping a PLC Component onto Canvas */}
+      {plcDropPromptComp && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4"
+          onClick={() => setPlcDropPromptComp(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-2xl border border-sky-500/40 bg-white dark:bg-slate-900 shadow-2xl p-6 flex flex-col gap-4 text-right animate-in fade-in zoom-in-95 duration-150"
+            dir="rtl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-12 h-12 rounded-xl bg-sky-500/20 text-sky-500 flex items-center justify-center font-bold text-2xl shrink-0">
+                <Cpu className="w-6 h-6" />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                  هل تريد الانتقال إلى محرر أكواد الـ PLC؟
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
+                  تم إنزال وحدة تحكم ({plcDropPromptComp.tag}). يمكنك الانتقال مباشرة لمساحة البرمجة باللغات الثلاث (Ladder, FBD, ST)، بناء البرنامج وتحميله إلى المحاكي وفحصه.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-200 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={() => setPlcDropPromptComp(null)}
+                className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+              >
+                البقاء في المخطط (2D)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const comp = plcDropPromptComp;
+                  setPlcDropPromptComp(null);
+                  setPlcIdeCompId(comp.id);
+                  setSelectedComponentId(comp.id);
+                  setViewMode('plc');
+                }}
+                className="px-5 py-2 rounded-xl text-xs font-bold bg-sky-600 hover:bg-sky-500 text-white shadow-md shadow-sky-600/30 transition-all cursor-pointer flex items-center gap-1.5"
+              >
+                <span>نعم، الانتقال إلى محرر الـ PLC</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Exit Confirmation Modal ("هل تريد الخروج من التطبيق" Yes / No) */}
+      {showExitConfirm && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="no-print fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/65 backdrop-blur-xs p-4"
+          onClick={cancelExit}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl p-6 flex flex-col gap-4 text-right animate-in fade-in zoom-in-95 duration-150"
+            dir="rtl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-11 h-11 rounded-full bg-rose-100 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 flex items-center justify-center font-bold text-xl shrink-0">
+                !
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
+                  تأكيد الخروج
+                </h3>
+                <p className="text-xs text-slate-600 dark:text-slate-300 mt-1">
+                  هل تريد الخروج من التطبيق؟
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-200 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={cancelExit}
+                className="px-5 py-2 rounded-xl text-xs font-bold bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors cursor-pointer"
+              >
+                لا
+              </button>
+              <button
+                type="button"
+                onClick={confirmExit}
+                className="px-5 py-2 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white shadow-md shadow-rose-600/30 transition-all cursor-pointer"
+              >
+                نعم
               </button>
             </div>
           </div>

@@ -11,10 +11,28 @@ export type PlcBrandId =
 export type LadderContactKind = 'NO' | 'NC' | 'P_EDGE' | 'GT_AI' | 'LT_AI' | 'TIMER_Q' | 'CTR_Q';
 export type LadderCoilKind = 'COIL' | 'SET' | 'RESET' | 'TON' | 'TOF' | 'CTU' | 'CTR_RESET';
 
+export type PlcTagType = 'Bool' | 'Timer' | 'Counter';
+
+export interface PlcTag {
+  id: string;
+  name: string;
+  address: string; // e.g. 'I0.0', 'M10.0', 'Q0.0', 'T0', 'C0'
+  type: PlcTagType;
+  comment: string;
+}
+
+export interface PlcDiagnosticMessage {
+  id: string;
+  severity: 'error' | 'warning' | 'info';
+  networkIndex?: number;
+  message: string;
+}
+
 export interface LadderContact {
   id: string;
   kind: LadderContactKind;
-  operand: string; // e.g. 'I0.0', 'M0', 'Q0.0', 'T0', 'C0', 'AI0'
+  operand: string; // e.g. 'I0.0', 'M10.0', 'Q0.0', 'T0', 'C0', 'AI0'
+  tagName?: string;
   compareVal?: number;
 }
 
@@ -25,7 +43,8 @@ export interface LadderRung {
   orBranch?: LadderContact[]; // Optional parallel OR branch across series contacts
   coil: {
     kind: LadderCoilKind;
-    operand: string; // e.g. 'Q0.0', 'M0', 'T0', 'C0'
+    operand: string; // e.g. 'Q0.0', 'M10.0', 'T0', 'C0'
+    tagName?: string;
     preset?: number; // Seconds for TON/TOF, count for CTU
   };
 }
@@ -48,6 +67,7 @@ export interface PlcProgram {
   rungs: LadderRung[];
   fbdBlocks: FbdBlock[];
   stCode: string;
+  tags?: PlcTag[];
 }
 
 export interface PlcTimerState {
