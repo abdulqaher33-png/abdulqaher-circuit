@@ -2897,10 +2897,16 @@ export function stepSimulation(
       } else {
         if (maxPoleAmps > tripCurrent * 1.05) {
           const ratio = maxPoleAmps / tripCurrent;
-          const heatRate = (ratio * ratio - 1) * 20;
+          const excess = ratio - 1.0;
+          // Realistic IEC 60947-4-1 Class 10 thermal characteristic:
+          // Rides through normal motor starting inrushes (~5-6x for 1-2s) without false tripping on restart cycles,
+          // while reliably tripping under locked rotor (~4-5s) or sustained thermal overload (15-30s).
+          const heatRate = Math.min(22, excess * (1.8 + 3.2 * Math.min(3.5, excess)));
           thermal = Math.min(105, thermal + heatRate * dt);
         } else {
-          thermal = Math.max(0, thermal - 8 * dt);
+          // Natural cooling of bimetal strip: accelerated when motor is stopped (0A), steady when operating within rated current
+          const coolRate = maxPoleAmps < 0.5 ? 16 : 8;
+          thermal = Math.max(0, thermal - coolRate * dt);
         }
         rt.thermalLoadPct = Math.round(thermal);
         if (thermal >= 100) {

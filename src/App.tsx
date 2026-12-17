@@ -679,13 +679,43 @@ export default function App() {
           },
         };
       } else if (comp.type === 'overload_power') {
-        nextInteractive = {
-          ...nextInteractive,
-          trippedManual: {
-            ...nextInteractive.trippedManual,
-            [compId]: !prev.interactive.trippedManual[compId],
-          },
-        };
+        const isTripped =
+          Boolean(prev.interactive.trippedManual[compId]) ||
+          prev.components[compId]?.fault === 'overload_tripped';
+        if (isTripped) {
+          nextInteractive = {
+            ...nextInteractive,
+            trippedManual: {
+              ...nextInteractive.trippedManual,
+              [compId]: false,
+            },
+            trippedAuto: {
+              ...(nextInteractive.trippedAuto ?? {}),
+              [compId]: false,
+            },
+          };
+          const nextComponents = {
+            ...prev.components,
+            [compId]: {
+              ...(prev.components[compId] ?? {}),
+              fault: undefined,
+              thermalLoadPct: 0,
+              active: false,
+            },
+          };
+          const nextState = { ...prev, interactive: nextInteractive, components: nextComponents };
+          return prev.running
+            ? stepSimulation(componentsRef.current, wiresRef.current, nextState, 0.01)
+            : nextState;
+        } else {
+          nextInteractive = {
+            ...nextInteractive,
+            trippedManual: {
+              ...nextInteractive.trippedManual,
+              [compId]: true,
+            },
+          };
+        }
       } else if (comp.type === 'fuse') {
         const wasTripped =
           Boolean(prev.interactive.trippedManual[compId]) ||
