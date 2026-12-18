@@ -18,7 +18,7 @@ jobs:
         run: |
           npm install --legacy-peer-deps
           npm run build
-          rm -rf dist/assets/aistudio
+          if (Test-Path "dist/assets/aistudio") { Remove-Item -Recurse -Force "dist/assets/aistudio" }
       - name: Build Windows Setup EXE
         working-directory: electron
         run: |
