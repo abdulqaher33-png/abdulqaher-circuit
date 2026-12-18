@@ -2,19 +2,29 @@
   "appId": "com.abdulqaher.circuit",
   "productName": "دائرة عبدالقاهر",
   "copyright": "Copyright © Abdulqaher Ahmed Ali Mohammed",
+  "compression": "maximum",
+  "asar": true,
+  "removePackageScripts": true,
+  "electronLanguages": ["ar", "en-US"],
   "directories": {
     "output": "../release-desktop"
   },
   "files": [
     "main.cjs",
     "preload.cjs",
-    "package.json"
+    "package.json",
+    "!**/*.map",
+    "!**/*.md"
   ],
   "extraResources": [
     {
       "from": "../dist",
       "to": "dist",
-      "filter": ["**/*"]
+      "filter": [
+        "**/*",
+        "!assets/aistudio/**",
+        "!**/*.map"
+      ]
     }
   ],
   "win": {
@@ -22,15 +32,12 @@
       {
         "target": "nsis",
         "arch": ["x64"]
-      },
-      {
-        "target": "portable",
-        "arch": ["x64"]
       }
     ],
     "icon": "../public/icon.ico"
   },
   "nsis": {
+    "artifactName": "daera-abdulqaher-win-setup-${version}.${ext}",
     "oneClick": false,
     "allowToChangeInstallationDirectory": true,
     "createDesktopShortcut": true,
