@@ -65,6 +65,7 @@ import { EngineerGeometryCalculatorModal } from './components/EngineerGeometryCa
 import { PhotoScanModal, TracingBackgroundPayload } from './components/PhotoScanModal';
 import { RecordingStatusBar, VideoRecordModal } from './components/VideoRecordModal';
 import { PWAInstallButton, OfflineIndicator } from './components/PWAInstallButton';
+import { LicenseActivationModal, getLocalDeviceId, verifyClientLicenseKey } from './components/LicenseActivationModal';
 import { SchematicSymbol } from './components/SchematicSymbol';
 import { AppLogo } from './components/AppLogo';
 import { AboutModal } from './components/AboutModal';
