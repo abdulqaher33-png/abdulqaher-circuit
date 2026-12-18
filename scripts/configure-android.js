@@ -3,6 +3,7 @@ import path from 'path';
 import sharp from 'sharp';
 
 const androidResDir = path.resolve('android/app/src/main/res');
+const manifestPath = path.resolve('android/app/src/main/AndroidManifest.xml');
 const stringsXmlPath = path.join(androidResDir, 'values/strings.xml');
 const buildGradlePath = path.resolve('android/app/build.gradle');
 const publicIconPath = path.resolve('public/pwa-512x512.png');
@@ -124,10 +125,49 @@ function updateBuildGradle() {
   }
 }
 
+function updateAndroidManifest() {
+  if (!fs.existsSync(manifestPath)) {
+    console.log('Skipping AndroidManifest.xml update: file not found.');
+    return;
+  }
+
+  let manifest = fs.readFileSync(manifestPath, 'utf-8');
+  const permissionsToAdd = [];
+
+  if (!manifest.includes('android.permission.READ_EXTERNAL_STORAGE')) {
+    permissionsToAdd.push(
+      '    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />'
+    );
+  }
+  if (!manifest.includes('android.permission.WRITE_EXTERNAL_STORAGE')) {
+    permissionsToAdd.push(
+      '    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />'
+    );
+  }
+
+  if (permissionsToAdd.length > 0 && manifest.includes('</manifest>')) {
+    manifest = manifest.replace(
+      '</manifest>',
+      `${permissionsToAdd.join('\n')}\n</manifest>`
+    );
+  }
+
+  if (!manifest.includes('android:requestLegacyExternalStorage')) {
+    manifest = manifest.replace(
+      '<application',
+      '<application android:requestLegacyExternalStorage="true"'
+    );
+  }
+
+  fs.writeFileSync(manifestPath, manifest, 'utf-8');
+  console.log('Updated AndroidManifest.xml with external storage export permissions.');
+}
+
 async function run() {
   await updateAndroidIcons();
   updateStringsXml();
   updateBuildGradle();
+  updateAndroidManifest();
 }
 
 run().catch((err) => {

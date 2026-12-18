@@ -217,7 +217,7 @@ export default function App() {
     }
   });
   const [simState, setSimState] = useState<SimulationState>(() =>
-    createInitialSimulationState(initialTemplate.components)
+    createInitialSimulationState(initialTemplate.components, initialTemplate.wires)
   );
 
   const componentsRef = useRef(components);
@@ -529,15 +529,14 @@ export default function App() {
   const startSimulation = () => {
     soundEngine.unlock();
     soundEngine.playSwitchSnap(false);
-    const fresh = createInitialSimulationState(components);
+    const fresh = createInitialSimulationState(components, wires);
     const firstTick = stepSimulation(components, wires, { ...fresh, running: true }, 0.01);
     setSimState(firstTick);
-    setSelectedWireId(null);
   };
 
   const stopSimulation = () => {
     soundEngine.playSwitchSnap(false);
-    setSimState(createInitialSimulationState(components));
+    setSimState(createInitialSimulationState(components, wires));
     if (activeRecorderRef.current) {
       void handleStopVideoRecording();
     }
@@ -632,7 +631,7 @@ export default function App() {
   const resetSimulation = () => {
     soundEngine.unlock();
     soundEngine.playSwitchSnap(false);
-    const fresh = createInitialSimulationState(components);
+    const fresh = createInitialSimulationState(components, wires);
     if (simState.running) {
       setSimState(stepSimulation(components, wires, { ...fresh, running: true }, 0.01));
     } else {
@@ -1307,7 +1306,7 @@ export default function App() {
     setRedoStack([]);
     setSelectedComponentId(null);
     setSelectedWireId(null);
-    setSimState(createInitialSimulationState(clonedComps));
+    setSimState(createInitialSimulationState(clonedComps, clonedWires));
     setTimeout(() => {
       const b = computeSchematicBounds(clonedComps, clonedWires);
       const { vw, vh } = getCanvasViewportSize();

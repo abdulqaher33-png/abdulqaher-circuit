@@ -5,9 +5,11 @@ import {
   ComponentType,
   Potential,
   SimulationState,
+  WireSimRuntime,
 } from '../types/circuit';
 import type { PlcRuntimeMemory } from '../types/plc';
 import { executePlcScan, getDefaultPlcProgram } from './plcEngine';
+import { evaluateWireThermalStep, inferDefaultWireSpec } from './wirePhysics';
 
 const PLC_COMPONENT_TYPES = new Set<ComponentType>([
   'plc_cpu',
@@ -70,6 +72,7 @@ const PHASE_UNIT_PHASOR: Record<Potential, Phasor> = {
   AIR_E: { re: 0, im: 0 },
   HYD_P: { re: 0, im: 0 },
   HYD_T: { re: 0, im: 0 },
+  WATER_P: { re: 0, im: 0 },
 };
 
 const FLUID_PORT_MAP: Partial<Record<ComponentType, Set<string>>> = {
@@ -96,6 +99,9 @@ const FLUID_PORT_MAP: Partial<Record<ComponentType, Set<string>>> = {
   hydraulic_sideshift_cyl: new Set(['A', 'B']),
   forklift_mast_forks: new Set(['LA', 'LB', 'SA', 'SB', 'TA', 'TB']),
   hydraulic_motor: new Set(['A', 'B']),
+  water_tank: new Set(['OUT']),
+  water_pump: new Set(['IN', 'OUT']),
+  fire_hose: new Set(['IN']),
   burner_flame: new Set(['FUEL_IN', 'AIR_IN']),
   diesel_pump: new Set(['IN_FUEL', 'OUT_FUEL']),
   air_blower: new Set(['AIR_OUT']),
@@ -263,7 +269,7 @@ function isCyclicForward(p1: Potential, p2: Potential, p3: Potential): boolean {
 
 function detectShortInSet(pots: Set<Potential>): string | null {
   const arr = Array.from(pots).filter(
-    (p) => p !== 'PE' && p !== 'AIR_P' && p !== 'AIR_E' && p !== 'HYD_P' && p !== 'HYD_T'
+    (p) => p !== 'PE' && p !== 'AIR_P' && p !== 'AIR_E' && p !== 'HYD_P' && p !== 'HYD_T' && p !== 'WATER_P'
   );
   if (arr.length <= 1) return null;
   const lives = arr.filter((p) => LIVE_AC.includes(p));
@@ -359,11 +365,15 @@ function makeDefaultRuntime(): ComponentSimRuntime {
   };
 }
 
-export function createInitialSimulationState(components: CircuitComponent[]): SimulationState {
+export function createInitialSimulationState(
+  components: CircuitComponent[],
+  wires: CircuitWire[] = []
+): SimulationState {
   const switches: Record<string, boolean> = {};
   const selectorPositions: Record<string, 0 | 1 | 2> = {};
   const plcAnalogInputs: Record<string, number> = {};
   const compRuntime: Record<string, ComponentSimRuntime> = {};
+  const compById = new Map<string, CircuitComponent>(components.map((c) => [c.id, c]));
 
   for (const c of components) {
     if (c.type === 'mcb_3p' || c.type === 'mcb_1p') {
@@ -381,7 +391,8 @@ export function createInitialSimulationState(components: CircuitComponent[]): Si
       c.type === 'valve_manual' ||
       c.type === 'valve_3_2_sol' ||
       c.type === 'valve_5_2_sol' ||
-      c.type === 'valve_5_2_dbl'
+      c.type === 'valve_5_2_dbl' ||
+      c.type === 'fire_hose'
     ) {
       switches[c.id] = c.props.initialOn ?? false;
     }
@@ -421,11 +432,35 @@ export function createInitialSimulationState(components: CircuitComponent[]): Si
       rt.clockTimeSec = 10 * 3600 + 10 * 60;
     } else if (c.type === 'digital_display') {
       rt.displayValueStr = '0';
+    } else if (c.type === 'water_tank') {
+      rt.pressureBar = c.props.initialPressureBar ?? 7.2;
+      rt.fluidMedium = 'water';
+      rt.active = true;
+    } else if (c.type === 'pressure_switch' && typeof c.props.initialPressureBar === 'number') {
+      rt.pressureBar = c.props.initialPressureBar;
+      rt.hysteresisLatched = c.props.initialPressureBar >= (c.props.setPressureBar ?? 7);
     }
     if (typeof c.props.initialAnalog === 'number') {
       plcAnalogInputs[c.id] = c.props.initialAnalog;
     }
     compRuntime[c.id] = rt;
+  }
+
+  const wiresRuntime: Record<string, WireSimRuntime> = {};
+  for (const w of wires) {
+    if (w.wireType === 'pneumatic' || w.wireType === 'hydraulic') continue;
+    const cf = compById.get(w.fromComponentId);
+    const ct = compById.get(w.toComponentId);
+    if (cf && ct && isFluidTerminal(cf.type, w.fromTerminalId) && isFluidTerminal(ct.type, w.toTerminalId)) {
+      continue;
+    }
+    const spec = inferDefaultWireSpec(w, compById);
+    wiresRuntime[w.id] = evaluateWireThermalStep({
+      wire: w,
+      spec,
+      currentAmps: 0,
+      dt: 0,
+    });
   }
 
   return {
@@ -435,6 +470,7 @@ export function createInitialSimulationState(components: CircuitComponent[]): Si
     energizedWires: {},
     shortCircuits: [],
     components: compRuntime,
+    wiresRuntime,
     interactive: {
       pressedButtons: {},
       switches,
@@ -2652,6 +2688,23 @@ export function stepSimulation(
         break;
       }
 
+      case 'diesel_pump': {
+        const pU = getPhase(getTermPots(c.id, 'U'));
+        const pV = getPhase(getTermPots(c.id, 'V'));
+        const pW = getPhase(getTermPots(c.id, 'W'));
+        const acRunning = Boolean(pU && pV && pW && pU !== pV && pV !== pW && pU !== pW);
+        const dcCheck = measureVoltage(getTermPots(c.id, 'U'), getTermPots(c.id, 'W'));
+        const dcRunning = dcCheck.kind === 'DC' && dcCheck.volts >= 12;
+        const running = acRunning || dcRunning;
+        rt.energized = running;
+        rt.active = running;
+        rt.appliedVoltage = acRunning ? 380 : dcRunning ? dcCheck.volts : 0;
+        rt.rpm = running ? 1450 : 0;
+        rt.currentAmps = acRunning ? 4.2 : dcRunning ? 18.5 : 0;
+        rt.fluidMedium = 'oil';
+        break;
+      }
+
       case 'valve_3_2_sol':
       case 'valve_5_2_sol': {
         const measured = measureVoltage(getTermPots(c.id, 'A1'), getTermPots(c.id, 'A2'));
@@ -2843,18 +2896,135 @@ export function stepSimulation(
     .sort((a, b) => b[1] - a[1])
     .map(([k]) => k);
 
+  const parentCountMap = new Map<string, number>();
   for (const node of activeNodes) {
     const p = nodePhasors.get(node);
-    if (!p || (Math.abs(p.re) < 1e-6 && Math.abs(p.im) < 1e-6)) continue;
     const d = distFromSupply.get(node)!;
     if (d === 0) continue;
     const parents = (adj.get(node) ?? []).filter((nb) => (distFromSupply.get(nb) ?? Infinity) < d);
+    parentCountMap.set(node, Math.max(1, parents.length));
+    if (!p || (Math.abs(p.re) < 1e-6 && Math.abs(p.im) < 1e-6)) continue;
     if (parents.length === 0) continue;
     const shareRe = p.re / parents.length;
     const shareIm = p.im / parents.length;
     for (const par of parents) {
       const cur = nodePhasors.get(par) ?? { re: 0, im: 0 };
       nodePhasors.set(par, { re: cur.re + shareRe, im: cur.im + shareIm });
+    }
+  }
+
+  // Neutral / DC-return branch propagation so N / N24 / N12 / N48 wires report realistic current & heat
+  const distFromReturn = new Map<string, number>();
+  const retQueue: string[] = [];
+  for (const c of components) {
+    const retTerm =
+      c.type === 'supply_3ph' || c.type === 'supply_1ph'
+        ? 'N'
+        : c.type === 'supply_dc48'
+        ? 'N48'
+        : c.type === 'supply_dc24'
+        ? 'N24'
+        : c.type === 'supply_dc12'
+        ? 'N12'
+        : null;
+    if (retTerm) {
+      const k = termKey(c.id, retTerm);
+      distFromReturn.set(k, 0);
+      retQueue.push(k);
+    }
+  }
+  let rHead = 0;
+  while (rHead < retQueue.length) {
+    const curr = retQueue[rHead++];
+    const d = distFromReturn.get(curr)!;
+    for (const nb of adj.get(curr) ?? []) {
+      if (!distFromReturn.has(nb)) {
+        distFromReturn.set(nb, d + 1);
+        retQueue.push(nb);
+      }
+    }
+  }
+
+  const returnPhasors = new Map<string, Phasor>();
+  const returnParentCount = new Map<string, number>();
+  const RETURN_TERM_CANDIDATES = ['A2', 'X2', 'N', 'B-', 'V-', '0V', 'M', 'A-', 'Y1B', 'Y2B', '2'];
+  const HOT_TERM_CANDIDATES = ['A1', 'X1', 'L', 'L1', 'B+', 'V+', '24V', 'C', 'R', 'Y1A', 'Y2A', '1'];
+
+  for (const c of components) {
+    if (
+      c.type === 'motor_3ph' ||
+      c.type === 'motor_3ph_sd' ||
+      c.type === 'compressor_3ph' ||
+      c.type === 'heater_3ph' ||
+      c.type === 'vfd_inverter' ||
+      c.type === 'servo_drive' ||
+      c.type === 'servo_motor' ||
+      c.type === 'mcb_3p' ||
+      c.type === 'mcb_1p' ||
+      c.type === 'fuse' ||
+      c.type === 'overload_power' ||
+      c.type === 'ammeter'
+    ) {
+      continue;
+    }
+    const rt = nextCompRuntime[c.id];
+    if (!rt || rt.currentAmps <= 0.01) continue;
+    let retKeyFound: string | null = null;
+    for (const tid of RETURN_TERM_CANDIDATES) {
+      const tk = termKey(c.id, tid);
+      if (distFromReturn.has(tk)) {
+        retKeyFound = tk;
+        break;
+      }
+    }
+    if (!retKeyFound) continue;
+    let hotPot: Potential | null = null;
+    for (const hid of HOT_TERM_CANDIDATES) {
+      const hp = getHotPotential(getTermPots(c.id, hid));
+      if (hp) {
+        hotPot = hp;
+        break;
+      }
+    }
+    const u = (hotPot && PHASE_UNIT_PHASOR[hotPot]) || { re: 1, im: 0 };
+    const prevP = returnPhasors.get(retKeyFound) ?? { re: 0, im: 0 };
+    returnPhasors.set(retKeyFound, {
+      re: prevP.re + u.re * rt.currentAmps,
+      im: prevP.im + u.im * rt.currentAmps,
+    });
+  }
+
+  const activeReturnNodes = Array.from(distFromReturn.entries())
+    .sort((a, b) => b[1] - a[1])
+    .map(([k]) => k);
+
+  for (const node of activeReturnNodes) {
+    const p = returnPhasors.get(node);
+    const d = distFromReturn.get(node)!;
+    if (d === 0) continue;
+    const parents = (adj.get(node) ?? []).filter((nb) => (distFromReturn.get(nb) ?? Infinity) < d);
+    returnParentCount.set(node, Math.max(1, parents.length));
+    if (!p || (Math.abs(p.re) < 1e-6 && Math.abs(p.im) < 1e-6)) continue;
+    if (parents.length === 0) continue;
+    const shareRe = p.re / parents.length;
+    const shareIm = p.im / parents.length;
+    for (const par of parents) {
+      const cur = returnPhasors.get(par) ?? { re: 0, im: 0 };
+      returnPhasors.set(par, { re: cur.re + shareRe, im: cur.im + shareIm });
+    }
+  }
+
+  // Star-Delta star-shorting net current map so Y contactor wires reflect active star current
+  const starBridgeCurrentByRoot = new Map<string, number>();
+  for (const c of components) {
+    if (c.type !== 'motor_3ph_sd') continue;
+    const rt = nextCompRuntime[c.id];
+    if (rt?.active && rt.windingMode === 'star' && rt.currentAmps > 0) {
+      const rootStar = finalUf.find(termKey(c.id, 'U2'));
+      starBridgeCurrentByRoot.set(
+        rootStar,
+        Math.max(starBridgeCurrentByRoot.get(rootStar) ?? 0, rt.currentAmps)
+      );
     }
   }
 
@@ -2968,10 +3138,10 @@ export function stepSimulation(
     }
   }
 
-  // === FLUID NETWORK SOLVER (PNEUMATICS & HYDRAULICS) ===
+  // === FLUID NETWORK SOLVER (PNEUMATICS, HYDRAULICS & FIRE WATER) ===
   interface FluidNodeState {
     p: number;
-    medium: 'air' | 'oil' | 'none';
+    medium: 'air' | 'oil' | 'water' | 'none';
     flow: number;
     isDrain: boolean;
   }
@@ -3027,6 +3197,48 @@ export function stepSimulation(
     }
   }
 
+  // Fire-fighting water header dynamics (coupled to water_tank, water_pump, and interactive fire_hose valves)
+  const waterTanks = components.filter((c) => c.type === 'water_tank');
+  const waterPumps = components.filter((c) => c.type === 'water_pump');
+  const fireHoses = components.filter((c) => c.type === 'fire_hose');
+  const activeWaterPumpById = new Map<string, boolean>();
+  let waterBuildRate = 0;
+  let waterCapP = 0;
+  let anyWaterPumpRunning = false;
+
+  for (const wp of waterPumps) {
+    const linkedTag = (wp.props.linkedMotorTag ?? 'M1').trim().toUpperCase();
+    const driver = components.find((m) => m.tag.trim().toUpperCase() === linkedTag);
+    const driverActive = driver ? Boolean(nextCompRuntime[driver.id]?.active) : false;
+    activeWaterPumpById.set(wp.id, driverActive);
+    if (driverActive) {
+      anyWaterPumpRunning = true;
+      const maxP = wp.props.maxPressureBar ?? 8.6;
+      const flowLpm = wp.props.flowLpm ?? 2800;
+      waterCapP = Math.max(waterCapP, maxP);
+      waterBuildRate += flowLpm >= 500 ? 2.9 : 0.85;
+    }
+  }
+
+  const prevWaterRef =
+    waterTanks.length > 0
+      ? prevCompRuntime[waterTanks[0].id]?.pressureBar ?? (waterTanks[0].props.initialPressureBar ?? 7.2)
+      : fireHoses.length > 0
+      ? prevCompRuntime[fireHoses[0].id]?.pressureBar ?? 7.2
+      : 0;
+  const openHoseCount = fireHoses.filter((h) => Boolean(interactive.switches[h.id])).length;
+  const waterDrainRate = openHoseCount > 0 ? 1.65 + (openHoseCount - 1) * 0.85 : 0.02;
+  let nextWaterManifoldP = prevWaterRef;
+  if (anyWaterPumpRunning) {
+    if (prevWaterRef <= waterCapP) {
+      nextWaterManifoldP = Math.max(0, Math.min(waterCapP, prevWaterRef + (waterBuildRate - waterDrainRate) * dt));
+    } else {
+      nextWaterManifoldP = Math.max(waterCapP, prevWaterRef - waterDrainRate * dt);
+    }
+  } else {
+    nextWaterManifoldP = Math.max(0, prevWaterRef - waterDrainRate * dt);
+  }
+
   const seedFluidSources = (reliefCaps?: Map<string, number>) => {
     fluidNodes.clear();
 
@@ -3057,6 +3269,25 @@ export function stepSimulation(
       } else if (c.type === 'hydraulic_tank') {
         fluidNodes.set(termKey(c.id, 'OUT'), { p: 0.2, medium: 'oil', flow: 1, isDrain: false });
         fluidNodes.set(termKey(c.id, 'RET'), { p: 0, medium: 'oil', flow: 1, isDrain: true });
+      } else if (c.type === 'fuel_tank') {
+        fluidNodes.set(termKey(c.id, 'SUPPLY'), { p: 0.4, medium: 'oil', flow: 1, isDrain: false });
+        fluidNodes.set(termKey(c.id, 'RETURN'), { p: 0, medium: 'oil', flow: 1, isDrain: true });
+      } else if (c.type === 'diesel_pump') {
+        if (rt.active) {
+          const pOut = c.props.maxPressureBar ?? (rt.appliedVoltage && rt.appliedVoltage <= 48 ? 8.5 : 25);
+          fluidNodes.set(termKey(c.id, 'OUT_FUEL'), { p: pOut, medium: 'oil', flow: 1, isDrain: false });
+        }
+      } else if (c.type === 'water_tank') {
+        fluidNodes.set(termKey(c.id, 'OUT'), { p: 0.5, medium: 'water', flow: 1, isDrain: false });
+      } else if (c.type === 'fire_hose') {
+        if (!anyWaterPumpRunning && nextWaterManifoldP > 0.3) {
+          fluidNodes.set(termKey(c.id, 'IN'), {
+            p: nextWaterManifoldP,
+            medium: 'water',
+            flow: openHoseCount > 0 ? 0.6 : 0.2,
+            isDrain: false,
+          });
+        }
       } else if (c.type === 'hydraulic_pump') {
         const tWired = wiredFluidTerms.has(termKey(c.id, 'T'));
         const cap = reliefCaps?.get(termKey(c.id, 'P'));
@@ -3140,6 +3371,19 @@ export function stepSimulation(
               nP.p = Math.max(nP.p, p);
               nP.medium = 'oil';
               nP.flow = Math.max(0.2, (c.props.flowLpm ?? 25) / 25);
+            }
+          }
+        } else if (c.type === 'water_pump') {
+          const isPumpRunning = Boolean(activeWaterPumpById.get(c.id));
+          if (isPumpRunning) {
+            const inWired = wiredFluidTerms.has(termKey(c.id, 'IN'));
+            const suct = getFluidNode(termKey(c.id, 'IN'));
+            if (!inWired || suct.medium === 'water') {
+              const maxP = c.props.maxPressureBar ?? 8.6;
+              const nOut = getFluidNode(termKey(c.id, 'OUT'));
+              nOut.p = Math.max(nOut.p, Math.min(maxP + 0.3, nextWaterManifoldP + 0.3));
+              nOut.medium = 'water';
+              nOut.flow = Math.max(0.3, (c.props.flowLpm ?? 2800) / 1500);
             }
           }
         } else if (c.type === 'frl_unit') {
@@ -3371,6 +3615,39 @@ export function stepSimulation(
         rt.active = Boolean(pressureSwitchClosed[c.id]);
         rt.energized = hasAnyLive(getTermPots(c.id, '1'));
         rt.fluidMedium = nP.medium;
+        break;
+      }
+      case 'water_tank': {
+        rt.pressureBar = Number(nextWaterManifoldP.toFixed(1));
+        rt.active = true;
+        rt.fluidMedium = 'water';
+        break;
+      }
+      case 'water_pump': {
+        const isPumpRunning = Boolean(activeWaterPumpById.get(c.id));
+        const nIn = getFluidNode(termKey(c.id, 'IN'));
+        const nOut = getFluidNode(termKey(c.id, 'OUT'));
+        rt.energized = isPumpRunning;
+        rt.active = isPumpRunning;
+        rt.pressureBar = Number((isPumpRunning ? Math.min(c.props.maxPressureBar ?? 8.6, nOut.p) : nIn.p).toFixed(1));
+        rt.flowLpm = isPumpRunning ? (c.props.flowLpm ?? 2800) : 0;
+        rt.fluidMedium = 'water';
+        break;
+      }
+      case 'fire_hose': {
+        const nIn = getFluidNode(termKey(c.id, 'IN'));
+        const isOpen = Boolean(interactive.switches[c.id]);
+        rt.pressureBar = Number(nIn.p.toFixed(1));
+        rt.active = isOpen && nIn.p > 0.6;
+        rt.flowLpm = rt.active ? Math.round((c.props.flowLpm ?? 1500) * Math.min(1, nIn.p / 7.5)) : 0;
+        rt.fluidMedium = nIn.medium !== 'none' ? nIn.medium : 'water';
+        break;
+      }
+      case 'diesel_pump': {
+        const nOut = getFluidNode(termKey(c.id, 'OUT_FUEL'));
+        const nIn = getFluidNode(termKey(c.id, 'IN_FUEL'));
+        rt.pressureBar = rt.active ? Number(Math.max(nOut.p, rt.appliedVoltage && rt.appliedVoltage <= 48 ? 8.5 : 25).toFixed(1)) : Number(nIn.p.toFixed(1));
+        rt.fluidMedium = 'oil';
         break;
       }
       case 'cylinder_single': {
@@ -3709,18 +3986,6 @@ export function stepSimulation(
         break;
       }
 
-      case 'diesel_pump': {
-        const pU = getPhase(getTermPots(c.id, 'U'));
-        const pV = getPhase(getTermPots(c.id, 'V'));
-        const pW = getPhase(getTermPots(c.id, 'W'));
-        const running = Boolean(pU && pV && pW && pU !== pV && pV !== pW && pU !== pW);
-        rt.energized = running;
-        rt.active = running;
-        rt.rpm = running ? 1450 : 0;
-        rt.currentAmps = running ? 4.2 : 0;
-        break;
-      }
-
       case 'air_blower': {
         const pU = getPhase(getTermPots(c.id, 'U'));
         const pV = getPhase(getTermPots(c.id, 'V'));
@@ -3796,7 +4061,9 @@ export function stepSimulation(
       const med = n1.medium !== 'none' ? n1.medium : n2.medium;
       const pot: Potential | undefined =
         pWire > 0.3
-          ? med === 'oil'
+          ? med === 'water'
+            ? 'WATER_P'
+            : med === 'oil'
             ? 'HYD_P'
             : 'AIR_P'
           : n1.isDrain || n2.isDrain
@@ -3834,6 +4101,62 @@ export function stepSimulation(
     }
   }
 
+  // Evaluate per-wire electrical/thermal physics (current, R(T), resistivity, ΔV, heating, recommended size)
+  const compById = new Map<string, CircuitComponent>(components.map((c) => [c.id, c]));
+  const wiresRuntime: Record<string, WireSimRuntime> = {};
+  for (const w of wires) {
+    if (w.wireType === 'pneumatic' || w.wireType === 'hydraulic') continue;
+    const tf = compTypeById.get(w.fromComponentId);
+    const tt = compTypeById.get(w.toComponentId);
+    if (tf && tt && isFluidTerminal(tf, w.fromTerminalId) && isFluidTerminal(tt, w.toTerminalId)) {
+      continue;
+    }
+
+    const k1 = termKey(w.fromComponentId, w.fromTerminalId);
+    const k2 = termKey(w.toComponentId, w.toTerminalId);
+    let wireAmps = 0;
+
+    if (distFromSupply.has(k1) && distFromSupply.has(k2)) {
+      const d1 = distFromSupply.get(k1)!;
+      const d2 = distFromSupply.get(k2)!;
+      if (d1 !== d2) {
+        const child = d1 > d2 ? k1 : k2;
+        const cp = nodePhasors.get(child);
+        const pc = parentCountMap.get(child) ?? 1;
+        wireAmps = cp ? Math.hypot(cp.re, cp.im) / pc : 0;
+      } else {
+        const p1 = nodePhasors.get(k1);
+        const p2 = nodePhasors.get(k2);
+        wireAmps = Math.min(
+          p1 ? Math.hypot(p1.re, p1.im) : 0,
+          p2 ? Math.hypot(p2.re, p2.im) : 0
+        ) * 0.5;
+      }
+    } else if (distFromReturn.has(k1) && distFromReturn.has(k2)) {
+      const d1 = distFromReturn.get(k1)!;
+      const d2 = distFromReturn.get(k2)!;
+      if (d1 !== d2) {
+        const child = d1 > d2 ? k1 : k2;
+        const cp = returnPhasors.get(child);
+        const pc = returnParentCount.get(child) ?? 1;
+        wireAmps = cp ? Math.hypot(cp.re, cp.im) / pc : 0;
+      }
+    } else if (starBridgeCurrentByRoot.size > 0) {
+      const r1 = finalUf.find(k1);
+      wireAmps = starBridgeCurrentByRoot.get(r1) ?? 0;
+    }
+
+    const spec = inferDefaultWireSpec(w, compById);
+    wiresRuntime[w.id] = evaluateWireThermalStep({
+      wire: w,
+      spec,
+      currentAmps: wireAmps,
+      prevTempC: prev.wiresRuntime?.[w.id]?.temperatureC,
+      dt,
+      livePot: energizedWires[w.id],
+    });
+  }
+
   return {
     running: true,
     simTimeSeconds: prev.simTimeSeconds + dt,
@@ -3841,6 +4164,7 @@ export function stepSimulation(
     energizedWires,
     shortCircuits,
     components: nextCompRuntime,
+    wiresRuntime,
     interactive,
   };
 }

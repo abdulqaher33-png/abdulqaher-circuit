@@ -84,6 +84,9 @@ export type ComponentType =
   | 'cylinder_single'
   | 'cylinder_double'
   | 'hydraulic_motor'
+  | 'water_tank'
+  | 'water_pump'
+  | 'fire_hose'
   // Mechatronics, PLC, SCADA Screens, Clocks & Computer
   | 'plc_cpu'
   | 'plc_s7_1200_ext'
@@ -140,7 +143,8 @@ export type Potential =
   | 'AIR_P'
   | 'AIR_E'
   | 'HYD_P'
-  | 'HYD_T';
+  | 'HYD_T'
+  | 'WATER_P';
 
 export interface TerminalDef {
   id: string;
@@ -190,6 +194,8 @@ export interface ComponentProps {
   standaloneSource?: boolean; // Allow air/hydraulic source without electrical feed
   switchMode?: 'nc_high' | 'no_high'; // Pressure switch contact logic
   linkedCylinderTag?: string; // Auto-trigger limit switch/proximity sensor from cylinder stroke
+  linkedMotorTag?: string; // Mechanical shaft coupling for centrifugal water pumps (e.g., M1, M2, DSL1)
+  initialPressureBar?: number; // Initial static/standby fluid pressure in bar
   triggerAt?: 'extended' | 'retracted';
   // Mechatronics, PLC, Screens, Clocks & Boiler properties
   runMode?: boolean | 'run' | 'stop';
@@ -237,6 +243,9 @@ export interface WirePoint {
   y: number;
 }
 
+export type ConductorMaterial = 'copper' | 'aluminum';
+export type CableInstallationMethod = 'conduit' | 'tray' | 'free_air';
+
 export interface CircuitWire {
   id: string;
   fromComponentId: string;
@@ -246,6 +255,36 @@ export interface CircuitWire {
   wireType: WireType;
   color?: string;
   waypoints?: WirePoint[];
+  // Physical & Electrical Cable Simulation Specs
+  crossSectionMm2?: number; // Cross-sectional area A (mm²)
+  lengthMeters?: number; // Physical run length L (m)
+  material?: ConductorMaterial; // Conductor material ('copper' | 'aluminum')
+  ambientTempC?: number; // Ambient temperature Ta (°C)
+  insulationMaxTempC?: number; // Insulation max rating (PVC 70°C | XLPE 90°C)
+  installMethod?: CableInstallationMethod; // Installation method (IEC 60364-5-52)
+}
+
+export interface WireSimRuntime {
+  currentAmps: number;
+  crossSectionMm2: number;
+  diameterMm: number;
+  lengthMeters: number;
+  material: ConductorMaterial;
+  resistivity20OhmMm2PerM: number;
+  resistivityAtTemp: number;
+  alphaPerC: number;
+  resistanceOhm: number;
+  powerLossWatts: number;
+  voltageDropVolts: number;
+  voltageDropPct: number;
+  temperatureC: number;
+  ambientTempC: number;
+  insulationMaxTempC: number;
+  ampacityAmps: number;
+  recommendedMm2: number;
+  recommendedDiameterMm: number;
+  loadPct: number;
+  status: 'normal' | 'warm' | 'overload' | 'critical';
 }
 
 export interface InteractiveStates {
@@ -291,7 +330,7 @@ export interface ComponentSimRuntime {
   tiltPressureBar?: number;
   forceKn?: number; // Thrust/pull force (kN)
   valveSpoolPos?: 'center' | 'a' | 'b'; // Active directional valve position
-  fluidMedium?: 'air' | 'oil' | 'none';
+  fluidMedium?: 'air' | 'oil' | 'water' | 'none';
   plcMemory?: PlcRuntimeMemory;
   clockTimeSec?: number;
   displayValueStr?: string;
@@ -310,6 +349,7 @@ export interface SimulationState {
   simTimeSeconds: number;
   terminalPotentials: Record<string, Potential[]>; // key: `${compId}:${termId}`
   energizedWires: Record<string, Potential | 'energized'>;
+  wiresRuntime?: Record<string, WireSimRuntime>;
   shortCircuits: string[]; // Human-readable fault messages
   components: Record<string, ComponentSimRuntime>;
   interactive: InteractiveStates;

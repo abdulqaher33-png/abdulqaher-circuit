@@ -56,6 +56,7 @@ const POT_HEX: Record<Potential, number> = {
   AIR_E: 0x67e8f9,
   HYD_P: 0xf97316,
   HYD_T: 0xb45309,
+  WATER_P: 0x0284c7,
 };
 
 type CameraPreset = 'iso' | 'front' | 'top' | 'side';
@@ -922,7 +923,8 @@ export const ThreePanelView: React.FC<ThreePanelViewProps> = ({
             pot === 'P48' ||
             pot === 'P24' ||
             pot === 'AIR_P' ||
-            pot === 'HYD_P';
+            pot === 'HYD_P' ||
+            pot === 'WATER_P';
           wm.mat.emissive.setHex(isHot ? POT_HEX[pot] : 0x000000);
           wm.mat.emissiveIntensity = isHot ? 0.35 : 0;
         } else {

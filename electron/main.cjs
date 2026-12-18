@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu } = require('electron');
+const { app, BrowserWindow, Menu, session } = require('electron');
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
@@ -91,7 +91,17 @@ async function createWindow() {
   });
 }
 
-app.whenReady().then(createWindow);
+app.whenReady().then(() => {
+  session.defaultSession.on('will-download', (_event, item) => {
+    const downloadsDir = app.getPath('downloads');
+    const filename = item.getFilename() || 'abdulqaher-circuit-export';
+    item.setSaveDialogOptions({
+      title: 'حفظ ملف المخطط — دائرة عبدالقاهر',
+      defaultPath: path.join(downloadsDir, filename),
+    });
+  });
+  return createWindow();
+});
 
 app.on('window-all-closed', () => {
   if (server) {

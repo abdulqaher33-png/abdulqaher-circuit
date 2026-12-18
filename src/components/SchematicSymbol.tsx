@@ -2007,6 +2007,61 @@ export const SchematicSymbol: React.FC<SchematicSymbolProps> = ({
         );
       }
 
+      case 'water_tank': {
+        const wColor = '#0284c7';
+        const pBar = runtime?.pressureBar ?? 0;
+        return (
+          <g>
+            <line x1={40} y1={24} x2={40} y2={50} stroke={wColor} strokeWidth={2.2} />
+            <rect x={-50} y={-36} width={100} height={60} rx={4} fill="rgba(2,132,199,0.08)" stroke={ink} strokeWidth={2} />
+            <line x1={-50} y1={-8} x2={50} y2={-8} stroke={wColor} strokeWidth={1.6} strokeDasharray="5 3" />
+            <text x={0} y={10} textAnchor="middle" fontSize={8} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={wColor}>
+              {simRunning ? `WATER ${pBar.toFixed(1)}b` : 'WATER TANK'}
+            </text>
+          </g>
+        );
+      }
+
+      case 'water_pump': {
+        const wColor = '#0284c7';
+        const pumping = Boolean(simRunning && active);
+        const bar = runtime?.pressureBar ?? 0;
+        return (
+          <g>
+            <line x1={-45} y1={22} x2={-45} y2={45} stroke={wColor} strokeWidth={2.2} />
+            <line x1={45} y1={-22} x2={45} y2={-45} stroke={pumping ? '#0ea5e9' : wColor} strokeWidth={2.2} />
+            <circle cx={0} cy={0} r={24} fill={pumping ? 'rgba(14,165,233,0.16)' : isExport ? '#ffffff' : 'transparent'} stroke={pumping ? '#0ea5e9' : ink} strokeWidth={2} />
+            <polygon points="-8,-14 14,0 -8,14" fill={pumping ? '#0ea5e9' : ink} />
+            <text x={0} y={32} textAnchor="middle" fontSize={7.5} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={pumping ? '#0ea5e9' : mutedInk}>
+              {component.props.linkedMotorTag ?? 'M1'} · {simRunning ? `${bar.toFixed(1)}b` : 'PUMP'}
+            </text>
+          </g>
+        );
+      }
+
+      case 'fire_hose': {
+        const isOpen = Boolean(interactive?.switches[component.id]);
+        const bar = runtime?.pressureBar ?? 0;
+        const spraying = Boolean(simRunning && isOpen && bar > 0.6);
+        return (
+          <g>
+            <line x1={-65} y1={0} x2={-30} y2={0} stroke={bar > 0.6 ? '#0284c7' : '#dc2626'} strokeWidth={2.4} />
+            <circle cx={-12} cy={0} r={18} fill={isOpen ? 'rgba(220,38,38,0.12)' : 'transparent'} stroke="#dc2626" strokeWidth={2} />
+            <polygon points="6,-8 30,-3 30,3 6,8" fill={isOpen ? '#f59e0b' : '#64748b'} stroke={ink} strokeWidth={1.2} />
+            {spraying && (
+              <g stroke="#0ea5e9" strokeWidth={1.8} strokeDasharray="4 3">
+                <line x1={32} y1={0} x2={60} y2={-8} />
+                <line x1={32} y1={0} x2={62} y2={0} />
+                <line x1={32} y1={0} x2={60} y2={8} />
+              </g>
+            )}
+            <text x={0} y={30} textAnchor="middle" fontSize={7.5} fontWeight={700} fill={spraying ? '#0284c7' : isOpen ? '#dc2626' : mutedInk}>
+              {spraying ? `رش ماء ${bar.toFixed(1)}b` : isOpen ? 'صمام مفتوح' : 'خرطوم مغلق'}
+            </text>
+          </g>
+        );
+      }
+
       case 'plc_cpu':
       case 'plc_s7_1200_ext':
       case 'plc_logo':

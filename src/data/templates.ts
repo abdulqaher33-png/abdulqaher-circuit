@@ -2449,4 +2449,488 @@ END_IF;`,
       { id: 'w9', fromComponentId: 'comp_1p', fromTerminalId: 'S', toComponentId: 'cap_start', toTerminalId: '2', wireType: 'control', waypoints: [{ x: 280, y: 450 }, { x: 600, y: 450 }] },
     ],
   },
+
+  // === 24. ALAMAN FIRE FIGHTING PUMP SET (55kW STAR-DELTA MAIN + JOCKEY + 24V DC DIESEL + HYDRAULIC FIRE HOSES) ===
+  {
+    id: 'fire_fighting_alaman_55kw',
+    titleAr: 'منظومة مضخات إطفاء الحرائق Alaman 55kW (كهربائية + جوكي + ديزل + خراطيم الماء)',
+    subtitleAr: 'مصدر -> قاطع عمومي Q0 -> قواطع فرعية · ستار-دلتا مبسطة · خزان ومضخات وعداد ضغط وخراطيم إطفاء تفاعلية',
+    categoryAr: 'دوائر المحركات',
+    descriptionAr:
+      'منظومة إطفاء الحرائق المتكاملة (وفق NFPA-20 ولوحة Alaman 55kW): يغذي المصدر القاطع العمومي Q0 أولاً ثم يتفرع إلى القواطع الفرعية (الرئيسية Q1، الجوكي Q2، والتحكم Q3). توصيل نجمة-مثلث منظم من الأعلى للأسفل (KM1 الرئيسي وKM3 المثلث Δ بجانبه، وKM2 النجمة Y أسفل المحرك M1). انقر على خراطيم الحريق HOSE1 / HOSE2 أثناء المحاكاة لفتح الماء ومشاهدة هبوط الضغط على ساعة PG1 وتشغيل الجوكي ثم الرئيسية ثم الديزل 24V تلقائياً.',
+    components: [
+      // === POWER SOURCE -> MASTER BREAKER Q0 -> SUB-BREAKERS ===
+      { id: 'sup', type: 'supply_3ph', tag: 'X1', label: 'مصدر 380V 50Hz', x: 360, y: 70, rotation: 0, props: {} },
+      { id: 'q0', type: 'mcb_3p', tag: 'Q0', label: 'القاطع العمومي للوحة MCCB 250A', x: 320, y: 185, rotation: 0, props: { initialOn: true, tripCurrent: 250 } },
+
+      // Main Electric Fire Pump 55kW Star-Delta (Q1 -> KM1 Main || KM3 Delta -> FR1 -> M1 -> KM2 Star)
+      { id: 'q1', type: 'mcb_3p', tag: 'Q1', label: 'قاطع مضخة الحريق 160A', x: 240, y: 330, rotation: 0, props: { initialOn: true, tripCurrent: 160 } },
+      { id: 'km1_p', type: 'contactor_poles', tag: 'KM1', label: 'كونتاكتور الرئيسي (Line)', x: 160, y: 450, rotation: 0, props: {} },
+      { id: 'km3_p', type: 'contactor_poles', tag: 'KM3', label: 'كونتاكتور المثلث (Δ Delta)', x: 340, y: 450, rotation: 0, props: {} },
+      { id: 'fr1_p', type: 'overload_power', tag: 'FR1', label: 'أوفرلود الحريق (120A)', x: 160, y: 550, rotation: 0, props: { tripCurrent: 120 } },
+      { id: 'm1', type: 'motor_3ph_sd', tag: 'M1', label: 'مضخة الحريق 55kW (750 GPM · 8 Bar)', x: 160, y: 670, rotation: 0, props: { ratedPowerKw: 55, loadFactor: 1 } },
+      { id: 'km2_p', type: 'contactor_poles', tag: 'KM2', label: 'كونتاكتور النجمة (Y Star)', x: 160, y: 820, rotation: 0, props: {} },
+
+      // Jockey Pump Power Branch (Q2)
+      { id: 'q2', type: 'mcb_3p', tag: 'Q2', label: 'قاطع مضخة الجوكي 16A', x: 560, y: 330, rotation: 0, props: { initialOn: true, tripCurrent: 16 } },
+      { id: 'km4_p', type: 'contactor_poles', tag: 'KM4', label: 'كونتاكتور الجوكي (CJX2 0910)', x: 560, y: 450, rotation: 0, props: {} },
+      { id: 'fr2_p', type: 'overload_power', tag: 'FR2', label: 'أوفرلود الجوكي (9A)', x: 560, y: 550, rotation: 0, props: { tripCurrent: 9 } },
+      { id: 'm2', type: 'motor_3ph', tag: 'M2', label: 'مضخة الجوكي 3kW (8.1 Bar)', x: 560, y: 670, rotation: 0, props: { ratedPowerKw: 3, loadFactor: 1 } },
+
+      // Diesel Fire Pump + 24V DC Battery & Fuel Tank
+      { id: 'dc24', type: 'supply_dc24', tag: 'G1', label: 'بطاريات وشاحن الديزل 24V DC', x: 710, y: 310, rotation: 0, props: {} },
+      { id: 'q4', type: 'mcb_1p', tag: 'Q4', label: 'قاطع بطارية الديزل 24V', x: 690, y: 420, rotation: 0, props: { initialOn: true, tripCurrent: 40 } },
+      { id: 'km5_p', type: 'contactor_poles', tag: 'KM5', label: 'كونتاكتور / سلف الديزل 24V', x: 710, y: 530, rotation: 0, props: {} },
+      { id: 'p_dsl', type: 'diesel_pump', tag: 'DSL1', label: 'محرك الديزل الاحتياطي 55kW', x: 710, y: 660, rotation: 0, props: {} },
+      { id: 'tank1', type: 'fuel_tank', tag: 'TANK1', label: 'خزان وقود الديزل', x: 710, y: 800, rotation: 0, props: {} },
+
+      // === CONTROL & PROTECTION SECTION (220V AC FED AFTER Q0) ===
+      { id: 'q3', type: 'mcb_1p', tag: 'Q3', label: 'قاطع التحكم 10A', x: 860, y: 185, rotation: 0, props: { initialOn: true, tripCurrent: 10 } },
+      { id: 'es1', type: 'estop_nc', tag: 'ES1', label: 'طوارئ اللوحة', x: 860, y: 290, rotation: 0, props: {} },
+      { id: 'fr1_nc', type: 'overload_nc', tag: 'FR1', label: 'حماية أوفرلود الحريق (95-96)', x: 860, y: 390, rotation: 0, props: {} },
+      { id: 'ka2', type: 'relay_coil', tag: 'KA2', label: 'ريلاي مراقبة الكهرباء العمومية', x: 860, y: 500, rotation: 0, props: {} },
+
+      // Main Electric Pump Manual / Auto Control + Hydraulic-Coupled PS1 (6.5 Bar) + Relay KA1
+      { id: 'sa1', type: 'selector_switch', tag: 'SA1', label: 'مفتاح الحريق (1 يدوي · 0 إيقاف · 2 أوتو)', x: 1020, y: 280, rotation: 0, props: { initialPos: 2 } },
+      { id: 'sb2', type: 'pushbutton_no', tag: 'SB2', label: 'تشغيل يدوي (Manual Start)', x: 940, y: 470, rotation: 0, props: {} },
+      { id: 'km1_no_m', type: 'aux_no', tag: 'KM1', label: 'تثبيت يدوي', x: 1010, y: 470, rotation: 0, props: {} },
+      { id: 'ps1', type: 'pressure_switch', tag: 'PS1', label: 'مفتاح ضغط الحريق (6.5 Bar)', x: 1140, y: 370, rotation: 0, props: { setPressureBar: 6.5, switchMode: 'nc_high', initialPressureBar: 7.2 } },
+      { id: 'ka1', type: 'relay_coil', tag: 'KA1', label: 'ريلاي البدء التلقائي', x: 1230, y: 470, rotation: 0, props: {} },
+      { id: 'ka1_no', type: 'aux_no', tag: 'KA1', label: 'أمر أوتوماتيك', x: 1090, y: 470, rotation: 0, props: {} },
+      { id: 'km1_no_a', type: 'aux_no', tag: 'KM1', label: 'تثبيت أوتو', x: 1160, y: 470, rotation: 0, props: {} },
+      { id: 'sb1', type: 'pushbutton_nc', tag: 'SB1', label: 'إيقاف يدوي (Manual Stop)', x: 1020, y: 580, rotation: 0, props: {} },
+
+      // Star-Delta & GIC Timer Coils for Main Pump
+      { id: 'km1_c', type: 'contactor_coil', tag: 'KM1', label: 'ملف الرئيسي', x: 980, y: 750, rotation: 0, props: {} },
+      { id: 'kt1', type: 'timer_on', tag: 'KT1', label: 'تايمر نجمة-مثلث (4ث)', x: 1080, y: 750, rotation: 0, props: { delaySeconds: 4 } },
+      { id: 'kt2', type: 'timer_on', tag: 'KT2', label: 'تايمر زمن التشغيل (10ث)', x: 1180, y: 750, rotation: 0, props: { delaySeconds: 10 } },
+      { id: 'hl1', type: 'pilot_lamp', tag: 'HL1', label: 'تشغيل الكهربائية 55kW', x: 1180, y: 630, rotation: 0, props: { lampColor: 'green' } },
+
+      // Star Branch (KT1 NC -> KM3 NC -> KM2)
+      { id: 'kt1_nc', type: 'timer_nc', tag: 'KT1', label: 'نهاية نجمة', x: 1280, y: 580, rotation: 0, props: {} },
+      { id: 'km3_nc', type: 'aux_nc', tag: 'KM3', label: 'إنترلوك Δ', x: 1280, y: 665, rotation: 0, props: {} },
+      { id: 'km2_c', type: 'contactor_coil', tag: 'KM2', label: 'ملف نجمة Y', x: 1280, y: 750, rotation: 0, props: {} },
+
+      // Delta Branch (KT1 NO -> KM2 NC -> KM3)
+      { id: 'kt1_no', type: 'timer_no', tag: 'KT1', label: 'بدء مثلث', x: 1380, y: 580, rotation: 0, props: {} },
+      { id: 'km2_nc', type: 'aux_nc', tag: 'KM2', label: 'إنترلوك Y', x: 1380, y: 665, rotation: 0, props: {} },
+      { id: 'km3_c', type: 'contactor_coil', tag: 'KM3', label: 'ملف مثلث Δ', x: 1380, y: 750, rotation: 0, props: {} },
+
+      // === JOCKEY PUMP CONTROL (FR2 NC -> KM1_NC INTERLOCK -> SA2 -> PS2 -> KT3 -> KM4) ===
+      { id: 'fr2_nc', type: 'overload_nc', tag: 'FR2', label: 'أوفرلود الجوكي (95-96)', x: 1500, y: 260, rotation: 0, props: {} },
+      { id: 'km1_nc_j', type: 'aux_nc', tag: 'KM1', label: 'فصل الجوكي عند عمل الرئيسية', x: 1500, y: 360, rotation: 0, props: {} },
+      { id: 'sa2', type: 'selector_switch', tag: 'SA2', label: 'مفتاح الجوكي (1 يدوي · 0 إيقاف · 2 أوتو)', x: 1500, y: 460, rotation: 0, props: { initialPos: 2 } },
+      { id: 'ps2', type: 'pressure_switch', tag: 'PS2', label: 'مفتاح ضغط الجوكي (7.5 Bar)', x: 1600, y: 550, rotation: 0, props: { setPressureBar: 7.5, switchMode: 'nc_high', initialPressureBar: 7.2 } },
+      { id: 'kt3', type: 'timer_off', tag: 'KT3', label: 'تايمر استقرار الجوكي (3ث)', x: 1600, y: 660, rotation: 0, props: { delaySeconds: 3 } },
+      { id: 'kt3_no', type: 'timer_no', tag: 'KT3', label: 'تغذية الجوكي أوتو', x: 1500, y: 660, rotation: 0, props: {} },
+      { id: 'km4_c', type: 'contactor_coil', tag: 'KM4', label: 'ملف الجوكي KM4', x: 1500, y: 750, rotation: 0, props: {} },
+      { id: 'hl2', type: 'pilot_lamp', tag: 'HL2', label: 'تشغيل مضخة الجوكي', x: 1600, y: 750, rotation: 0, props: { lampColor: 'amber' } },
+
+      // === DIESEL FIRE PUMP 24V DC CONTROL (SA3 + KA2_NC POWER-FAIL + PS3 5.5 BAR) ===
+      { id: 'sa3', type: 'selector_switch', tag: 'SA3', label: 'مفتاح الديزل (1 يدوي · 0 إيقاف · 2 أوتو)', x: 1740, y: 360, rotation: 0, props: { initialPos: 2 } },
+      { id: 'ka2_nc', type: 'aux_nc', tag: 'KA2', label: 'انقطاع الكهرباء / عطل الحريق', x: 1700, y: 490, rotation: 0, props: {} },
+      { id: 'ps3', type: 'pressure_switch', tag: 'PS3', label: 'مفتاح ضغط الديزل (5.5 Bar)', x: 1810, y: 490, rotation: 0, props: { setPressureBar: 5.5, switchMode: 'nc_high', initialPressureBar: 7.2 } },
+      { id: 'km5_c', type: 'contactor_coil', tag: 'KM5', label: 'ملف تشغيل الديزل 24V', x: 1740, y: 660, rotation: 0, props: { coilVoltage: '24V DC' } },
+      { id: 'hl5', type: 'pilot_lamp', tag: 'HL5', label: 'تشغيل مضخة الديزل', x: 1830, y: 660, rotation: 0, props: { lampColor: 'amber' } },
+
+      // === FAULT & ALARM CIRCUIT ===
+      { id: 'fr1_no', type: 'overload_no', tag: 'FR1', label: 'عطل الحريق (97-98)', x: 1940, y: 360, rotation: 0, props: {} },
+      { id: 'fr2_no', type: 'overload_no', tag: 'FR2', label: 'عطل الجوكي (97-98)', x: 2040, y: 360, rotation: 0, props: {} },
+      { id: 'hl3', type: 'pilot_lamp', tag: 'HL3', label: 'عطل / أوفرلود', x: 1940, y: 750, rotation: 0, props: { lampColor: 'red' } },
+      { id: 'ha1', type: 'buzzer', tag: 'HA1', label: 'جرس إنذار الحريق', x: 2040, y: 750, rotation: 0, props: {} },
+
+      // === FIRE WATER HYDRAULIC NETWORK & LIVE INTERACTIVE HOSES ===
+      { id: 'wt1', type: 'water_tank', tag: 'WT1', label: 'خزان مياه الإطفاء الرئيسي', x: 240, y: 1210, rotation: 0, props: { initialPressureBar: 7.2 } },
+      { id: 'wp1', type: 'water_pump', tag: 'P1', label: 'مضخة ماء رئيسية (M1)', x: 420, y: 1190, rotation: 0, props: { linkedMotorTag: 'M1', maxPressureBar: 8.6, flowLpm: 2800 } },
+      { id: 'wp2', type: 'water_pump', tag: 'P2', label: 'مضخة ماء جوكي (M2)', x: 620, y: 1190, rotation: 0, props: { linkedMotorTag: 'M2', maxPressureBar: 8.1, flowLpm: 180 } },
+      { id: 'wp3', type: 'water_pump', tag: 'P3', label: 'مضخة ماء ديزل (DSL1)', x: 820, y: 1190, rotation: 0, props: { linkedMotorTag: 'DSL1', maxPressureBar: 8.6, flowLpm: 2800 } },
+      { id: 'cv1', type: 'check_valve', tag: 'CV1', label: 'بلف عدم رجوع P1', x: 465, y: 1070, rotation: 0, props: { crackingBar: 0.2 } },
+      { id: 'cv2', type: 'check_valve', tag: 'CV2', label: 'بلف عدم رجوع P2', x: 665, y: 1070, rotation: 0, props: { crackingBar: 0.2 } },
+      { id: 'cv3', type: 'check_valve', tag: 'CV3', label: 'بلف عدم رجوع P3', x: 865, y: 1070, rotation: 0, props: { crackingBar: 0.2 } },
+      { id: 'pg1', type: 'pressure_gauge', tag: 'PG1', label: 'ساعة ضغط شبكة الإطفاء', x: 1020, y: 920, rotation: 0, props: { maxPressureBar: 12 } },
+      { id: 'hose1', type: 'fire_hose', tag: 'HOSE1', label: 'خرطوم إطفاء حريق 1 (انقر للفتح)', x: 1240, y: 1050, rotation: 0, props: { initialOn: false, flowLpm: 1500 } },
+      { id: 'hose2', type: 'fire_hose', tag: 'HOSE2', label: 'خرطوم إطفاء حريق 2 (انقر للفتح)', x: 1520, y: 1050, rotation: 0, props: { initialOn: false, flowLpm: 1500 } },
+    ],
+    wires: [
+      // Supply X1 -> Master MCCB Q0
+      { id: 'w1', fromComponentId: 'sup', fromTerminalId: 'L1', toComponentId: 'q0', toTerminalId: '1', wireType: 'L1' },
+      { id: 'w2', fromComponentId: 'sup', fromTerminalId: 'L2', toComponentId: 'q0', toTerminalId: '3', wireType: 'L2' },
+      { id: 'w3', fromComponentId: 'sup', fromTerminalId: 'L3', toComponentId: 'q0', toTerminalId: '5', wireType: 'L3' },
+
+      // Master MCCB Q0 -> Sub-Breaker Q1 (Main Fire Pump)
+      { id: 'w4', fromComponentId: 'q0', fromTerminalId: '2', toComponentId: 'q1', toTerminalId: '1', wireType: 'L1', waypoints: [{ x: 280, y: 250 }, { x: 200, y: 250 }] },
+      { id: 'w5', fromComponentId: 'q0', fromTerminalId: '4', toComponentId: 'q1', toTerminalId: '3', wireType: 'L2', waypoints: [{ x: 320, y: 258 }, { x: 240, y: 258 }] },
+      { id: 'w6', fromComponentId: 'q0', fromTerminalId: '6', toComponentId: 'q1', toTerminalId: '5', wireType: 'L3', waypoints: [{ x: 360, y: 266 }, { x: 280, y: 266 }] },
+
+      // Master MCCB Q0 -> Sub-Breaker Q2 (Jockey Pump)
+      { id: 'w7', fromComponentId: 'q0', fromTerminalId: '2', toComponentId: 'q2', toTerminalId: '1', wireType: 'L1', waypoints: [{ x: 280, y: 250 }, { x: 520, y: 250 }] },
+      { id: 'w8', fromComponentId: 'q0', fromTerminalId: '4', toComponentId: 'q2', toTerminalId: '3', wireType: 'L2', waypoints: [{ x: 320, y: 258 }, { x: 560, y: 258 }] },
+      { id: 'w9', fromComponentId: 'q0', fromTerminalId: '6', toComponentId: 'q2', toTerminalId: '5', wireType: 'L3', waypoints: [{ x: 360, y: 266 }, { x: 600, y: 266 }] },
+
+      // Q1 -> KM1 (Main) -> FR1 -> M1 (U1, V1, W1)
+      { id: 'w10', fromComponentId: 'q1', fromTerminalId: '2', toComponentId: 'km1_p', toTerminalId: '1', wireType: 'L1', waypoints: [{ x: 200, y: 390 }, { x: 120, y: 390 }] },
+      { id: 'w11', fromComponentId: 'q1', fromTerminalId: '4', toComponentId: 'km1_p', toTerminalId: '3', wireType: 'L2', waypoints: [{ x: 240, y: 396 }, { x: 160, y: 396 }] },
+      { id: 'w12', fromComponentId: 'q1', fromTerminalId: '6', toComponentId: 'km1_p', toTerminalId: '5', wireType: 'L3', waypoints: [{ x: 280, y: 402 }, { x: 200, y: 402 }] },
+      { id: 'w13', fromComponentId: 'km1_p', fromTerminalId: '2', toComponentId: 'fr1_p', toTerminalId: '1', wireType: 'L1' },
+      { id: 'w14', fromComponentId: 'km1_p', fromTerminalId: '4', toComponentId: 'fr1_p', toTerminalId: '3', wireType: 'L2' },
+      { id: 'w15', fromComponentId: 'km1_p', fromTerminalId: '6', toComponentId: 'fr1_p', toTerminalId: '5', wireType: 'L3' },
+      { id: 'w16', fromComponentId: 'fr1_p', fromTerminalId: '2', toComponentId: 'm1', toTerminalId: 'U1', wireType: 'L1' },
+      { id: 'w17', fromComponentId: 'fr1_p', fromTerminalId: '4', toComponentId: 'm1', toTerminalId: 'V1', wireType: 'L2' },
+      { id: 'w18', fromComponentId: 'fr1_p', fromTerminalId: '6', toComponentId: 'm1', toTerminalId: 'W1', wireType: 'L3' },
+
+      // Clean Top-to-Bottom Delta (Q1 -> KM3 -> M1 Bottom W2, U2, V2)
+      { id: 'w19', fromComponentId: 'q1', fromTerminalId: '2', toComponentId: 'km3_p', toTerminalId: '1', wireType: 'L1', waypoints: [{ x: 200, y: 390 }, { x: 300, y: 390 }] },
+      { id: 'w20', fromComponentId: 'q1', fromTerminalId: '4', toComponentId: 'km3_p', toTerminalId: '3', wireType: 'L2', waypoints: [{ x: 240, y: 396 }, { x: 340, y: 396 }] },
+      { id: 'w21', fromComponentId: 'q1', fromTerminalId: '6', toComponentId: 'km3_p', toTerminalId: '5', wireType: 'L3', waypoints: [{ x: 280, y: 402 }, { x: 380, y: 402 }] },
+      { id: 'w22', fromComponentId: 'km3_p', fromTerminalId: '2', toComponentId: 'm1', toTerminalId: 'W2', wireType: 'L1', waypoints: [{ x: 300, y: 730 }, { x: 120, y: 730 }] },
+      { id: 'w23', fromComponentId: 'km3_p', fromTerminalId: '4', toComponentId: 'm1', toTerminalId: 'U2', wireType: 'L2', waypoints: [{ x: 340, y: 738 }, { x: 160, y: 738 }] },
+      { id: 'w24', fromComponentId: 'km3_p', fromTerminalId: '6', toComponentId: 'm1', toTerminalId: 'V2', wireType: 'L3', waypoints: [{ x: 380, y: 746 }, { x: 200, y: 746 }] },
+
+      // Clean Top-to-Bottom Star (M1 Bottom W2, U2, V2 -> KM2 -> Shorting Star Point 2-4-6)
+      { id: 'w25', fromComponentId: 'm1', fromTerminalId: 'W2', toComponentId: 'km2_p', toTerminalId: '1', wireType: 'control' },
+      { id: 'w26', fromComponentId: 'm1', fromTerminalId: 'U2', toComponentId: 'km2_p', toTerminalId: '3', wireType: 'control' },
+      { id: 'w27', fromComponentId: 'm1', fromTerminalId: 'V2', toComponentId: 'km2_p', toTerminalId: '5', wireType: 'control' },
+      { id: 'w28', fromComponentId: 'km2_p', fromTerminalId: '2', toComponentId: 'km2_p', toTerminalId: '4', wireType: 'N', waypoints: [{ x: 120, y: 870 }, { x: 160, y: 870 }] },
+      { id: 'w29', fromComponentId: 'km2_p', fromTerminalId: '4', toComponentId: 'km2_p', toTerminalId: '6', wireType: 'N', waypoints: [{ x: 160, y: 870 }, { x: 200, y: 870 }] },
+
+      // Jockey Pump Power Branch (Q2 -> KM4 -> FR2 -> M2)
+      { id: 'w30', fromComponentId: 'q2', fromTerminalId: '2', toComponentId: 'km4_p', toTerminalId: '1', wireType: 'L1' },
+      { id: 'w31', fromComponentId: 'q2', fromTerminalId: '4', toComponentId: 'km4_p', toTerminalId: '3', wireType: 'L2' },
+      { id: 'w32', fromComponentId: 'q2', fromTerminalId: '6', toComponentId: 'km4_p', toTerminalId: '5', wireType: 'L3' },
+      { id: 'w33', fromComponentId: 'km4_p', fromTerminalId: '2', toComponentId: 'fr2_p', toTerminalId: '1', wireType: 'L1' },
+      { id: 'w34', fromComponentId: 'km4_p', fromTerminalId: '4', toComponentId: 'fr2_p', toTerminalId: '3', wireType: 'L2' },
+      { id: 'w35', fromComponentId: 'km4_p', fromTerminalId: '6', toComponentId: 'fr2_p', toTerminalId: '5', wireType: 'L3' },
+      { id: 'w36', fromComponentId: 'fr2_p', fromTerminalId: '2', toComponentId: 'm2', toTerminalId: 'U1', wireType: 'L1' },
+      { id: 'w37', fromComponentId: 'fr2_p', fromTerminalId: '4', toComponentId: 'm2', toTerminalId: 'V1', wireType: 'L2' },
+      { id: 'w38', fromComponentId: 'fr2_p', fromTerminalId: '6', toComponentId: 'm2', toTerminalId: 'W1', wireType: 'L3' },
+
+      // Diesel Fire Pump 24V DC Power & Fuel Line
+      { id: 'w39', fromComponentId: 'dc24', fromTerminalId: 'P24', toComponentId: 'q4', toTerminalId: '1', wireType: 'control' },
+      { id: 'w40', fromComponentId: 'q4', fromTerminalId: '2', toComponentId: 'km5_p', toTerminalId: '1', wireType: 'control', waypoints: [{ x: 690, y: 475 }, { x: 670, y: 475 }] },
+      { id: 'w41', fromComponentId: 'dc24', fromTerminalId: 'N24', toComponentId: 'km5_p', toTerminalId: '3', wireType: 'N', waypoints: [{ x: 730, y: 375 }, { x: 730, y: 475 }, { x: 710, y: 475 }] },
+      { id: 'w42', fromComponentId: 'km5_p', fromTerminalId: '2', toComponentId: 'p_dsl', toTerminalId: 'U', wireType: 'control' },
+      { id: 'w43', fromComponentId: 'km5_p', fromTerminalId: '4', toComponentId: 'p_dsl', toTerminalId: 'W', wireType: 'N', waypoints: [{ x: 710, y: 595 }, { x: 745, y: 595 }] },
+      { id: 'w44', fromComponentId: 'tank1', fromTerminalId: 'SUPPLY', toComponentId: 'p_dsl', toTerminalId: 'IN_FUEL', wireType: 'hydraulic', waypoints: [{ x: 750, y: 865 }, { x: 785, y: 865 }, { x: 785, y: 725 }, { x: 665, y: 725 }] },
+
+      // Control Supply Rail (Q0.2 -> Q3 -> ES1 -> FR1_NC -> KA2)
+      { id: 'w45', fromComponentId: 'q0', fromTerminalId: '2', toComponentId: 'q3', toTerminalId: '1', wireType: 'control', waypoints: [{ x: 280, y: 250 }, { x: 480, y: 250 }, { x: 480, y: 120 }, { x: 860, y: 120 }] },
+      { id: 'w46', fromComponentId: 'q3', fromTerminalId: '2', toComponentId: 'es1', toTerminalId: '1', wireType: 'control' },
+      { id: 'w47', fromComponentId: 'es1', fromTerminalId: '2', toComponentId: 'fr1_nc', toTerminalId: '95', wireType: 'control' },
+      { id: 'w48', fromComponentId: 'fr1_nc', fromTerminalId: '96', toComponentId: 'ka2', toTerminalId: 'A1', wireType: 'control' },
+
+      // Main Electric Fire Pump Selector SA1 (Man / Off / Auto)
+      { id: 'w49', fromComponentId: 'fr1_nc', fromTerminalId: '96', toComponentId: 'sa1', toTerminalId: 'COM', wireType: 'control', waypoints: [{ x: 860, y: 435 }, { x: 910, y: 435 }, { x: 910, y: 220 }, { x: 1020, y: 220 }] },
+      { id: 'w50', fromComponentId: 'sa1', fromTerminalId: 'P1', toComponentId: 'sb2', toTerminalId: '3', wireType: 'control', waypoints: [{ x: 1000, y: 350 }, { x: 940, y: 350 }] },
+      { id: 'w51', fromComponentId: 'sa1', fromTerminalId: 'P1', toComponentId: 'km1_no_m', toTerminalId: '13', wireType: 'control', waypoints: [{ x: 1000, y: 350 }, { x: 1010, y: 350 }] },
+      { id: 'w52', fromComponentId: 'sb2', fromTerminalId: '4', toComponentId: 'sb1', toTerminalId: '1', wireType: 'control', waypoints: [{ x: 940, y: 525 }, { x: 1020, y: 525 }] },
+      { id: 'w53', fromComponentId: 'km1_no_m', fromTerminalId: '14', toComponentId: 'sb1', toTerminalId: '1', wireType: 'control', waypoints: [{ x: 1010, y: 525 }, { x: 1020, y: 525 }] },
+
+      { id: 'w54', fromComponentId: 'sa1', fromTerminalId: 'P2', toComponentId: 'ps1', toTerminalId: '1', wireType: 'control', waypoints: [{ x: 1040, y: 325 }, { x: 1120, y: 325 }] },
+      { id: 'w55', fromComponentId: 'ps1', fromTerminalId: '2', toComponentId: 'ka1', toTerminalId: 'A1', wireType: 'control', waypoints: [{ x: 1160, y: 350 }, { x: 1230, y: 350 }] },
+      { id: 'w56', fromComponentId: 'sa1', fromTerminalId: 'P2', toComponentId: 'ka1_no', toTerminalId: '13', wireType: 'control', waypoints: [{ x: 1040, y: 412 }, { x: 1090, y: 412 }] },
+      { id: 'w57', fromComponentId: 'sa1', fromTerminalId: 'P2', toComponentId: 'km1_no_a', toTerminalId: '13', wireType: 'control', waypoints: [{ x: 1090, y: 412 }, { x: 1160, y: 412 }] },
+      { id: 'w58', fromComponentId: 'ka1_no', fromTerminalId: '14', toComponentId: 'sb1', toTerminalId: '1', wireType: 'control', waypoints: [{ x: 1090, y: 525 }, { x: 1020, y: 525 }] },
+      { id: 'w59', fromComponentId: 'km1_no_a', fromTerminalId: '14', toComponentId: 'sb1', toTerminalId: '1', wireType: 'control', waypoints: [{ x: 1160, y: 525 }, { x: 1020, y: 525 }] },
+
+      // Main Fire Pump Star-Delta & GIC Timer Coils (from SB1.2)
+      { id: 'w60', fromComponentId: 'sb1', fromTerminalId: '2', toComponentId: 'km1_c', toTerminalId: 'A1', wireType: 'control', waypoints: [{ x: 1020, y: 635 }, { x: 980, y: 635 }] },
+      { id: 'w61', fromComponentId: 'sb1', fromTerminalId: '2', toComponentId: 'kt1', toTerminalId: 'A1', wireType: 'control', waypoints: [{ x: 1020, y: 635 }, { x: 1080, y: 635 }] },
+      { id: 'w62', fromComponentId: 'sb1', fromTerminalId: '2', toComponentId: 'kt2', toTerminalId: 'A1', wireType: 'control', waypoints: [{ x: 1080, y: 635 }, { x: 1180, y: 635 }] },
+      { id: 'w63', fromComponentId: 'sb1', fromTerminalId: '2', toComponentId: 'hl1', toTerminalId: 'X1', wireType: 'control', waypoints: [{ x: 1080, y: 575 }, { x: 1180, y: 575 }] },
+
+      // Star & Delta Interlocked Branches
+      { id: 'w64', fromComponentId: 'sb1', fromTerminalId: '2', toComponentId: 'kt1_nc', toTerminalId: '55', wireType: 'control', waypoints: [{ x: 1080, y: 535 }, { x: 1280, y: 535 }] },
+      { id: 'w65', fromComponentId: 'kt1_nc', fromTerminalId: '56', toComponentId: 'km3_nc', toTerminalId: '21', wireType: 'control' },
+      { id: 'w66', fromComponentId: 'km3_nc', fromTerminalId: '22', toComponentId: 'km2_c', toTerminalId: 'A1', wireType: 'control' },
+      { id: 'w67', fromComponentId: 'sb1', fromTerminalId: '2', toComponentId: 'kt1_no', toTerminalId: '67', wireType: 'control', waypoints: [{ x: 1280, y: 535 }, { x: 1380, y: 535 }] },
+      { id: 'w68', fromComponentId: 'kt1_no', fromTerminalId: '68', toComponentId: 'km2_nc', toTerminalId: '21', wireType: 'control' },
+      { id: 'w69', fromComponentId: 'km2_nc', fromTerminalId: '22', toComponentId: 'km3_c', toTerminalId: 'A1', wireType: 'control' },
+
+      // Jockey Pump Control Branch with KM1_NC Interlock (ES1.2 -> FR2_NC -> KM1_NC_J -> SA2 -> PS2 -> KT3 / KM4)
+      { id: 'w70', fromComponentId: 'es1', fromTerminalId: '2', toComponentId: 'fr2_nc', toTerminalId: '95', wireType: 'control', waypoints: [{ x: 860, y: 335 }, { x: 925, y: 335 }, { x: 925, y: 195 }, { x: 1500, y: 195 }] },
+      { id: 'w71', fromComponentId: 'fr2_nc', fromTerminalId: '96', toComponentId: 'km1_nc_j', toTerminalId: '21', wireType: 'control' },
+      { id: 'w72', fromComponentId: 'km1_nc_j', fromTerminalId: '22', toComponentId: 'sa2', toTerminalId: 'COM', wireType: 'control' },
+      { id: 'w73', fromComponentId: 'sa2', fromTerminalId: 'P2', toComponentId: 'ps2', toTerminalId: '1', wireType: 'control', waypoints: [{ x: 1520, y: 505 }, { x: 1580, y: 505 }] },
+      { id: 'w74', fromComponentId: 'ps2', fromTerminalId: '2', toComponentId: 'kt3', toTerminalId: 'A1', wireType: 'control', waypoints: [{ x: 1620, y: 595 }, { x: 1600, y: 595 }] },
+      { id: 'w75', fromComponentId: 'sa2', fromTerminalId: 'P2', toComponentId: 'kt3_no', toTerminalId: '67', wireType: 'control', waypoints: [{ x: 1520, y: 555 }, { x: 1500, y: 555 }] },
+      { id: 'w76', fromComponentId: 'kt3_no', fromTerminalId: '68', toComponentId: 'km4_c', toTerminalId: 'A1', wireType: 'control' },
+      { id: 'w77', fromComponentId: 'sa2', fromTerminalId: 'P1', toComponentId: 'km4_c', toTerminalId: 'A1', wireType: 'control', waypoints: [{ x: 1480, y: 525 }, { x: 1455, y: 525 }, { x: 1455, y: 705 }, { x: 1500, y: 705 }] },
+      { id: 'w78', fromComponentId: 'km4_c', fromTerminalId: 'A1', toComponentId: 'hl2', toTerminalId: 'X1', wireType: 'control', waypoints: [{ x: 1500, y: 705 }, { x: 1600, y: 705 }] },
+
+      // Diesel Fire Pump 24V DC Control (Q4.2 -> SA3 -> [P1 || P2 -> KA2_NC || PS3] -> KM5_C + HL5)
+      { id: 'w79', fromComponentId: 'q4', fromTerminalId: '2', toComponentId: 'sa3', toTerminalId: 'COM', wireType: 'control', waypoints: [{ x: 690, y: 475 }, { x: 800, y: 475 }, { x: 800, y: 80 }, { x: 1740, y: 80 }] },
+      { id: 'w80', fromComponentId: 'sa3', fromTerminalId: 'P2', toComponentId: 'ka2_nc', toTerminalId: '21', wireType: 'control', waypoints: [{ x: 1760, y: 425 }, { x: 1700, y: 425 }] },
+      { id: 'w81', fromComponentId: 'sa3', fromTerminalId: 'P2', toComponentId: 'ps3', toTerminalId: '1', wireType: 'control', waypoints: [{ x: 1760, y: 425 }, { x: 1790, y: 425 }] },
+      { id: 'w82', fromComponentId: 'ka2_nc', fromTerminalId: '22', toComponentId: 'km5_c', toTerminalId: 'A1', wireType: 'control', waypoints: [{ x: 1700, y: 575 }, { x: 1740, y: 575 }] },
+      { id: 'w83', fromComponentId: 'ps3', fromTerminalId: '2', toComponentId: 'km5_c', toTerminalId: 'A1', wireType: 'control', waypoints: [{ x: 1830, y: 575 }, { x: 1740, y: 575 }] },
+      { id: 'w84', fromComponentId: 'sa3', fromTerminalId: 'P1', toComponentId: 'km5_c', toTerminalId: 'A1', wireType: 'control', waypoints: [{ x: 1720, y: 410 }, { x: 1665, y: 410 }, { x: 1665, y: 595 }, { x: 1740, y: 595 }] },
+      { id: 'w85', fromComponentId: 'km5_c', fromTerminalId: 'A1', toComponentId: 'hl5', toTerminalId: 'X1', wireType: 'control', waypoints: [{ x: 1740, y: 595 }, { x: 1830, y: 595 }] },
+      { id: 'w86', fromComponentId: 'dc24', fromTerminalId: 'N24', toComponentId: 'km5_c', toTerminalId: 'A2', wireType: 'N', waypoints: [{ x: 730, y: 375 }, { x: 815, y: 375 }, { x: 815, y: 725 }, { x: 1740, y: 725 }] },
+      { id: 'w87', fromComponentId: 'km5_c', fromTerminalId: 'A2', toComponentId: 'hl5', toTerminalId: 'X2', wireType: 'N', waypoints: [{ x: 1740, y: 725 }, { x: 1830, y: 725 }] },
+
+      // Fault & Alarm Circuit (Overload NO 97-98 -> HL3 + Buzzer HA1)
+      { id: 'w88', fromComponentId: 'es1', fromTerminalId: '2', toComponentId: 'fr1_no', toTerminalId: '97', wireType: 'control', waypoints: [{ x: 1500, y: 195 }, { x: 1940, y: 195 }] },
+      { id: 'w89', fromComponentId: 'es1', fromTerminalId: '2', toComponentId: 'fr2_no', toTerminalId: '97', wireType: 'control', waypoints: [{ x: 1940, y: 195 }, { x: 2040, y: 195 }] },
+      { id: 'w90', fromComponentId: 'fr1_no', fromTerminalId: '98', toComponentId: 'hl3', toTerminalId: 'X1', wireType: 'control' },
+      { id: 'w91', fromComponentId: 'fr2_no', fromTerminalId: '98', toComponentId: 'hl3', toTerminalId: 'X1', wireType: 'control', waypoints: [{ x: 2040, y: 475 }, { x: 1940, y: 475 }] },
+      { id: 'w92', fromComponentId: 'hl3', fromTerminalId: 'X1', toComponentId: 'ha1', toTerminalId: 'X1', wireType: 'control', waypoints: [{ x: 1940, y: 680 }, { x: 2040, y: 680 }] },
+
+      // Common 220V AC Neutral Bus (y = 895)
+      { id: 'w93', fromComponentId: 'sup', fromTerminalId: 'N', toComponentId: 'ka2', toTerminalId: 'A2', wireType: 'N', waypoints: [{ x: 400, y: 140 }, { x: 445, y: 140 }, { x: 445, y: 895 }, { x: 830, y: 895 }, { x: 830, y: 555 }, { x: 860, y: 555 }] },
+      { id: 'w94', fromComponentId: 'sup', fromTerminalId: 'N', toComponentId: 'km1_c', toTerminalId: 'A2', wireType: 'N', waypoints: [{ x: 445, y: 895 }, { x: 980, y: 895 }] },
+      { id: 'w95', fromComponentId: 'km1_c', fromTerminalId: 'A2', toComponentId: 'ka1', toTerminalId: 'A2', wireType: 'N', waypoints: [{ x: 980, y: 895 }, { x: 905, y: 895 }, { x: 905, y: 530 }, { x: 1230, y: 530 }] },
+      { id: 'w96', fromComponentId: 'km1_c', fromTerminalId: 'A2', toComponentId: 'kt1', toTerminalId: 'A2', wireType: 'N', waypoints: [{ x: 980, y: 895 }, { x: 1080, y: 895 }] },
+      { id: 'w97', fromComponentId: 'kt1', fromTerminalId: 'A2', toComponentId: 'kt2', toTerminalId: 'A2', wireType: 'N', waypoints: [{ x: 1080, y: 895 }, { x: 1180, y: 895 }] },
+      { id: 'w98', fromComponentId: 'kt2', fromTerminalId: 'A2', toComponentId: 'hl1', toTerminalId: 'X2', wireType: 'N', waypoints: [{ x: 1180, y: 895 }, { x: 1225, y: 895 }, { x: 1225, y: 685 }, { x: 1180, y: 685 }] },
+      { id: 'w99', fromComponentId: 'kt2', fromTerminalId: 'A2', toComponentId: 'km2_c', toTerminalId: 'A2', wireType: 'N', waypoints: [{ x: 1180, y: 895 }, { x: 1280, y: 895 }] },
+      { id: 'w100', fromComponentId: 'km2_c', fromTerminalId: 'A2', toComponentId: 'km3_c', toTerminalId: 'A2', wireType: 'N', waypoints: [{ x: 1280, y: 895 }, { x: 1380, y: 895 }] },
+      { id: 'w101', fromComponentId: 'km3_c', fromTerminalId: 'A2', toComponentId: 'km4_c', toTerminalId: 'A2', wireType: 'N', waypoints: [{ x: 1380, y: 895 }, { x: 1500, y: 895 }] },
+      { id: 'w102', fromComponentId: 'km4_c', fromTerminalId: 'A2', toComponentId: 'hl2', toTerminalId: 'X2', wireType: 'N', waypoints: [{ x: 1500, y: 895 }, { x: 1600, y: 895 }] },
+      { id: 'w103', fromComponentId: 'hl2', fromTerminalId: 'X2', toComponentId: 'kt3', toTerminalId: 'A2', wireType: 'N', waypoints: [{ x: 1600, y: 895 }, { x: 1645, y: 895 }, { x: 1645, y: 710 }, { x: 1600, y: 710 }] },
+      { id: 'w104', fromComponentId: 'hl2', fromTerminalId: 'X2', toComponentId: 'hl3', toTerminalId: 'X2', wireType: 'N', waypoints: [{ x: 1600, y: 895 }, { x: 1940, y: 895 }] },
+      { id: 'w105', fromComponentId: 'hl3', fromTerminalId: 'X2', toComponentId: 'ha1', toTerminalId: 'X2', wireType: 'N', waypoints: [{ x: 1940, y: 895 }, { x: 2040, y: 895 }] },
+
+      // === FIRE WATER HYDRAULIC SUCTION & DISCHARGE HEADER ===
+      // Water Tank WT1 -> Pumps P1, P2, P3 Suction Header (y = 1280)
+      { id: 'w106', fromComponentId: 'wt1', fromTerminalId: 'OUT', toComponentId: 'wp1', toTerminalId: 'IN', wireType: 'hydraulic', color: '#0284c7', waypoints: [{ x: 280, y: 1280 }, { x: 375, y: 1280 }] },
+      { id: 'w107', fromComponentId: 'wt1', fromTerminalId: 'OUT', toComponentId: 'wp2', toTerminalId: 'IN', wireType: 'hydraulic', color: '#0284c7', waypoints: [{ x: 280, y: 1280 }, { x: 575, y: 1280 }] },
+      { id: 'w108', fromComponentId: 'wt1', fromTerminalId: 'OUT', toComponentId: 'wp3', toTerminalId: 'IN', wireType: 'hydraulic', color: '#0284c7', waypoints: [{ x: 280, y: 1280 }, { x: 775, y: 1280 }] },
+
+      // Pumps P1, P2, P3 -> Check Valves CV1, CV2, CV3 -> Pressurized Manifold (y = 990)
+      { id: 'w109', fromComponentId: 'wp1', fromTerminalId: 'OUT', toComponentId: 'cv1', toTerminalId: 'IN', wireType: 'hydraulic', color: '#0284c7' },
+      { id: 'w110', fromComponentId: 'wp2', fromTerminalId: 'OUT', toComponentId: 'cv2', toTerminalId: 'IN', wireType: 'hydraulic', color: '#0284c7' },
+      { id: 'w111', fromComponentId: 'wp3', fromTerminalId: 'OUT', toComponentId: 'cv3', toTerminalId: 'IN', wireType: 'hydraulic', color: '#0284c7' },
+      { id: 'w112', fromComponentId: 'cv1', fromTerminalId: 'OUT', toComponentId: 'pg1', toTerminalId: 'P', wireType: 'hydraulic', color: '#0284c7', waypoints: [{ x: 465, y: 990 }, { x: 1020, y: 990 }] },
+      { id: 'w113', fromComponentId: 'cv2', fromTerminalId: 'OUT', toComponentId: 'pg1', toTerminalId: 'P', wireType: 'hydraulic', color: '#0284c7', waypoints: [{ x: 665, y: 990 }, { x: 1020, y: 990 }] },
+      { id: 'w114', fromComponentId: 'cv3', fromTerminalId: 'OUT', toComponentId: 'pg1', toTerminalId: 'P', wireType: 'hydraulic', color: '#0284c7', waypoints: [{ x: 865, y: 990 }, { x: 1020, y: 990 }] },
+
+      // Pressurized Manifold -> Live Water Fire Hoses (HOSE1 & HOSE2)
+      { id: 'w115', fromComponentId: 'pg1', fromTerminalId: 'P', toComponentId: 'hose1', toTerminalId: 'IN', wireType: 'hydraulic', color: '#0284c7', waypoints: [{ x: 1020, y: 990 }, { x: 1140, y: 990 }, { x: 1140, y: 1050 }] },
+      { id: 'w116', fromComponentId: 'pg1', fromTerminalId: 'P', toComponentId: 'hose2', toTerminalId: 'IN', wireType: 'hydraulic', color: '#0284c7', waypoints: [{ x: 1020, y: 990 }, { x: 1420, y: 990 }, { x: 1420, y: 1050 }] },
+
+      // Pressure Sensing Lines from Water Manifold to PS1, PS2, PS3
+      { id: 'w117', fromComponentId: 'pg1', fromTerminalId: 'P', toComponentId: 'ps1', toTerminalId: 'P', wireType: 'hydraulic', color: '#0284c7', waypoints: [{ x: 1020, y: 990 }, { x: 1435, y: 990 }, { x: 1435, y: 418 }, { x: 1140, y: 418 }] },
+      { id: 'w118', fromComponentId: 'pg1', fromTerminalId: 'P', toComponentId: 'ps2', toTerminalId: 'P', wireType: 'hydraulic', color: '#0284c7', waypoints: [{ x: 1020, y: 990 }, { x: 1655, y: 990 }, { x: 1655, y: 598 }, { x: 1600, y: 598 }] },
+      { id: 'w119', fromComponentId: 'pg1', fromTerminalId: 'P', toComponentId: 'ps3', toTerminalId: 'P', wireType: 'hydraulic', color: '#0284c7', waypoints: [{ x: 1020, y: 990 }, { x: 1855, y: 990 }, { x: 1855, y: 538 }, { x: 1810, y: 538 }] },
+    ],
+  },
+
+  // === 25. ALAMAN FIRE FIGHTING PUMP SET WITH VFD INVERTERS (55kW VFD1 + JOCKEY VFD2 + 24V DC DIESEL + HYDRAULIC HOSES) ===
+  {
+    id: 'fire_fighting_alaman_vfd_55kw',
+    titleAr: 'منظومة إطفاء الحرائق بالإنفرتر VFD 55kW (كهربائية + جوكي + ديزل + خراطيم الماء)',
+    subtitleAr: 'مصدر -> قاطع عمومي Q0 -> قواطع فرعية · إنفرتر رئيسي VFD1 + جوكي VFD2 + ديزل 24V + خراطيم إطفاء تفاعلية',
+    categoryAr: 'دوائر المحركات',
+    descriptionAr:
+      'النسخة المزوّدة بالإنفرترات لمنظومة إطفاء الحرائق: يغذي المصدر القاطع العمومي Q0 أولاً ثم يتفرع إلى قواطع الدوائر (Q1، Q2، Q3). يستبدل VFD1 دائرة نجمة-مثلث لإقلاع ناعم، وتقود VFD2 مضخة الجوكي، مع ربط كامل بخزان المياه WT1 والمضخات P1/P2/P3 ومقياس الضغط PG1 وخراطيم الإطفاء التفاعلية HOSE1 وHOSE2 ومضخة الديزل الاحتياطية.',
+    components: [
+      // === POWER SOURCE -> MASTER BREAKER Q0 -> SUB-BREAKERS ===
+      { id: 'sup', type: 'supply_3ph', tag: 'X1', label: 'مصدر 380V 50Hz', x: 360, y: 70, rotation: 0, props: {} },
+      { id: 'q0', type: 'mcb_3p', tag: 'Q0', label: 'القاطع العمومي للوحة MCCB 250A', x: 320, y: 185, rotation: 0, props: { initialOn: true, tripCurrent: 250 } },
+
+      // Main Electric Fire Pump VFD1 (Q1 -> L1 Choke -> VFD1 -> FR1 -> M1)
+      { id: 'q1', type: 'mcb_3p', tag: 'Q1', label: 'قاطع مضخة الحريق 160A', x: 200, y: 330, rotation: 0, props: { initialOn: true, tripCurrent: 160 } },
+      { id: 'l_choke1', type: 'inductor_coil', tag: 'L1', label: 'ملف خانق للإنفرتر (10mH)', x: 160, y: 425, rotation: 0, props: { inductanceMh: 10 } },
+      { id: 'vfd1', type: 'vfd_inverter', tag: 'VFD1', label: 'إنفرتر مضخة الحريق 55kW', x: 200, y: 535, rotation: 0, props: { ratedPowerKw: 55, vfdFreqHz: 50, accelSec: 3, decelSec: 3, vfdInputPhase: '3ph' } },
+      { id: 'fr1_p', type: 'overload_power', tag: 'FR1', label: 'أوفرلود الحريق (120A)', x: 200, y: 655, rotation: 0, props: { tripCurrent: 120 } },
+      { id: 'm1', type: 'motor_3ph', tag: 'M1', label: 'مضخة الحريق 55kW (750 GPM · 8 Bar)', x: 200, y: 770, rotation: 0, props: { ratedPowerKw: 55, loadFactor: 1 } },
+
+      // Jockey Pump VFD2 Branch (Q2 -> VFD2 -> FR2 -> M2)
+      { id: 'q2', type: 'mcb_3p', tag: 'Q2', label: 'قاطع الجوكي 16A', x: 480, y: 330, rotation: 0, props: { initialOn: true, tripCurrent: 16 } },
+      { id: 'vfd2', type: 'vfd_inverter', tag: 'VFD2', label: 'إنفرتر مضخة الجوكي 3kW', x: 480, y: 535, rotation: 0, props: { ratedPowerKw: 3, vfdFreqHz: 50, accelSec: 2, decelSec: 2, vfdInputPhase: '3ph' } },
+      { id: 'fr2_p', type: 'overload_power', tag: 'FR2', label: 'أوفرلود الجوكي (9A)', x: 480, y: 655, rotation: 0, props: { tripCurrent: 9 } },
+      { id: 'm2', type: 'motor_3ph', tag: 'M2', label: 'مضخة الجوكي 3kW (8.1 Bar)', x: 480, y: 770, rotation: 0, props: { ratedPowerKw: 3, loadFactor: 1 } },
+
+      // Diesel Fire Pump + 24V DC Battery & Fuel Tank
+      { id: 'dc24', type: 'supply_dc24', tag: 'G1', label: 'بطاريات وشاحن الديزل 24V DC', x: 680, y: 310, rotation: 0, props: {} },
+      { id: 'q4', type: 'mcb_1p', tag: 'Q4', label: 'قاطع بطارية الديزل 24V', x: 660, y: 420, rotation: 0, props: { initialOn: true, tripCurrent: 40 } },
+      { id: 'km5_p', type: 'contactor_poles', tag: 'KM5', label: 'كونتاكتور / سلف الديزل 24V', x: 680, y: 530, rotation: 0, props: {} },
+      { id: 'p_dsl', type: 'diesel_pump', tag: 'DSL1', label: 'محرك الديزل الاحتياطي 55kW', x: 680, y: 660, rotation: 0, props: {} },
+      { id: 'tank1', type: 'fuel_tank', tag: 'TANK1', label: 'خزان وقود الديزل', x: 680, y: 800, rotation: 0, props: {} },
+
+      // === CONTROL & PROTECTION SECTION (220V AC FED AFTER Q0) ===
+      { id: 'q3', type: 'mcb_1p', tag: 'Q3', label: 'قاطع التحكم 10A', x: 880, y: 185, rotation: 0, props: { initialOn: true, tripCurrent: 10 } },
+      { id: 'es1', type: 'estop_nc', tag: 'ES1', label: 'طوارئ اللوحة', x: 880, y: 290, rotation: 0, props: {} },
+      { id: 'fr1_nc', type: 'overload_nc', tag: 'FR1', label: 'حماية أوفرلود الحريق (95-96)', x: 880, y: 390, rotation: 0, props: {} },
+      { id: 'ka2', type: 'relay_coil', tag: 'KA2', label: 'ريلاي مراقبة الكهرباء العمومية', x: 880, y: 500, rotation: 0, props: {} },
+
+      // Main Electric Pump VFD1 Control (SA1 + SB2/SB1 + PS1 + KA1 -> KM1 -> VFD1.FWD)
+      { id: 'sa1', type: 'selector_switch', tag: 'SA1', label: 'مفتاح الحريق (1 يدوي · 0 إيقاف · 2 أوتو)', x: 1040, y: 280, rotation: 0, props: { initialPos: 2 } },
+      { id: 'sb2', type: 'pushbutton_no', tag: 'SB2', label: 'تشغيل يدوي (Manual Start)', x: 960, y: 470, rotation: 0, props: {} },
+      { id: 'km1_no_m', type: 'aux_no', tag: 'KM1', label: 'تثبيت يدوي', x: 1030, y: 470, rotation: 0, props: {} },
+      { id: 'ps1', type: 'pressure_switch', tag: 'PS1', label: 'مفتاح ضغط الحريق (6.5 Bar)', x: 1160, y: 370, rotation: 0, props: { setPressureBar: 6.5, switchMode: 'nc_high', initialPressureBar: 7.2 } },
+      { id: 'ka1', type: 'relay_coil', tag: 'KA1', label: 'ريلاي البدء التلقائي', x: 1250, y: 470, rotation: 0, props: {} },
+      { id: 'ka1_no', type: 'aux_no', tag: 'KA1', label: 'أمر أوتوماتيك', x: 1110, y: 470, rotation: 0, props: {} },
+      { id: 'km1_no_a', type: 'aux_no', tag: 'KM1', label: 'تثبيت أوتو', x: 1180, y: 470, rotation: 0, props: {} },
+      { id: 'sb1', type: 'pushbutton_nc', tag: 'SB1', label: 'إيقاف يدوي (Manual Stop)', x: 1040, y: 580, rotation: 0, props: {} },
+      { id: 'km1_c', type: 'contactor_coil', tag: 'KM1', label: 'ريلاي تشغيل VFD1 الرئيسي', x: 1040, y: 750, rotation: 0, props: {} },
+      { id: 'hl1', type: 'pilot_lamp', tag: 'HL1', label: 'تشغيل إنفرتر الحريق VFD1', x: 1170, y: 750, rotation: 0, props: { lampColor: 'green' } },
+      { id: 'km1_no_vfd', type: 'aux_no', tag: 'KM1', label: 'أمر FWD لإنفرتر الحريق VFD1', x: 1300, y: 620, rotation: 0, props: {} },
+
+      // === JOCKEY PUMP VFD2 CONTROL ===
+      { id: 'fr2_nc', type: 'overload_nc', tag: 'FR2', label: 'أوفرلود الجوكي (95-96)', x: 1500, y: 260, rotation: 0, props: {} },
+      { id: 'km1_nc_j', type: 'aux_nc', tag: 'KM1', label: 'فصل الجوكي عند عمل الرئيسية', x: 1500, y: 360, rotation: 0, props: {} },
+      { id: 'sa2', type: 'selector_switch', tag: 'SA2', label: 'مفتاح الجوكي (1 يدوي · 0 إيقاف · 2 أوتو)', x: 1500, y: 460, rotation: 0, props: { initialPos: 2 } },
+      { id: 'ps2', type: 'pressure_switch', tag: 'PS2', label: 'مفتاح ضغط الجوكي (7.5 Bar)', x: 1610, y: 550, rotation: 0, props: { setPressureBar: 7.5, switchMode: 'nc_high', initialPressureBar: 7.2 } },
+      { id: 'kt3', type: 'timer_off', tag: 'KT3', label: 'تايمر استقرار الجوكي (3ث)', x: 1610, y: 660, rotation: 0, props: { delaySeconds: 3 } },
+      { id: 'kt3_no', type: 'timer_no', tag: 'KT3', label: 'تغذية الجوكي أوتو', x: 1500, y: 660, rotation: 0, props: {} },
+      { id: 'km4_c', type: 'contactor_coil', tag: 'KM4', label: 'ريلاي تشغيل VFD2 الجوكي', x: 1500, y: 750, rotation: 0, props: {} },
+      { id: 'hl2', type: 'pilot_lamp', tag: 'HL2', label: 'تشغيل إنفرتر الجوكي VFD2', x: 1610, y: 750, rotation: 0, props: { lampColor: 'amber' } },
+      { id: 'km4_no_vfd', type: 'aux_no', tag: 'KM4', label: 'أمر FWD لإنفرتر الجوكي VFD2', x: 1390, y: 620, rotation: 0, props: {} },
+
+      // === DIESEL FIRE PUMP 24V DC CONTROL ===
+      { id: 'sa3', type: 'selector_switch', tag: 'SA3', label: 'مفتاح الديزل (1 يدوي · 0 إيقاف · 2 أوتو)', x: 1760, y: 360, rotation: 0, props: { initialPos: 2 } },
+      { id: 'ka2_nc', type: 'aux_nc', tag: 'KA2', label: 'انقطاع الكهرباء / عطل الحريق', x: 1720, y: 490, rotation: 0, props: {} },
+      { id: 'ps3', type: 'pressure_switch', tag: 'PS3', label: 'مفتاح ضغط الديزل (5.5 Bar)', x: 1830, y: 490, rotation: 0, props: { setPressureBar: 5.5, switchMode: 'nc_high', initialPressureBar: 7.2 } },
+      { id: 'km5_c', type: 'contactor_coil', tag: 'KM5', label: 'ملف تشغيل الديزل 24V', x: 1760, y: 660, rotation: 0, props: { coilVoltage: '24V DC' } },
+      { id: 'hl5', type: 'pilot_lamp', tag: 'HL5', label: 'تشغيل مضخة الديزل', x: 1850, y: 660, rotation: 0, props: { lampColor: 'amber' } },
+
+      // === FAULT & ALARM CIRCUIT ===
+      { id: 'fr1_no', type: 'overload_no', tag: 'FR1', label: 'عطل الحريق (97-98)', x: 1960, y: 360, rotation: 0, props: {} },
+      { id: 'fr2_no', type: 'overload_no', tag: 'FR2', label: 'عطل الجوكي (97-98)', x: 2060, y: 360, rotation: 0, props: {} },
+      { id: 'hl3', type: 'pilot_lamp', tag: 'HL3', label: 'عطل / أوفرلود', x: 1960, y: 750, rotation: 0, props: { lampColor: 'red' } },
+      { id: 'ha1', type: 'buzzer', tag: 'HA1', label: 'جرس إنذار الحريق', x: 2060, y: 750, rotation: 0, props: {} },
+
+      // === FIRE WATER HYDRAULIC NETWORK & LIVE INTERACTIVE HOSES ===
+      { id: 'wt1', type: 'water_tank', tag: 'WT1', label: 'خزان مياه الإطفاء الرئيسي', x: 240, y: 1210, rotation: 0, props: { initialPressureBar: 7.2 } },
+      { id: 'wp1', type: 'water_pump', tag: 'P1', label: 'مضخة ماء رئيسية (M1)', x: 420, y: 1190, rotation: 0, props: { linkedMotorTag: 'M1', maxPressureBar: 8.6, flowLpm: 2800 } },
+      { id: 'wp2', type: 'water_pump', tag: 'P2', label: 'مضخة ماء جوكي (M2)', x: 620, y: 1190, rotation: 0, props: { linkedMotorTag: 'M2', maxPressureBar: 8.1, flowLpm: 180 } },
+      { id: 'wp3', type: 'water_pump', tag: 'P3', label: 'مضخة ماء ديزل (DSL1)', x: 820, y: 1190, rotation: 0, props: { linkedMotorTag: 'DSL1', maxPressureBar: 8.6, flowLpm: 2800 } },
+      { id: 'cv1', type: 'check_valve', tag: 'CV1', label: 'بلف عدم رجوع P1', x: 465, y: 1070, rotation: 0, props: { crackingBar: 0.2 } },
+      { id: 'cv2', type: 'check_valve', tag: 'CV2', label: 'بلف عدم رجوع P2', x: 665, y: 1070, rotation: 0, props: { crackingBar: 0.2 } },
+      { id: 'cv3', type: 'check_valve', tag: 'CV3', label: 'بلف عدم رجوع P3', x: 865, y: 1070, rotation: 0, props: { crackingBar: 0.2 } },
+      { id: 'pg1', type: 'pressure_gauge', tag: 'PG1', label: 'ساعة ضغط شبكة الإطفاء', x: 1020, y: 920, rotation: 0, props: { maxPressureBar: 12 } },
+      { id: 'hose1', type: 'fire_hose', tag: 'HOSE1', label: 'خرطوم إطفاء حريق 1 (انقر للفتح)', x: 1240, y: 1050, rotation: 0, props: { initialOn: false, flowLpm: 1500 } },
+      { id: 'hose2', type: 'fire_hose', tag: 'HOSE2', label: 'خرطوم إطفاء حريق 2 (انقر للفتح)', x: 1520, y: 1050, rotation: 0, props: { initialOn: false, flowLpm: 1500 } },
+    ],
+    wires: [
+      // Supply X1 -> Master MCCB Q0
+      { id: 'w1', fromComponentId: 'sup', fromTerminalId: 'L1', toComponentId: 'q0', toTerminalId: '1', wireType: 'L1' },
+      { id: 'w2', fromComponentId: 'sup', fromTerminalId: 'L2', toComponentId: 'q0', toTerminalId: '3', wireType: 'L2' },
+      { id: 'w3', fromComponentId: 'sup', fromTerminalId: 'L3', toComponentId: 'q0', toTerminalId: '5', wireType: 'L3' },
+
+      // Master MCCB Q0 -> Sub-Breaker Q1 -> Choke L1 -> VFD1 -> FR1 -> M1
+      { id: 'w4', fromComponentId: 'q0', fromTerminalId: '2', toComponentId: 'q1', toTerminalId: '1', wireType: 'L1', waypoints: [{ x: 280, y: 250 }, { x: 160, y: 250 }] },
+      { id: 'w5', fromComponentId: 'q0', fromTerminalId: '4', toComponentId: 'q1', toTerminalId: '3', wireType: 'L2', waypoints: [{ x: 320, y: 258 }, { x: 200, y: 258 }] },
+      { id: 'w6', fromComponentId: 'q0', fromTerminalId: '6', toComponentId: 'q1', toTerminalId: '5', wireType: 'L3', waypoints: [{ x: 360, y: 266 }, { x: 240, y: 266 }] },
+      { id: 'w7', fromComponentId: 'q1', fromTerminalId: '2', toComponentId: 'l_choke1', toTerminalId: '1', wireType: 'L1' },
+      { id: 'w8', fromComponentId: 'l_choke1', fromTerminalId: '2', toComponentId: 'vfd1', toTerminalId: 'L1', wireType: 'L1' },
+      { id: 'w9', fromComponentId: 'q1', fromTerminalId: '4', toComponentId: 'vfd1', toTerminalId: 'L2', wireType: 'L2' },
+      { id: 'w10', fromComponentId: 'q1', fromTerminalId: '6', toComponentId: 'vfd1', toTerminalId: 'L3', wireType: 'L3' },
+      { id: 'w11', fromComponentId: 'vfd1', fromTerminalId: 'U', toComponentId: 'fr1_p', toTerminalId: '1', wireType: 'L1' },
+      { id: 'w12', fromComponentId: 'vfd1', fromTerminalId: 'V', toComponentId: 'fr1_p', toTerminalId: '3', wireType: 'L2' },
+      { id: 'w13', fromComponentId: 'vfd1', fromTerminalId: 'W', toComponentId: 'fr1_p', toTerminalId: '5', wireType: 'L3' },
+      { id: 'w14', fromComponentId: 'fr1_p', fromTerminalId: '2', toComponentId: 'm1', toTerminalId: 'U1', wireType: 'L1' },
+      { id: 'w15', fromComponentId: 'fr1_p', fromTerminalId: '4', toComponentId: 'm1', toTerminalId: 'V1', wireType: 'L2' },
+      { id: 'w16', fromComponentId: 'fr1_p', fromTerminalId: '6', toComponentId: 'm1', toTerminalId: 'W1', wireType: 'L3' },
+
+      // Master MCCB Q0 -> Sub-Breaker Q2 -> VFD2 -> FR2 -> M2
+      { id: 'w17', fromComponentId: 'q0', fromTerminalId: '2', toComponentId: 'q2', toTerminalId: '1', wireType: 'L1', waypoints: [{ x: 280, y: 250 }, { x: 440, y: 250 }] },
+      { id: 'w18', fromComponentId: 'q0', fromTerminalId: '4', toComponentId: 'q2', toTerminalId: '3', wireType: 'L2', waypoints: [{ x: 320, y: 258 }, { x: 480, y: 258 }] },
+      { id: 'w19', fromComponentId: 'q0', fromTerminalId: '6', toComponentId: 'q2', toTerminalId: '5', wireType: 'L3', waypoints: [{ x: 360, y: 266 }, { x: 520, y: 266 }] },
+      { id: 'w20', fromComponentId: 'q2', fromTerminalId: '2', toComponentId: 'vfd2', toTerminalId: 'L1', wireType: 'L1' },
+      { id: 'w21', fromComponentId: 'q2', fromTerminalId: '4', toComponentId: 'vfd2', toTerminalId: 'L2', wireType: 'L2' },
+      { id: 'w22', fromComponentId: 'q2', fromTerminalId: '6', toComponentId: 'vfd2', toTerminalId: 'L3', wireType: 'L3' },
+      { id: 'w23', fromComponentId: 'vfd2', fromTerminalId: 'U', toComponentId: 'fr2_p', toTerminalId: '1', wireType: 'L1' },
+      { id: 'w24', fromComponentId: 'vfd2', fromTerminalId: 'V', toComponentId: 'fr2_p', toTerminalId: '3', wireType: 'L2' },
+      { id: 'w25', fromComponentId: 'vfd2', fromTerminalId: 'W', toComponentId: 'fr2_p', toTerminalId: '5', wireType: 'L3' },
+      { id: 'w26', fromComponentId: 'fr2_p', fromTerminalId: '2', toComponentId: 'm2', toTerminalId: 'U1', wireType: 'L1' },
+      { id: 'w27', fromComponentId: 'fr2_p', fromTerminalId: '4', toComponentId: 'm2', toTerminalId: 'V1', wireType: 'L2' },
+      { id: 'w28', fromComponentId: 'fr2_p', fromTerminalId: '6', toComponentId: 'm2', toTerminalId: 'W1', wireType: 'L3' },
+
+      // Diesel Fire Pump 24V DC Power & Fuel Line
+      { id: 'w29', fromComponentId: 'dc24', fromTerminalId: 'P24', toComponentId: 'q4', toTerminalId: '1', wireType: 'control' },
+      { id: 'w30', fromComponentId: 'q4', fromTerminalId: '2', toComponentId: 'km5_p', toTerminalId: '1', wireType: 'control', waypoints: [{ x: 660, y: 475 }, { x: 640, y: 475 }] },
+      { id: 'w31', fromComponentId: 'dc24', fromTerminalId: 'N24', toComponentId: 'km5_p', toTerminalId: '3', wireType: 'N', waypoints: [{ x: 700, y: 375 }, { x: 700, y: 475 }, { x: 680, y: 475 }] },
+      { id: 'w32', fromComponentId: 'km5_p', fromTerminalId: '2', toComponentId: 'p_dsl', toTerminalId: 'U', wireType: 'control' },
+      { id: 'w33', fromComponentId: 'km5_p', fromTerminalId: '4', toComponentId: 'p_dsl', toTerminalId: 'W', wireType: 'N', waypoints: [{ x: 680, y: 595 }, { x: 715, y: 595 }] },
+      { id: 'w34', fromComponentId: 'tank1', fromTerminalId: 'SUPPLY', toComponentId: 'p_dsl', toTerminalId: 'IN_FUEL', wireType: 'hydraulic', waypoints: [{ x: 720, y: 865 }, { x: 755, y: 865 }, { x: 755, y: 725 }, { x: 635, y: 725 }] },
+
+      // Control Supply Rail (Q0.2 -> Q3 -> ES1 -> FR1_NC -> KA2)
+      { id: 'w35', fromComponentId: 'q0', fromTerminalId: '2', toComponentId: 'q3', toTerminalId: '1', wireType: 'control', waypoints: [{ x: 280, y: 250 }, { x: 420, y: 250 }, { x: 420, y: 120 }, { x: 880, y: 120 }] },
+      { id: 'w36', fromComponentId: 'q3', fromTerminalId: '2', toComponentId: 'es1', toTerminalId: '1', wireType: 'control' },
+      { id: 'w37', fromComponentId: 'es1', fromTerminalId: '2', toComponentId: 'fr1_nc', toTerminalId: '95', wireType: 'control' },
+      { id: 'w38', fromComponentId: 'fr1_nc', fromTerminalId: '96', toComponentId: 'ka2', toTerminalId: 'A1', wireType: 'control' },
+
+      // Main Fire Pump Selector SA1 (Man / Off / Auto) -> KM1 -> VFD1.FWD
+      { id: 'w39', fromComponentId: 'fr1_nc', fromTerminalId: '96', toComponentId: 'sa1', toTerminalId: 'COM', wireType: 'control', waypoints: [{ x: 880, y: 435 }, { x: 930, y: 435 }, { x: 930, y: 220 }, { x: 1040, y: 220 }] },
+      { id: 'w40', fromComponentId: 'sa1', fromTerminalId: 'P1', toComponentId: 'sb2', toTerminalId: '3', wireType: 'control', waypoints: [{ x: 1020, y: 350 }, { x: 960, y: 350 }] },
+      { id: 'w41', fromComponentId: 'sa1', fromTerminalId: 'P1', toComponentId: 'km1_no_m', toTerminalId: '13', wireType: 'control', waypoints: [{ x: 1020, y: 350 }, { x: 1030, y: 350 }] },
+      { id: 'w42', fromComponentId: 'sb2', fromTerminalId: '4', toComponentId: 'sb1', toTerminalId: '1', wireType: 'control', waypoints: [{ x: 960, y: 525 }, { x: 1040, y: 525 }] },
+      { id: 'w43', fromComponentId: 'km1_no_m', fromTerminalId: '14', toComponentId: 'sb1', toTerminalId: '1', wireType: 'control', waypoints: [{ x: 1030, y: 525 }, { x: 1040, y: 525 }] },
+
+      { id: 'w44', fromComponentId: 'sa1', fromTerminalId: 'P2', toComponentId: 'ps1', toTerminalId: '1', wireType: 'control', waypoints: [{ x: 1060, y: 325 }, { x: 1140, y: 325 }] },
+      { id: 'w45', fromComponentId: 'ps1', fromTerminalId: '2', toComponentId: 'ka1', toTerminalId: 'A1', wireType: 'control', waypoints: [{ x: 1180, y: 350 }, { x: 1250, y: 350 }] },
+      { id: 'w46', fromComponentId: 'sa1', fromTerminalId: 'P2', toComponentId: 'ka1_no', toTerminalId: '13', wireType: 'control', waypoints: [{ x: 1060, y: 412 }, { x: 1110, y: 412 }] },
+      { id: 'w47', fromComponentId: 'sa1', fromTerminalId: 'P2', toComponentId: 'km1_no_a', toTerminalId: '13', wireType: 'control', waypoints: [{ x: 1110, y: 412 }, { x: 1180, y: 412 }] },
+      { id: 'w48', fromComponentId: 'ka1_no', fromTerminalId: '14', toComponentId: 'sb1', toTerminalId: '1', wireType: 'control', waypoints: [{ x: 1110, y: 525 }, { x: 1040, y: 525 }] },
+      { id: 'w49', fromComponentId: 'km1_no_a', fromTerminalId: '14', toComponentId: 'sb1', toTerminalId: '1', wireType: 'control', waypoints: [{ x: 1180, y: 525 }, { x: 1040, y: 525 }] },
+
+      { id: 'w50', fromComponentId: 'sb1', fromTerminalId: '2', toComponentId: 'km1_c', toTerminalId: 'A1', wireType: 'control' },
+      { id: 'w51', fromComponentId: 'sb1', fromTerminalId: '2', toComponentId: 'hl1', toTerminalId: 'X1', wireType: 'control', waypoints: [{ x: 1040, y: 665 }, { x: 1170, y: 665 }] },
+      { id: 'w52', fromComponentId: 'fr1_nc', fromTerminalId: '96', toComponentId: 'km1_no_vfd', toTerminalId: '13', wireType: 'control', waypoints: [{ x: 930, y: 220 }, { x: 1300, y: 220 }] },
+      { id: 'w53', fromComponentId: 'km1_no_vfd', fromTerminalId: '14', toComponentId: 'vfd1', toTerminalId: 'FWD', wireType: 'control', waypoints: [{ x: 1300, y: 720 }, { x: 320, y: 720 }, { x: 320, y: 515 }, { x: 280, y: 515 }] },
+
+      // Jockey Pump VFD2 Control Branch with KM1_NC Interlock
+      { id: 'w54', fromComponentId: 'es1', fromTerminalId: '2', toComponentId: 'fr2_nc', toTerminalId: '95', wireType: 'control', waypoints: [{ x: 880, y: 335 }, { x: 945, y: 335 }, { x: 945, y: 195 }, { x: 1500, y: 195 }] },
+      { id: 'w55', fromComponentId: 'fr2_nc', fromTerminalId: '96', toComponentId: 'km1_nc_j', toTerminalId: '21', wireType: 'control' },
+      { id: 'w56', fromComponentId: 'km1_nc_j', fromTerminalId: '22', toComponentId: 'sa2', toTerminalId: 'COM', wireType: 'control' },
+      { id: 'w57', fromComponentId: 'sa2', fromTerminalId: 'P2', toComponentId: 'ps2', toTerminalId: '1', wireType: 'control', waypoints: [{ x: 1520, y: 505 }, { x: 1590, y: 505 }] },
+      { id: 'w58', fromComponentId: 'ps2', fromTerminalId: '2', toComponentId: 'kt3', toTerminalId: 'A1', wireType: 'control', waypoints: [{ x: 1630, y: 595 }, { x: 1610, y: 595 }] },
+      { id: 'w59', fromComponentId: 'sa2', fromTerminalId: 'P2', toComponentId: 'kt3_no', toTerminalId: '67', wireType: 'control', waypoints: [{ x: 1520, y: 555 }, { x: 1500, y: 555 }] },
+      { id: 'w60', fromComponentId: 'kt3_no', fromTerminalId: '68', toComponentId: 'km4_c', toTerminalId: 'A1', wireType: 'control' },
+      { id: 'w61', fromComponentId: 'sa2', fromTerminalId: 'P1', toComponentId: 'km4_c', toTerminalId: 'A1', wireType: 'control', waypoints: [{ x: 1480, y: 525 }, { x: 1455, y: 525 }, { x: 1455, y: 705 }, { x: 1500, y: 705 }] },
+      { id: 'w62', fromComponentId: 'km4_c', fromTerminalId: 'A1', toComponentId: 'hl2', toTerminalId: 'X1', wireType: 'control', waypoints: [{ x: 1500, y: 705 }, { x: 1610, y: 705 }] },
+      { id: 'w63', fromComponentId: 'km1_nc_j', fromTerminalId: '22', toComponentId: 'km4_no_vfd', toTerminalId: '13', wireType: 'control', waypoints: [{ x: 1500, y: 405 }, { x: 1390, y: 405 }] },
+      { id: 'w64', fromComponentId: 'km4_no_vfd', fromTerminalId: '14', toComponentId: 'vfd2', toTerminalId: 'FWD', wireType: 'control', waypoints: [{ x: 1390, y: 735 }, { x: 585, y: 735 }, { x: 585, y: 515 }, { x: 560, y: 515 }] },
+
+      // Diesel Fire Pump 24V DC Control
+      { id: 'w65', fromComponentId: 'q4', fromTerminalId: '2', toComponentId: 'sa3', toTerminalId: 'COM', wireType: 'control', waypoints: [{ x: 660, y: 475 }, { x: 780, y: 475 }, { x: 780, y: 80 }, { x: 1760, y: 80 }] },
+      { id: 'w66', fromComponentId: 'sa3', fromTerminalId: 'P2', toComponentId: 'ka2_nc', toTerminalId: '21', wireType: 'control', waypoints: [{ x: 1780, y: 425 }, { x: 1720, y: 425 }] },
+      { id: 'w67', fromComponentId: 'sa3', fromTerminalId: 'P2', toComponentId: 'ps3', toTerminalId: '1', wireType: 'control', waypoints: [{ x: 1780, y: 425 }, { x: 1810, y: 425 }] },
+      { id: 'w68', fromComponentId: 'ka2_nc', fromTerminalId: '22', toComponentId: 'km5_c', toTerminalId: 'A1', wireType: 'control', waypoints: [{ x: 1720, y: 575 }, { x: 1760, y: 575 }] },
+      { id: 'w69', fromComponentId: 'ps3', fromTerminalId: '2', toComponentId: 'km5_c', toTerminalId: 'A1', wireType: 'control', waypoints: [{ x: 1850, y: 575 }, { x: 1760, y: 575 }] },
+      { id: 'w70', fromComponentId: 'sa3', fromTerminalId: 'P1', toComponentId: 'km5_c', toTerminalId: 'A1', wireType: 'control', waypoints: [{ x: 1740, y: 410 }, { x: 1685, y: 410 }, { x: 1685, y: 595 }, { x: 1760, y: 595 }] },
+      { id: 'w71', fromComponentId: 'km5_c', fromTerminalId: 'A1', toComponentId: 'hl5', toTerminalId: 'X1', wireType: 'control', waypoints: [{ x: 1760, y: 595 }, { x: 1850, y: 595 }] },
+      { id: 'w72', fromComponentId: 'dc24', fromTerminalId: 'N24', toComponentId: 'km5_c', toTerminalId: 'A2', wireType: 'N', waypoints: [{ x: 700, y: 375 }, { x: 795, y: 375 }, { x: 795, y: 725 }, { x: 1760, y: 725 }] },
+      { id: 'w73', fromComponentId: 'km5_c', fromTerminalId: 'A2', toComponentId: 'hl5', toTerminalId: 'X2', wireType: 'N', waypoints: [{ x: 1760, y: 725 }, { x: 1850, y: 725 }] },
+
+      // Fault & Alarm Circuit
+      { id: 'w74', fromComponentId: 'es1', fromTerminalId: '2', toComponentId: 'fr1_no', toTerminalId: '97', wireType: 'control', waypoints: [{ x: 1500, y: 195 }, { x: 1960, y: 195 }] },
+      { id: 'w75', fromComponentId: 'es1', fromTerminalId: '2', toComponentId: 'fr2_no', toTerminalId: '97', wireType: 'control', waypoints: [{ x: 1960, y: 195 }, { x: 2060, y: 195 }] },
+      { id: 'w76', fromComponentId: 'fr1_no', fromTerminalId: '98', toComponentId: 'hl3', toTerminalId: 'X1', wireType: 'control' },
+      { id: 'w77', fromComponentId: 'fr2_no', fromTerminalId: '98', toComponentId: 'hl3', toTerminalId: 'X1', wireType: 'control', waypoints: [{ x: 2060, y: 475 }, { x: 1960, y: 475 }] },
+      { id: 'w78', fromComponentId: 'hl3', fromTerminalId: 'X1', toComponentId: 'ha1', toTerminalId: 'X1', wireType: 'control', waypoints: [{ x: 1960, y: 680 }, { x: 2060, y: 680 }] },
+
+      // Common 220V AC Neutral Bus (y = 895)
+      { id: 'w79', fromComponentId: 'sup', fromTerminalId: 'N', toComponentId: 'ka2', toTerminalId: 'A2', wireType: 'N', waypoints: [{ x: 400, y: 140 }, { x: 395, y: 140 }, { x: 395, y: 895 }, { x: 850, y: 895 }, { x: 850, y: 555 }, { x: 880, y: 555 }] },
+      { id: 'w80', fromComponentId: 'sup', fromTerminalId: 'N', toComponentId: 'km1_c', toTerminalId: 'A2', wireType: 'N', waypoints: [{ x: 395, y: 895 }, { x: 1040, y: 895 }] },
+      { id: 'w81', fromComponentId: 'km1_c', fromTerminalId: 'A2', toComponentId: 'ka1', toTerminalId: 'A2', wireType: 'N', waypoints: [{ x: 1040, y: 895 }, { x: 925, y: 895 }, { x: 925, y: 530 }, { x: 1250, y: 530 }] },
+      { id: 'w82', fromComponentId: 'km1_c', fromTerminalId: 'A2', toComponentId: 'hl1', toTerminalId: 'X2', wireType: 'N', waypoints: [{ x: 1040, y: 895 }, { x: 1170, y: 895 }] },
+      { id: 'w83', fromComponentId: 'hl1', fromTerminalId: 'X2', toComponentId: 'km4_c', toTerminalId: 'A2', wireType: 'N', waypoints: [{ x: 1170, y: 895 }, { x: 1500, y: 895 }] },
+      { id: 'w84', fromComponentId: 'km4_c', fromTerminalId: 'A2', toComponentId: 'hl2', toTerminalId: 'X2', wireType: 'N', waypoints: [{ x: 1500, y: 895 }, { x: 1610, y: 895 }] },
+      { id: 'w85', fromComponentId: 'hl2', fromTerminalId: 'X2', toComponentId: 'kt3', toTerminalId: 'A2', wireType: 'N', waypoints: [{ x: 1610, y: 895 }, { x: 1655, y: 895 }, { x: 1655, y: 710 }, { x: 1610, y: 710 }] },
+      { id: 'w86', fromComponentId: 'hl2', fromTerminalId: 'X2', toComponentId: 'hl3', toTerminalId: 'X2', wireType: 'N', waypoints: [{ x: 1610, y: 895 }, { x: 1960, y: 895 }] },
+      { id: 'w87', fromComponentId: 'hl3', fromTerminalId: 'X2', toComponentId: 'ha1', toTerminalId: 'X2', wireType: 'N', waypoints: [{ x: 1960, y: 895 }, { x: 2060, y: 895 }] },
+
+      // === FIRE WATER HYDRAULIC SUCTION & DISCHARGE HEADER ===
+      { id: 'w88', fromComponentId: 'wt1', fromTerminalId: 'OUT', toComponentId: 'wp1', toTerminalId: 'IN', wireType: 'hydraulic', color: '#0284c7', waypoints: [{ x: 280, y: 1280 }, { x: 375, y: 1280 }] },
+      { id: 'w89', fromComponentId: 'wt1', fromTerminalId: 'OUT', toComponentId: 'wp2', toTerminalId: 'IN', wireType: 'hydraulic', color: '#0284c7', waypoints: [{ x: 280, y: 1280 }, { x: 575, y: 1280 }] },
+      { id: 'w90', fromComponentId: 'wt1', fromTerminalId: 'OUT', toComponentId: 'wp3', toTerminalId: 'IN', wireType: 'hydraulic', color: '#0284c7', waypoints: [{ x: 280, y: 1280 }, { x: 775, y: 1280 }] },
+
+      { id: 'w91', fromComponentId: 'wp1', fromTerminalId: 'OUT', toComponentId: 'cv1', toTerminalId: 'IN', wireType: 'hydraulic', color: '#0284c7' },
+      { id: 'w92', fromComponentId: 'wp2', fromTerminalId: 'OUT', toComponentId: 'cv2', toTerminalId: 'IN', wireType: 'hydraulic', color: '#0284c7' },
+      { id: 'w93', fromComponentId: 'wp3', fromTerminalId: 'OUT', toComponentId: 'cv3', toTerminalId: 'IN', wireType: 'hydraulic', color: '#0284c7' },
+      { id: 'w94', fromComponentId: 'cv1', fromTerminalId: 'OUT', toComponentId: 'pg1', toTerminalId: 'P', wireType: 'hydraulic', color: '#0284c7', waypoints: [{ x: 465, y: 990 }, { x: 1020, y: 990 }] },
+      { id: 'w95', fromComponentId: 'cv2', fromTerminalId: 'OUT', toComponentId: 'pg1', toTerminalId: 'P', wireType: 'hydraulic', color: '#0284c7', waypoints: [{ x: 665, y: 990 }, { x: 1020, y: 990 }] },
+      { id: 'w96', fromComponentId: 'cv3', fromTerminalId: 'OUT', toComponentId: 'pg1', toTerminalId: 'P', wireType: 'hydraulic', color: '#0284c7', waypoints: [{ x: 865, y: 990 }, { x: 1020, y: 990 }] },
+
+      { id: 'w97', fromComponentId: 'pg1', fromTerminalId: 'P', toComponentId: 'hose1', toTerminalId: 'IN', wireType: 'hydraulic', color: '#0284c7', waypoints: [{ x: 1020, y: 990 }, { x: 1140, y: 990 }, { x: 1140, y: 1050 }] },
+      { id: 'w98', fromComponentId: 'pg1', fromTerminalId: 'P', toComponentId: 'hose2', toTerminalId: 'IN', wireType: 'hydraulic', color: '#0284c7', waypoints: [{ x: 1020, y: 990 }, { x: 1420, y: 990 }, { x: 1420, y: 1050 }] },
+
+      { id: 'w99', fromComponentId: 'pg1', fromTerminalId: 'P', toComponentId: 'ps1', toTerminalId: 'P', wireType: 'hydraulic', color: '#0284c7', waypoints: [{ x: 1020, y: 990 }, { x: 1445, y: 990 }, { x: 1445, y: 418 }, { x: 1160, y: 418 }] },
+      { id: 'w100', fromComponentId: 'pg1', fromTerminalId: 'P', toComponentId: 'ps2', toTerminalId: 'P', wireType: 'hydraulic', color: '#0284c7', waypoints: [{ x: 1020, y: 990 }, { x: 1665, y: 990 }, { x: 1665, y: 598 }, { x: 1610, y: 598 }] },
+      { id: 'w101', fromComponentId: 'pg1', fromTerminalId: 'P', toComponentId: 'ps3', toTerminalId: 'P', wireType: 'hydraulic', color: '#0284c7', waypoints: [{ x: 1020, y: 990 }, { x: 1875, y: 990 }, { x: 1875, y: 538 }, { x: 1830, y: 538 }] },
+    ],
+  },
 ];

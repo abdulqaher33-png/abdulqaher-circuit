@@ -80,7 +80,7 @@ jobs:
           npm install --legacy-peer-deps
           npm run build
           rm -rf dist/assets/aistudio
-          npm install --no-save --legacy-peer-deps @capacitor/core@8.6.3 @capacitor/cli@8.6.3 @capacitor/android@8.6.3 @capacitor/app@8.1.2
+          npm install --no-save --legacy-peer-deps @capacitor/core@8.6.3 @capacitor/cli@8.6.3 @capacitor/android@8.6.3 @capacitor/app@8.1.2 @capacitor/filesystem@8.1.6 @capacitor/share@8.0.3
           rm -rf android
           npx cap add android
           npx cap sync android
@@ -108,7 +108,7 @@ jobs:
           npm install --legacy-peer-deps
           npm run build
           rm -rf dist/assets/aistudio
-          npm install --no-save --legacy-peer-deps @capacitor/core@8.6.3 @capacitor/cli@8.6.3 @capacitor/ios@8.6.3 @capacitor/app@8.1.2
+          npm install --no-save --legacy-peer-deps @capacitor/core@8.6.3 @capacitor/cli@8.6.3 @capacitor/ios@8.6.3 @capacitor/app@8.1.2 @capacitor/filesystem@8.1.6 @capacitor/share@8.0.3
           rm -rf ios
           npx cap add ios
           npx cap sync ios

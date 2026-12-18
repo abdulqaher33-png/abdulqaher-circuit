@@ -32,7 +32,22 @@ import {
 import { COMPONENT_CATALOG } from '../data/componentCatalog';
 import { DISTINCT_WIRE_OPTIONS } from '../data/wireColors';
 import { computeHeaterNominalAmps, computeMotorNominalSpecs } from '../engine/simulator';
-import { CircuitComponent, CircuitProject, CircuitWire, SimulationState } from '../types/circuit';
+import {
+  INSTALL_METHOD_LABEL_AR,
+  STANDARD_WIRE_SECTIONS_MM2,
+  WIRE_MATERIAL_CONSTANTS,
+  areaToDiameterMm,
+  evaluateWireThermalStep,
+  inferDefaultWireSpec,
+} from '../engine/wirePhysics';
+import {
+  CableInstallationMethod,
+  CircuitComponent,
+  CircuitProject,
+  CircuitWire,
+  ConductorMaterial,
+  SimulationState,
+} from '../types/circuit';
 import { SmartNumberInput } from './SmartNumberInput';
 import { PLC_BRAND_INFO, getPlcBrandOutLabels, inferBrandFromType } from '../engine/plcEngine';
 import { PlcBrandId } from '../types/plc';
@@ -193,6 +208,10 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
       (c.type === 'mcb_3p' || c.type === 'mcb_1p' || c.type === 'fuse') &&
       Boolean(simState.interactive.trippedAuto?.[c.id])
   );
+  const overheatedWires = wires.filter((w) => {
+    const st = simState.wiresRuntime?.[w.id]?.status;
+    return st === 'overload' || st === 'critical';
+  });
 
   return (
     <aside className="no-print w-full shrink-0 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-col h-full overflow-y-auto">
@@ -607,6 +626,18 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
               >
                 إرجاع الأوفرلود (Reset)
               </button>
+            </div>
+          )}
+
+          {overheatedWires.length > 0 && (
+            <div className="p-2 rounded bg-orange-50 dark:bg-orange-950/40 border border-orange-300 dark:border-orange-800 text-[11px] text-orange-900 dark:text-orange-200 space-y-1">
+              <div className="font-semibold flex items-center gap-1">
+                <Thermometer className="w-3.5 h-3.5 text-orange-600 dark:text-orange-400 shrink-0" />
+                <span>سخونة زائدة في {overheatedWires.length} سلك/كابل!</span>
+              </div>
+              <p className="text-[10px] opacity-90 leading-relaxed">
+                اضغط على أي سلك متوهج في المخطط لعرض درجة حرارته وتطبيق مساحة المقطع المناسبة.
+              </p>
             </div>
           )}
 
@@ -3052,77 +3083,434 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
           </div>
         </div>
       ) : selectedWire ? (
-        <div className="p-3.5 space-y-3.5">
-          <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-100 border-b border-slate-200 dark:border-slate-800 pb-2">
-            خصائص السلك المحدد
-          </h3>
-          <div className="text-xs text-slate-600 dark:text-slate-300 space-y-1">
-            <div>
-              نوع الخط: <span className="font-mono font-semibold">{selectedWire.wireType}</span>
-            </div>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed pt-1">
-              اضغط على أي مقطع من السلك أو زواياه في المخطط واسحبه للأعلى أو الأسفل أو اليمين أو اليسار لإزاحته ومنع تداخل الأسلاك.
-            </p>
-          </div>
+        (() => {
+          const isFluidWire =
+            selectedWire.wireType === 'pneumatic' || selectedWire.wireType === 'hydraulic';
+          const compById = new Map<string, CircuitComponent>(components.map((c) => [c.id, c]));
+          const wireSpec = inferDefaultWireSpec(selectedWire, compById);
+          const wireRt = !isFluidWire
+            ? (simState.running ? simState.wiresRuntime?.[selectedWire.id] : undefined) ??
+              evaluateWireThermalStep({
+                wire: selectedWire,
+                spec: wireSpec,
+                currentAmps: 0,
+                dt: 0,
+              })
+            : null;
+          const canEditWireProps = !simState.running && Boolean(onUpdateWire);
+          const statusMeta = wireRt
+            ? wireRt.status === 'critical'
+              ? {
+                  label: 'خطر حراري / انصهار عزل',
+                  badgeCls: 'bg-red-100 dark:bg-red-950 text-red-700 dark:text-red-300 border-red-300 dark:border-red-800',
+                  barCls: 'bg-red-600',
+                }
+              : wireRt.status === 'overload'
+              ? {
+                  label: 'حمل زائد / ساخن',
+                  badgeCls: 'bg-orange-100 dark:bg-orange-950 text-orange-700 dark:text-orange-300 border-orange-300 dark:border-orange-800',
+                  barCls: 'bg-orange-500',
+                }
+              : wireRt.status === 'warm'
+              ? {
+                  label: 'دافئ / قريب من الحد',
+                  badgeCls: 'bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300 border-amber-300 dark:border-amber-800',
+                  barCls: 'bg-amber-500',
+                }
+              : {
+                  label: 'آمن ومستقر',
+                  badgeCls: 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800',
+                  barCls: 'bg-emerald-500',
+                }
+            : null;
+          const tempBarPct = wireRt
+            ? Math.min(
+                100,
+                Math.max(
+                  6,
+                  ((wireRt.temperatureC - 10) / Math.max(40, wireRt.insulationMaxTempC + 20 - 10)) * 100
+                )
+              )
+            : 0;
+          const needsUpgrade = Boolean(
+            wireRt &&
+              wireRt.currentAmps > 0.05 &&
+              (wireRt.recommendedMm2 > wireRt.crossSectionMm2 ||
+                wireRt.loadPct > 100 ||
+                wireRt.voltageDropPct > 3.5)
+          );
+          const presetSections = STANDARD_WIRE_SECTIONS_MM2.filter((s) => s >= 1 && s <= 120);
 
-          {!simState.running && onUpdateWire && (
-            <div className="space-y-2 pt-1">
-              <div className="text-[11px] font-medium text-slate-600 dark:text-slate-400">
-                لون السلك:
+          return (
+            <div className="p-3.5 space-y-3.5">
+              <div className="flex items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-2">
+                <h3 className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                  {isFluidWire ? 'خصائص الخط / الخرطوم' : 'محاكاة وهندسة السلك'}
+                </h3>
+                <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+                  {selectedWire.wireType}
+                </span>
               </div>
-              <div className="grid grid-cols-4 gap-1.5">
-                {DISTINCT_WIRE_OPTIONS.map((opt) => {
-                  const isActive =
-                    (selectedWire.color ?? '').toLowerCase() === opt.color.toLowerCase();
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() =>
-                        onUpdateWire(selectedWire.id, {
-                          color: opt.color,
-                          wireType: opt.wireType,
-                        })
-                      }
-                      title={opt.label}
-                      className={`flex items-center justify-center gap-1 py-1.5 px-1.5 rounded border text-[10px] transition-colors cursor-pointer ${
-                        isActive
-                          ? 'border-sky-600 bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 font-semibold'
-                          : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
-                      }`}
-                    >
-                      <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${opt.dotClass}`} />
-                      <span className="truncate">{opt.label.split(' ')[0]}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
 
-          {!simState.running && (
-            <div className="space-y-2 pt-1">
-              {selectedWire.waypoints && selectedWire.waypoints.length > 0 && onUpdateWire && (
-                <button
-                  type="button"
-                  onClick={() => onUpdateWire(selectedWire.id, { waypoints: undefined })}
-                  className="w-full flex items-center justify-center gap-1.5 py-1.5 px-3 text-xs font-medium rounded border border-sky-200 dark:border-sky-800 text-sky-700 dark:text-sky-300 hover:bg-sky-50 dark:hover:bg-sky-950/40 cursor-pointer"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  إعادة ضبط مسار السلك (تلقائي)
-                </button>
+              {wireRt && statusMeta && (
+                <>
+                  {/* Live Cable Electrical & Thermal Telemetry */}
+                  <div className="p-2.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/40 space-y-2.5 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1">
+                        <Thermometer className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+                        <span>الحالة الحرارية والكهربائية</span>
+                      </span>
+                      <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${statusMeta.badgeCls}`}>
+                        {statusMeta.label}
+                      </span>
+                    </div>
+
+                    <div className="space-y-1">
+                      <div className="flex justify-between text-[11px]">
+                        <span className="text-slate-500 dark:text-slate-400">درجة حرارة السلك</span>
+                        <span className="font-mono font-bold text-slate-900 dark:text-slate-100">
+                          {wireRt.temperatureC.toFixed(1)} °C{' '}
+                          <span className="text-[10px] font-normal text-slate-400">
+                            (حد العزل {wireRt.insulationMaxTempC}°C)
+                          </span>
+                        </span>
+                      </div>
+                      <div className="h-1.5 w-full rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                        <div
+                          className={`h-full transition-all duration-150 ${statusMeta.barCls}`}
+                          style={{ width: `${tempBarPct}%` }}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+                      <div className="p-1.5 rounded bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800">
+                        <div className="text-[10px] text-slate-400">التيار المار / التحمل</div>
+                        <div className="font-mono font-bold text-slate-900 dark:text-slate-100">
+                          {wireRt.currentAmps} A{' '}
+                          <span className="text-[10px] font-normal text-slate-400">
+                            / {wireRt.ampacityAmps}A ({wireRt.loadPct}%)
+                          </span>
+                        </div>
+                      </div>
+                      <div className="p-1.5 rounded bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800">
+                        <div className="text-[10px] text-slate-400">المقطع والقطر</div>
+                        <div className="font-mono font-bold text-sky-700 dark:text-sky-300">
+                          {wireRt.crossSectionMm2} mm² · Ø{wireRt.diameterMm} mm
+                        </div>
+                      </div>
+                      <div className="p-1.5 rounded bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800">
+                        <div className="text-[10px] text-slate-400">المقاومة النوعية ρ(T)</div>
+                        <div className="font-mono font-bold text-slate-900 dark:text-slate-100">
+                          {wireRt.resistivityAtTemp}
+                          <span className="text-[9px] font-normal text-slate-400"> Ω·mm²/m</span>
+                        </div>
+                        <div className="text-[9px] text-slate-400 font-mono">
+                          ρ20 = {wireRt.resistivity20OhmMm2PerM}
+                        </div>
+                      </div>
+                      <div className="p-1.5 rounded bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800">
+                        <div className="text-[10px] text-slate-400">المقاومة R ({wireRt.lengthMeters}m)</div>
+                        <div className="font-mono font-bold text-slate-900 dark:text-slate-100">
+                          {wireRt.resistanceOhm} Ω
+                        </div>
+                        <div className="text-[9px] text-slate-400 font-mono">
+                          فقد: {wireRt.powerLossWatts} W
+                        </div>
+                      </div>
+                      <div className="col-span-2 p-1.5 rounded bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 flex items-center justify-between">
+                        <span className="text-[10px] text-slate-400">هبوط الجهد (Voltage Drop)</span>
+                        <span
+                          className={`font-mono font-bold ${
+                            wireRt.voltageDropPct > 3
+                              ? 'text-amber-600 dark:text-amber-400'
+                              : 'text-emerald-600 dark:text-emerald-400'
+                          }`}
+                        >
+                          {wireRt.voltageDropVolts} V ({wireRt.voltageDropPct}%)
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Recommended Cross-Section & Diameter Card */}
+                  <div
+                    className={`p-2.5 rounded-lg border text-xs space-y-2 ${
+                      needsUpgrade
+                        ? 'border-orange-300 dark:border-orange-800 bg-orange-50/90 dark:bg-orange-950/40 text-orange-900 dark:text-orange-200'
+                        : 'border-emerald-200 dark:border-emerald-900 bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-900 dark:text-emerald-200'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold flex items-center gap-1 text-[11px]">
+                        {needsUpgrade ? (
+                          <AlertTriangle className="w-3.5 h-3.5 text-orange-600 dark:text-orange-400 shrink-0" />
+                        ) : (
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                        )}
+                        <span>المقاس المناسب للسلك</span>
+                      </span>
+                      <span className="font-mono font-bold text-xs">
+                        {wireRt.recommendedMm2} mm² (Ø{wireRt.recommendedDiameterMm} mm)
+                      </span>
+                    </div>
+                    <p className="text-[10px] leading-relaxed opacity-90">
+                      {needsUpgrade
+                        ? `المقاس الحالي (${wireRt.crossSectionMm2} mm²) غير كافٍ للتيار أو هبوط الجهد. يُنصح برفع المقطع إلى ${wireRt.recommendedMm2} mm² بقطر ${wireRt.recommendedDiameterMm} mm.`
+                        : wireRt.currentAmps > 0.05
+                        ? `المقطع الحالي (${wireRt.crossSectionMm2} mm² · قطر Ø${wireRt.diameterMm} mm) يتحمل التيار بأمان مع هبوط جهد ضمن الحدود.`
+                        : `القيمة المحسوبة بناءً على بيانات المسار (${wireRt.lengthMeters}m، ${WIRE_MATERIAL_CONSTANTS[wireRt.material].nameAr}). شغّل المحاكاة لحساب التيار الفعلي.`}
+                    </p>
+                    {needsUpgrade && canEditWireProps && onUpdateWire && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onUpdateWire(selectedWire.id, {
+                            crossSectionMm2: wireRt.recommendedMm2,
+                          })
+                        }
+                        className="w-full py-1.5 px-2.5 rounded bg-orange-600 hover:bg-orange-700 text-white font-semibold text-[11px] transition-colors cursor-pointer"
+                      >
+                        تطبيق المقاس المناسب ({wireRt.recommendedMm2} mm²)
+                      </button>
+                    )}
+                    {simState.running && (
+                      <div className="text-[10px] opacity-80">
+                        أوقف المحاكاة لتعديل مقطع السلك أو طوله أو نوع المعدن.
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Cable Engineering Parameters */}
+                  {canEditWireProps && onUpdateWire && (
+                    <div className="space-y-2.5 pt-1 border-t border-slate-200 dark:border-slate-800">
+                      <div>
+                        <div className="flex items-center justify-between text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1.5">
+                          <span>مساحة المقطع (mm²) والقطر (Ø):</span>
+                          <span className="font-mono text-sky-700 dark:text-sky-300 font-bold">
+                            {wireSpec.crossSectionMm2} mm² · Ø{areaToDiameterMm(wireSpec.crossSectionMm2)} mm
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-4 gap-1">
+                          {presetSections.map((sec) => {
+                            const active = Math.abs(wireSpec.crossSectionMm2 - sec) < 0.01;
+                            return (
+                              <button
+                                key={sec}
+                                type="button"
+                                onClick={() =>
+                                  onUpdateWire(selectedWire.id, { crossSectionMm2: sec })
+                                }
+                                className={`py-1 px-1 rounded border text-center transition-colors cursor-pointer ${
+                                  active
+                                    ? 'border-sky-600 bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 font-bold'
+                                    : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300'
+                                }`}
+                              >
+                                <div className="text-[10px] font-mono leading-tight">{sec}</div>
+                                <div className="text-[8px] font-mono text-slate-400 leading-tight">
+                                  Ø{areaToDiameterMm(sec)}
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div>
+                        <div className="text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                          معدن الموصل والمقاومة النوعية (ρ20):
+                        </div>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          {(['copper', 'aluminum'] as ConductorMaterial[]).map((matKey) => {
+                            const info = WIRE_MATERIAL_CONSTANTS[matKey];
+                            const active = wireSpec.material === matKey;
+                            return (
+                              <button
+                                key={matKey}
+                                type="button"
+                                onClick={() =>
+                                  onUpdateWire(selectedWire.id, { material: matKey })
+                                }
+                                className={`py-1.5 px-2 rounded border text-right transition-colors cursor-pointer ${
+                                  active
+                                    ? 'border-sky-600 bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300'
+                                    : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
+                                }`}
+                              >
+                                <div className="text-[11px] font-bold">{info.nameAr}</div>
+                                <div className="text-[9px] font-mono text-slate-500 dark:text-slate-400">
+                                  ρ20 = {info.rho20} Ω·mm²/m
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div>
+                        <div className="flex items-center justify-between text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                          <span>طول السلك (m):</span>
+                          <span className="font-mono font-bold text-slate-800 dark:text-slate-200">
+                            {wireSpec.lengthMeters} متر
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="range"
+                            min={1}
+                            max={300}
+                            step={1}
+                            value={Math.min(300, wireSpec.lengthMeters)}
+                            onChange={(e) =>
+                              onUpdateWire(selectedWire.id, {
+                                lengthMeters: Number(e.target.value),
+                              })
+                            }
+                            className="flex-1 accent-sky-600 cursor-pointer"
+                          />
+                          <div className="w-20">
+                            <SmartNumberInput
+                              min={0.5}
+                              max={2000}
+                              step={1}
+                              value={wireSpec.lengthMeters}
+                              onChange={(val) =>
+                                onUpdateWire(selectedWire.id, { lengthMeters: val })
+                              }
+                              className="w-full px-2 py-1 text-xs rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-mono"
+                            />
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="block text-[10px] font-medium text-slate-500 dark:text-slate-400 mb-1">
+                            حرارة المحيط (°C)
+                          </label>
+                          <SmartNumberInput
+                            min={-10}
+                            max={60}
+                            step={1}
+                            value={wireSpec.ambientTempC}
+                            onChange={(val) =>
+                              onUpdateWire(selectedWire.id, { ambientTempC: val })
+                            }
+                            className="w-full px-2 py-1 text-xs rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 font-mono"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-medium text-slate-500 dark:text-slate-400 mb-1">
+                            نوع العزل (حد الحرارة)
+                          </label>
+                          <select
+                            value={wireSpec.insulationMaxTempC}
+                            onChange={(e) =>
+                              onUpdateWire(selectedWire.id, {
+                                insulationMaxTempC: Number(e.target.value),
+                              })
+                            }
+                            className="w-full px-2 py-1 text-xs rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                          >
+                            <option value={70}>PVC (70°C)</option>
+                            <option value={90}>XLPE (90°C)</option>
+                          </select>
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block text-[10px] font-medium text-slate-500 dark:text-slate-400 mb-1">
+                          طريقة التمديد (IEC 60364)
+                        </label>
+                        <select
+                          value={wireSpec.installMethod}
+                          onChange={(e) =>
+                            onUpdateWire(selectedWire.id, {
+                              installMethod: e.target.value as CableInstallationMethod,
+                            })
+                          }
+                          className="w-full px-2 py-1.5 text-xs rounded border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800"
+                        >
+                          {(['conduit', 'tray', 'free_air'] as CableInstallationMethod[]).map(
+                            (m) => (
+                              <option key={m} value={m}>
+                                {INSTALL_METHOD_LABEL_AR[m]}
+                              </option>
+                            )
+                          )}
+                        </select>
+                      </div>
+                    </div>
+                  )}
+                </>
               )}
-              <button
-                type="button"
-                onClick={onDeleteSelected}
-                className="w-full flex items-center justify-center gap-1.5 py-1.5 px-3 text-xs font-medium rounded border border-red-200 dark:border-red-900/60 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 cursor-pointer"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                حذف السلك
-              </button>
+
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                اضغط على أي مقطع من السلك أو زواياه في المخطط واسحبه لإزاحته ومنع تداخل الأسلاك.
+              </p>
+
+              {!simState.running && onUpdateWire && (
+                <div className="space-y-2 pt-1">
+                  <div className="text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                    لون السلك:
+                  </div>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {DISTINCT_WIRE_OPTIONS.map((opt) => {
+                      const isActive =
+                        (selectedWire.color ?? '').toLowerCase() === opt.color.toLowerCase();
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() =>
+                            onUpdateWire(selectedWire.id, {
+                              color: opt.color,
+                              wireType: opt.wireType,
+                            })
+                          }
+                          title={opt.label}
+                          className={`flex items-center justify-center gap-1 py-1.5 px-1.5 rounded border text-[10px] transition-colors cursor-pointer ${
+                            isActive
+                              ? 'border-sky-600 bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 font-semibold'
+                              : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
+                          }`}
+                        >
+                          <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${opt.dotClass}`} />
+                          <span className="truncate">{opt.label.split(' ')[0]}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {!simState.running && (
+                <div className="space-y-2 pt-1">
+                  {selectedWire.waypoints && selectedWire.waypoints.length > 0 && onUpdateWire && (
+                    <button
+                      type="button"
+                      onClick={() => onUpdateWire(selectedWire.id, { waypoints: undefined })}
+                      className="w-full flex items-center justify-center gap-1.5 py-1.5 px-3 text-xs font-medium rounded border border-sky-200 dark:border-sky-800 text-sky-700 dark:text-sky-300 hover:bg-sky-50 dark:hover:bg-sky-950/40 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      إعادة ضبط مسار السلك (تلقائي)
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={onDeleteSelected}
+                    className="w-full flex items-center justify-center gap-1.5 py-1.5 px-3 text-xs font-medium rounded border border-red-200 dark:border-red-900/60 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    حذف السلك
+                  </button>
+                </div>
+              )}
             </div>
-          )}
-        </div>
+          );
+        })()
       ) : (
         <div className="p-3.5 space-y-4">
           <div className="border-b border-slate-200 dark:border-slate-800 pb-2.5">

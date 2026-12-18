@@ -1156,6 +1156,49 @@ export const COMPONENT_CATALOG: Record<ComponentType, ComponentDefinition> = {
     descriptionAr: 'محرك هيدروليكي يدور يميناً أو يساراً حسب اتجاه تدفق الزيت المضغوط.',
     defaultProps: { maxPressureBar: 160, flowLpm: 25, loadFactor: 1 },
   },
+  water_tank: {
+    type: 'water_tank',
+    nameAr: 'خزان مياه الإطفاء (Fire Water Tank)',
+    nameEn: 'Fire Fighting Water Reservoir',
+    category: 'hydraulics',
+    defaultTagPrefix: 'WT',
+    width: 120,
+    height: 100,
+    terminals: [
+      { id: 'OUT', label: 'OUT', dx: 40, dy: 50 },
+    ],
+    descriptionAr: 'خزان مياه رئيسي لتغذية مضخات الحريق والجوّكي والديزل مع مؤشر مستوى المياه.',
+    defaultProps: { initialPressureBar: 7.2 },
+  },
+  water_pump: {
+    type: 'water_pump',
+    nameAr: 'مضخة مياه طرد مركزي (Centrifugal Fire Pump)',
+    nameEn: 'Centrifugal Water Pump Head',
+    category: 'hydraulics',
+    defaultTagPrefix: 'P',
+    width: 120,
+    height: 90,
+    terminals: [
+      { id: 'IN', label: 'IN', dx: -45, dy: 45 },
+      { id: 'OUT', label: 'OUT', dx: 45, dy: -45 },
+    ],
+    descriptionAr: 'رأس مضخة مياه طاردة مركزية ترتبط ميكانيكياً بمحرك كهربائي أو محرك ديزل (linkedMotorTag) لضخ المياه في شبكة الإطفاء.',
+    defaultProps: { maxPressureBar: 8.6, flowLpm: 2800, linkedMotorTag: 'M1' },
+  },
+  fire_hose: {
+    type: 'fire_hose',
+    nameAr: 'خرطوم إطفاء الماء وفوهة الرش (Fire Hose)',
+    nameEn: 'Fire Hose Reel & Nozzle',
+    category: 'hydraulics',
+    defaultTagPrefix: 'HOSE',
+    width: 130,
+    height: 90,
+    terminals: [
+      { id: 'IN', label: 'IN', dx: -65, dy: 0 },
+    ],
+    descriptionAr: 'بكرة خرطوم إطفاء حريق بصمام يدوي تفاعلي: انقر عليه أثناء المحاكاة لفتح صمام الماء ومحاكاة رش الماء وهبوط ضغط الشبكة.',
+    defaultProps: { initialOn: false, flowLpm: 1500 },
+  },
 
   // === PUSHBUTTONS, SWITCHES & SENSORS ===
   pushbutton_no: {

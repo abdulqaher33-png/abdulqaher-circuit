@@ -1880,6 +1880,137 @@ export const RealisticComponent2D: React.FC<RealisticComponent2DProps> = ({
         );
       }
 
+      case 'water_tank': {
+        const pBar = runtime?.pressureBar ?? 0;
+        const level = simRunning ? Math.max(70, Math.min(95, 85 + Math.sin(Date.now() / 700) * 1.5)) : 88;
+        const waterY = 34 - (level / 100) * 58;
+        return (
+          <g>
+            {/* Discharge / Suction port OUT(40, 50) */}
+            <line x1={40} y1={32} x2={40} y2={50} stroke="#0284c7" strokeWidth={4.5} />
+            {/* Steel Tank Enclosure */}
+            <rect x={-56} y={-42} width={112} height={80} rx={8} fill="#1e293b" stroke="#0f172a" strokeWidth={2} />
+            <rect x={-56} y={-42} width={112} height={15} rx={6} fill="#0369a1" />
+            <text x={0} y={-32} textAnchor="middle" fontSize={7.5} fontWeight={700} fill="#ffffff">
+              خزان مياه الإطفاء
+            </text>
+            {/* Translucent Cutaway Water Sight Window */}
+            <rect x={-48} y={-24} width={96} height={58} rx={4} fill="#0f172a" stroke="#38bdf8" strokeWidth={1} />
+            <rect x={-47} y={waterY} width={94} height={Math.max(4, 34 - waterY)} rx={2} fill="#0284c7" opacity={0.9} />
+            <line x1={-47} y1={waterY} x2={47} y2={waterY} stroke="#7dd3fc" strokeWidth={2} />
+            {/* Live Tank Badge */}
+            <rect x={-34} y={8} width={68} height={15} rx={3} fill="#020617" opacity={0.85} />
+            <text x={0} y={18.5} textAnchor="middle" fontSize={7.5} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill="#38bdf8">
+              H2O {Math.round(level)}% · {pBar.toFixed(1)}b
+            </text>
+          </g>
+        );
+      }
+
+      case 'water_pump': {
+        const pumping = simRunning && active;
+        const bar = runtime?.pressureBar ?? 0;
+        const flow = Math.round(runtime?.flowLpm ?? 0);
+        const angle = pumping ? (Date.now() / 6) % 360 : 0;
+        const linkTag = component.props.linkedMotorTag ?? 'M1';
+        return (
+          <g>
+            {/* Suction IN(-45, 45) & Discharge OUT(45, -45) */}
+            <line x1={-45} y1={24} x2={-45} y2={45} stroke="#0284c7" strokeWidth={4.5} />
+            <line x1={45} y1={-24} x2={45} y2={-45} stroke={pumping ? '#38bdf8' : '#0284c7'} strokeWidth={4.5} />
+            {/* Heavy Fire-Red Centrifugal Volute Housing */}
+            <rect x={-52} y={24} width={104} height={7} rx={2} fill="#334155" />
+            <rect x={-52} y={-28} width={104} height={54} rx={8} fill="#991b1b" stroke={pumping ? '#38bdf8' : '#450a0a'} strokeWidth={1.8} />
+            {/* Cutaway Impeller Chamber */}
+            <circle cx={-12} cy={-1} r={20} fill="#0c4a6e" stroke="#e2e8f0" strokeWidth={1.6} />
+            <g transform={`translate(-12, -1) rotate(${angle})`}>
+              {[0, 60, 120, 180, 240, 300].map((a) => (
+                <line
+                  key={a}
+                  x1={0}
+                  y1={0}
+                  x2={16 * Math.cos((a * Math.PI) / 180)}
+                  y2={16 * Math.sin((a * Math.PI) / 180)}
+                  stroke={pumping ? '#38bdf8' : '#94a3b8'}
+                  strokeWidth={2.6}
+                  strokeLinecap="round"
+                />
+              ))}
+              <circle cx={0} cy={0} r={5} fill="#f59e0b" />
+            </g>
+            {/* Status & Pressure Display */}
+            <rect x={12} y={-22} width={36} height={42} rx={3} fill="#020617" stroke="#334155" strokeWidth={1} />
+            <text x={30} y={-11} textAnchor="middle" fontSize={6.5} fontWeight={700} fill="#fbbf24">
+              {linkTag}
+            </text>
+            <text x={30} y={1} textAnchor="middle" fontSize={7.2} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={pumping ? '#38bdf8' : '#94a3b8'}>
+              {bar.toFixed(1)}b
+            </text>
+            <text x={30} y={13} textAnchor="middle" fontSize={5.8} fontFamily="IBM Plex Mono, monospace" fill={pumping ? '#22c55e' : '#64748b'}>
+              {pumping ? `${flow}L` : 'IDLE'}
+            </text>
+          </g>
+        );
+      }
+
+      case 'fire_hose': {
+        const isOpen = Boolean(interactive?.switches[component.id]);
+        const bar = runtime?.pressureBar ?? 0;
+        const spraying = simRunning && isOpen && bar > 0.6;
+        const flow = Math.round(runtime?.flowLpm ?? 0);
+        const phase = simRunning ? (Date.now() / 65) % 18 : 0;
+        return (
+          <g>
+            {/* Water Inlet Pipe IN(-65, 0) */}
+            <line x1={-65} y1={0} x2={-46} y2={0} stroke={bar > 0.6 ? '#0ea5e9' : '#0284c7'} strokeWidth={5} />
+            {/* Fire Hose Cabinet / Reel */}
+            <rect x={-48} y={-36} width={58} height={72} rx={6} fill="#b91c1c" stroke="#7f1d1d" strokeWidth={1.8} />
+            <circle cx={-19} cy={-4} r={21} fill="#dc2626" stroke="#fca5a5" strokeWidth={1.5} />
+            <circle cx={-19} cy={-4} r={14} fill="#991b1b" stroke="#fecaca" strokeWidth={2.5} strokeDasharray="6 3" />
+            <circle cx={-19} cy={-4} r={5} fill="#fbbf24" />
+            {/* Interactive Valve Wheel / Handle */}
+            <rect x={-42} y={20} width={46} height={13} rx={3} fill={isOpen ? '#15803d' : '#1e293b'} stroke={isOpen ? '#4ade80' : '#475569'} strokeWidth={1} />
+            <text x={-19} y={29} textAnchor="middle" fontSize={6.5} fontWeight={700} fill="#ffffff">
+              {isOpen ? 'OPEN فتح' : 'CLOSED إغلاق'}
+            </text>
+            {/* Brass Branchpipe Nozzle */}
+            <polygon points="10,-7 34,-3 34,3 10,7" fill="#d97706" stroke="#92400e" strokeWidth={1.2} />
+            <rect x={34} y={-4} width={6} height={8} rx={1} fill="#fbbf24" />
+            {/* Animated High-Pressure Water Spray Jet */}
+            {spraying && (
+              <g>
+                <path
+                  d="M 40,0 L 66,-14 L 66,14 Z"
+                  fill="#38bdf8"
+                  opacity={0.28}
+                />
+                {[-9, -3, 3, 9].map((dy, i) => (
+                  <line
+                    key={i}
+                    x1={40 + ((phase + i * 4) % 10)}
+                    y1={dy * 0.25}
+                    x2={64}
+                    y2={dy * 1.4}
+                    stroke={i % 2 === 0 ? '#7dd3fc' : '#e0f2fe'}
+                    strokeWidth={2}
+                    strokeDasharray="5 4"
+                    strokeLinecap="round"
+                  />
+                ))}
+              </g>
+            )}
+            {/* Live Pressure & Flow Badge */}
+            <rect x={10} y={-34} width={52} height={22} rx={3} fill="#020617" stroke={spraying ? '#38bdf8' : '#334155'} strokeWidth={1} />
+            <text x={36} y={-24} textAnchor="middle" fontSize={7} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={bar > 0.6 ? '#38bdf8' : '#94a3b8'}>
+              {bar.toFixed(1)} BAR
+            </text>
+            <text x={36} y={-15} textAnchor="middle" fontSize={6} fontFamily="IBM Plex Mono, monospace" fill={spraying ? '#4ade80' : '#64748b'}>
+              {spraying ? `${flow} L/m` : 'READY'}
+            </text>
+          </g>
+        );
+      }
+
       case 'plc_cpu':
       case 'plc_s7_1200_ext':
       case 'plc_logo':
@@ -2365,26 +2496,36 @@ export const RealisticComponent2D: React.FC<RealisticComponent2DProps> = ({
 
       case 'diesel_pump': {
         const pumping = simRunning && active;
-        const angle = pumping ? (Date.now() / 8) % 360 : 0;
+        const angle = pumping ? (Date.now() / 6) % 360 : 0;
+        const rpm = Math.round(runtime?.rpm ?? 0);
+        const bar = runtime?.pressureBar ?? 0;
         return (
           <g>
-            {/* Electric Motor casing */}
-            <rect x={-52} y={-36} width={54} height={72} rx={6} fill="#0284c7" stroke="#0369a1" strokeWidth={1.6} />
-            {/* Motor cooling fins */}
+            {/* Diesel Engine / 24V Starter Block */}
+            <rect x={-54} y={-36} width={58} height={72} rx={6} fill={pumping ? '#b91c1c' : '#991b1b'} stroke={pumping ? '#f59e0b' : '#450a0a'} strokeWidth={1.8} />
+            {/* Engine Cooling Fins */}
             {[-24, -12, 0, 12, 24].map((y) => (
-              <line key={y} x1={-52} y1={y} x2={2} y2={y} stroke="#0369a1" strokeWidth={1.2} />
+              <line key={y} x1={-54} y1={y} x2={4} y2={y} stroke="#7f1d1d" strokeWidth={1.3} />
             ))}
-            {/* Gear Pump Head */}
-            <rect x={6} y={-28} width={46} height={56} rx={4} fill="#334155" stroke="#1e293b" strokeWidth={1.5} />
-            {/* Spinning pump gears visual */}
-            <g transform={`translate(29, 0) rotate(${angle})`}>
+            <rect x={-48} y={-28} width={46} height={16} rx={2} fill="#020617" />
+            <text x={-25} y={-17} textAnchor="middle" fontSize={6.5} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill={pumping ? '#4ade80' : '#94a3b8'}>
+              {pumping ? `${rpm} RPM` : 'DIESEL OFF'}
+            </text>
+            {/* Gear / Fuel Injection Pump Head */}
+            <rect x={6} y={-28} width={48} height={56} rx={4} fill="#334155" stroke="#1e293b" strokeWidth={1.5} />
+            {/* Spinning Pump Impeller */}
+            <g transform={`translate(30, -2) rotate(${angle})`}>
               <circle cx={0} cy={0} r={12} fill="#475569" stroke="#94a3b8" strokeWidth={1.5} />
-              <line x1={-10} y1={0} x2={10} y2={0} stroke="#f59e0b" strokeWidth={2} />
-              <line x1={0} y1={-10} x2={0} y2={10} stroke="#f59e0b" strokeWidth={2} />
+              <line x1={-10} y1={0} x2={10} y2={0} stroke="#f59e0b" strokeWidth={2.4} />
+              <line x1={0} y1={-10} x2={0} y2={10} stroke="#f59e0b" strokeWidth={2.4} />
             </g>
-            {/* Fuel flow arrows */}
-            <text x={29} y={22} textAnchor="middle" fontSize={6} fontWeight={700} fill="#f59e0b">
-              {pumping ? '25 BAR' : 'DIESEL PUMP'}
+            {/* Running Pilot & Pressure Readout */}
+            <circle cx={-44} cy={22} r={3.5} fill={pumping ? '#22c55e' : '#475569'} />
+            <text x={-20} y={24} textAnchor="middle" fontSize={6} fontWeight={700} fill="#fef3c7">
+              {pumping ? 'RUN' : 'STBY'}
+            </text>
+            <text x={30} y={22} textAnchor="middle" fontSize={6.2} fontFamily="IBM Plex Mono, monospace" fontWeight={700} fill="#f59e0b">
+              {pumping ? `${(bar || 8.5).toFixed(1)}b` : 'DIESEL'}
             </text>
           </g>
         );

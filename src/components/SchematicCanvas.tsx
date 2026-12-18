@@ -21,6 +21,7 @@ import {
 } from '../utils/geometry';
 import { RealisticComponent2D } from './RealisticComponent2D';
 import { SchematicSymbol } from './SchematicSymbol';
+import { areaToDiameterMm, inferDefaultWireSpec } from '../engine/wirePhysics';
 
 export type EditorTool = 'select' | 'wire' | 'pan';
 export type ComponentVisualStyle = 'realistic' | 'iec';
@@ -110,6 +111,7 @@ const POTENTIAL_COLORS: Record<Potential, string> = {
   AIR_E: '#67e8f9',
   HYD_P: '#f97316',
   HYD_T: '#b45309',
+  WATER_P: '#0284c7',
 };
 
 const INTERACTIVE_TYPES = new Set<ComponentType>([
@@ -135,6 +137,7 @@ const INTERACTIVE_TYPES = new Set<ComponentType>([
   'valve_5_2_sol',
   'valve_5_2_dbl',
   'valve_4_3_hyd',
+  'fire_hose',
   'vfd_inverter',
   'servo_drive',
   'stepper_driver',
@@ -747,10 +750,11 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
     segIdx: number,
     pts: WirePoint[]
   ) => {
-    if (!e.isPrimary || simState.running || spacePanHeld || tool === 'pan' || wiring) return;
+    if (!e.isPrimary || spacePanHeld || tool === 'pan' || wiring) return;
     if (e.button !== 0) return;
     e.stopPropagation();
     onSelectWire(wireId);
+    if (simState.running) return;
     setDraggingWireId(wireId);
     tryCaptureSvg(e.pointerId);
     dragRef.current = {
@@ -876,7 +880,9 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
             const livePot = simState.running ? simState.energizedWires[w.id] : undefined;
             const isFluidHose = w.wireType === 'pneumatic' || w.wireType === 'hydraulic';
             const isHydraulicPipe =
-              w.wireType === 'hydraulic' || livePot === 'HYD_P' || livePot === 'HYD_T';
+              w.wireType === 'hydraulic' || livePot === 'HYD_P' || livePot === 'HYD_T' || livePot === 'WATER_P';
+            const isWaterPipe =
+              livePot === 'WATER_P' || (w.wireType === 'hydraulic' && w.color === '#0284c7');
             const isLiveHot =
               livePot === 'L1' ||
               livePot === 'L2' ||
@@ -884,15 +890,20 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
               livePot === 'P48' ||
               livePot === 'P24' ||
               livePot === 'AIR_P' ||
-              livePot === 'HYD_P';
+              livePot === 'HYD_P' ||
+              livePot === 'WATER_P';
 
             const baseStroke = simState.running
               ? livePot && livePot !== 'energized'
-                ? livePot === 'HYD_P'
+                ? livePot === 'WATER_P'
+                  ? '#0ea5e9'
+                  : livePot === 'HYD_P'
                   ? '#ea580c'
                   : livePot === 'HYD_T'
                   ? '#fbbf24'
                   : POTENTIAL_COLORS[livePot]
+                : isWaterPipe
+                ? '#0284c7'
                 : isHydraulicPipe
                 ? '#d97706'
                 : '#64748b'
@@ -901,7 +912,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
             const isWireHovered = hoveredWireSeg?.wireId === w.id;
             const canEditWires = !simState.running && !wiring && tool !== 'pan' && !spacePanHeld;
             const showHydArrows =
-              simState.running && (livePot === 'HYD_P' || livePot === 'HYD_T');
+              simState.running && (livePot === 'HYD_P' || livePot === 'HYD_T' || livePot === 'WATER_P');
             const isDedicatedReturnLine =
               w.fromTerminalId === 'T' ||
               w.fromTerminalId === 'OUT' ||
@@ -909,14 +920,56 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
               w.toTerminalId === 'IN';
             const reverseArrow = livePot === 'HYD_T' && !isDedicatedReturnLine;
 
+            const wireRt = !isFluidHose ? simState.wiresRuntime?.[w.id] : undefined;
+            const wireSpecArea =
+              !isFluidHose
+                ? wireRt?.crossSectionMm2 ??
+                  w.crossSectionMm2 ??
+                  inferDefaultWireSpec(w, componentsMap).crossSectionMm2
+                : 0;
+            const gaugeBoost = !isFluidHose
+              ? Math.min(2.2, Math.max(0, Math.log10(Math.max(1, wireSpecArea)) * 1.15))
+              : 0;
+            const wireThermalStatus = simState.running ? wireRt?.status : undefined;
+            const isOverheated =
+              wireThermalStatus === 'overload' || wireThermalStatus === 'critical';
+
+            // Longest segment midpoint for optional thermal / spec badge
+            let badgeMid: WirePoint | null = null;
+            if ((isOverheated || (isSelected && !isFluidHose)) && pts.length >= 2) {
+              let bestLen = -1;
+              for (let s = 0; s < pts.length - 1; s++) {
+                const l = Math.hypot(pts[s + 1].x - pts[s].x, pts[s + 1].y - pts[s].y);
+                if (l > bestLen) {
+                  bestLen = l;
+                  badgeMid = {
+                    x: (pts[s].x + pts[s + 1].x) / 2,
+                    y: (pts[s].y + pts[s + 1].y) / 2,
+                  };
+                }
+              }
+            }
+
             return (
               <g key={w.id}>
+                {isOverheated && (
+                  <path
+                    d={pathD}
+                    fill="none"
+                    stroke={wireThermalStatus === 'critical' ? '#ef4444' : '#f97316'}
+                    strokeWidth={(isSelected ? 10 : 8.2) + gaugeBoost}
+                    strokeOpacity={wireThermalStatus === 'critical' ? 0.5 : 0.34}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    pointerEvents="none"
+                  />
+                )}
                 {(isSelected || (isWireHovered && canEditWires)) && (
                   <path
                     d={pathD}
                     fill="none"
                     stroke="#0284c7"
-                    strokeWidth={isSelected ? 8 : 6}
+                    strokeWidth={(isSelected ? 8 : 6) + gaugeBoost}
                     strokeOpacity={isSelected ? 0.28 : 0.16}
                     strokeLinecap="round"
                     strokeLinejoin="round"
@@ -927,7 +980,15 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
                   <path
                     d={pathD}
                     fill="none"
-                    stroke={livePot === 'HYD_P' ? '#7c2d12' : livePot === 'HYD_T' ? '#78350f' : '#475569'}
+                    stroke={
+                      livePot === 'WATER_P' || isWaterPipe
+                        ? '#0c4a6e'
+                        : livePot === 'HYD_P'
+                        ? '#7c2d12'
+                        : livePot === 'HYD_T'
+                        ? '#78350f'
+                        : '#475569'
+                    }
                     strokeWidth={6.6}
                     strokeOpacity={simState.running && !livePot ? 0.45 : 0.92}
                     strokeLinecap="round"
@@ -943,14 +1004,14 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
                     isHydraulicPipe
                       ? 3.8
                       : isSelected || isDraggingThisWire
-                      ? 3.2
+                      ? 3.0 + gaugeBoost
                       : isLiveHot
                       ? isFluidHose
                         ? 3.2
-                        : 2.4
+                        : 2.2 + gaugeBoost
                       : isFluidHose
                       ? 2.5
-                      : 1.9
+                      : 1.8 + gaugeBoost
                   }
                   strokeOpacity={simState.running && !livePot ? (isHydraulicPipe ? 0.55 : 0.38) : 1}
                   strokeDasharray={w.wireType === 'PE' ? '5 4' : undefined}
@@ -970,6 +1031,57 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
                     strokeLinejoin="round"
                     pointerEvents="none"
                   />
+                )}
+                {badgeMid && (isOverheated || (isSelected && !isFluidHose)) && (
+                  <g transform={`translate(${badgeMid.x}, ${badgeMid.y - 12})`} pointerEvents="none">
+                    {(() => {
+                      const label =
+                        simState.running && wireRt
+                          ? isOverheated
+                            ? `🔥 ${wireRt.temperatureC.toFixed(0)}°C · ${wireRt.currentAmps}A (${wireSpecArea}mm²)`
+                            : `${wireSpecArea}mm² · Ø${areaToDiameterMm(wireSpecArea)} · ${wireRt.currentAmps}A · ${wireRt.temperatureC.toFixed(0)}°C`
+                          : `${wireSpecArea}mm² · Ø${areaToDiameterMm(wireSpecArea)}mm`;
+                      const boxW = Math.max(76, label.length * 5.6 + 14);
+                      const bg =
+                        wireThermalStatus === 'critical'
+                          ? '#991b1b'
+                          : wireThermalStatus === 'overload'
+                          ? '#9a3412'
+                          : '#0f172a';
+                      const bd =
+                        wireThermalStatus === 'critical'
+                          ? '#f87171'
+                          : wireThermalStatus === 'overload'
+                          ? '#fb923c'
+                          : '#38bdf8';
+                      return (
+                        <>
+                          <rect
+                            x={-boxW / 2}
+                            y={-9}
+                            width={boxW}
+                            height={18}
+                            rx={5}
+                            fill={bg}
+                            fillOpacity={0.93}
+                            stroke={bd}
+                            strokeWidth={1.1}
+                          />
+                          <text
+                            x={0}
+                            y={3}
+                            textAnchor="middle"
+                            fill="#ffffff"
+                            fontSize={9}
+                            fontFamily="monospace"
+                            fontWeight={700}
+                          >
+                            {label}
+                          </text>
+                        </>
+                      );
+                    })()}
+                  </g>
                 )}
                 {showHydArrows &&
                   pts.slice(0, -1).map((a, sIdx) => {
@@ -1032,13 +1144,15 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
                         }}
                         onPointerDown={(e) => handleWireSegmentPointerDown(e, w.id, idx, pts)}
                         onClick={(e) => {
-                          if (wiring || simState.running) return;
+                          if (wiring || spacePanHeld || tool === 'pan') return;
                           e.stopPropagation();
                           onSelectWire(w.id);
                         }}
                         className={
                           !canEditWires
-                            ? ''
+                            ? !wiring && tool !== 'pan' && !spacePanHeld
+                              ? 'cursor-pointer'
+                              : ''
                             : isHoriz
                             ? 'cursor-ns-resize'
                             : 'cursor-ew-resize'
