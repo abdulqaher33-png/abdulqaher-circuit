@@ -44,20 +44,27 @@ export interface MobileBackHandlers {
   clearSelection: () => void;
 }
 
+const PRESS_AGAIN_WINDOW_MS = 2500;
+
 /**
  * Custom hook to intercept physical Android / iOS back button, browser back, & swipe-back gestures.
- * Priority stack before root exit confirmation dialog:
+ * Priority stack before root exit flow:
  * 1. If exit confirmation dialog is already open, close it (cancel exit).
  * 2. Close topmost active modal or popup.
- * 3. Close open mobile sidebar drawers.
+ * 3. Close open side drawer/menu.
  * 4. Step back inside active workspace sub-view (e.g. PLC sub-tabs -> OB1).
  * 5. Return from 3D / PLC mode back to 2D workspace.
  * 6. Deselect current component or wire.
- * 7. At root, open "هل تريد الخروج من التطبيق؟ (نعم / لا)" confirmation modal.
+ * 7. At root:
+ *    - First press shows toast: "للخروج اضغط مرة أخرى"
+ *    - Second press within 2.5s opens confirmation modal: "هل تريد الخروج؟ (نعم / لا)"
  */
 export function useMobileBackButton(handlers: MobileBackHandlers) {
   const [showExitConfirm, setShowExitConfirm] = useState(false);
+  const [showPressAgainToast, setShowPressAgainToast] = useState(false);
   const showExitConfirmRef = useRef(false);
+  const pressAgainArmedRef = useRef(false);
+  const pressAgainTimerRef = useRef<number | null>(null);
   const allowBrowserExitRef = useRef(false);
 
   const handlersRef = useRef(handlers);
@@ -69,47 +76,78 @@ export function useMobileBackButton(handlers: MobileBackHandlers) {
     showExitConfirmRef.current = showExitConfirm;
   }, [showExitConfirm]);
 
-  const handleBackAction = (): boolean => {
+  const clearPressAgainTimer = useCallback(() => {
+    if (pressAgainTimerRef.current !== null) {
+      window.clearTimeout(pressAgainTimerRef.current);
+      pressAgainTimerRef.current = null;
+    }
+    pressAgainArmedRef.current = false;
+    setShowPressAgainToast(false);
+  }, []);
+
+  const triggerBack = useCallback(() => {
     if (showExitConfirmRef.current) {
       setShowExitConfirm(false);
-      return true;
+      clearPressAgainTimer();
+      return;
     }
 
     const h = handlersRef.current;
 
     // 1. Close topmost open modal/popup if any
     if (h.closeTopModal()) {
-      return true;
+      clearPressAgainTimer();
+      return;
     }
 
-    // 2. Close open mobile side drawer if any
+    // 2. Close open side drawer/menu if any
     if (h.isMobileDrawerOpen) {
       h.closeMobileDrawers();
-      return true;
+      clearPressAgainTimer();
+      return;
     }
 
     // 3. Step back within current view (e.g., sub-tabs in TIA PLC workspace)
     if (h.stepBackInView && h.stepBackInView()) {
-      return true;
+      clearPressAgainTimer();
+      return;
     }
 
     // 4. Return to 2D workspace if currently in PLC or 3D view
     if (h.viewMode !== '2d') {
       h.setViewMode('2d');
-      return true;
+      clearPressAgainTimer();
+      return;
     }
 
     // 5. Deselect active component or wire if any
     if (h.hasSelection) {
       h.clearSelection();
-      return true;
+      clearPressAgainTimer();
+      return;
     }
 
-    return false;
-  };
+    // 6. At root screen: two-step exit prompt
+    if (pressAgainArmedRef.current) {
+      clearPressAgainTimer();
+      setShowExitConfirm(true);
+    } else {
+      pressAgainArmedRef.current = true;
+      setShowPressAgainToast(true);
+      if (pressAgainTimerRef.current !== null) {
+        window.clearTimeout(pressAgainTimerRef.current);
+      }
+      pressAgainTimerRef.current = window.setTimeout(() => {
+        pressAgainArmedRef.current = false;
+        pressAgainTimerRef.current = null;
+        setShowPressAgainToast(false);
+      }, PRESS_AGAIN_WINDOW_MS);
+    }
+  }, [clearPressAgainTimer]);
 
   const confirmExit = useCallback(() => {
     setShowExitConfirm(false);
+    clearPressAgainTimer();
     const capApp = (window as unknown as {
       Capacitor?: { Plugins?: { App?: { exitApp?: () => void } } };
     })?.Capacitor?.Plugins?.App;
@@ -132,11 +170,12 @@ export function useMobileBackButton(handlers: MobileBackHandlers) {
     } catch {
       // Ignored
     }
-  }, []);
+  }, [clearPressAgainTimer]);
 
   const cancelExit = useCallback(() => {
     setShowExitConfirm(false);
-  }, []);
+    clearPressAgainTimer();
+  }, [clearPressAgainTimer]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -153,35 +192,23 @@ export function useMobileBackButton(handlers: MobileBackHandlers) {
         return;
       }
 
-      const handled = handleBackAction();
-      if (handled) {
-        try {
-          window.history.pushState({ appActive: true }, '');
-        } catch {
-          // Ignored
-        }
-      } else {
-        setShowExitConfirm(true);
-        try {
-          window.history.pushState({ appActive: true }, '');
-        } catch {
-          // Ignored
-        }
+      triggerBack();
+      try {
+        window.history.pushState({ appActive: true }, '');
+      } catch {
+        // Ignored
       }
     };
 
     const onDocumentBackButton = (e: Event) => {
       e.preventDefault();
-      const handled = handleBackAction();
-      if (!handled) {
-        setShowExitConfirm(true);
-      }
+      triggerBack();
     };
 
     window.addEventListener('popstate', onPopState);
     document.addEventListener('backbutton', onDocumentBackButton, false);
 
-    // Capacitor Native Android Back Button Integration
+    // Capacitor Native Android Back Button Integration (@capacitor/app)
     let capacitorRemove: (() => void) | undefined;
     const capacitorApp = (window as unknown as {
       Capacitor?: {
@@ -199,10 +226,7 @@ export function useMobileBackButton(handlers: MobileBackHandlers) {
 
     if (capacitorApp?.addListener) {
       const res = capacitorApp.addListener('backButton', () => {
-        const handled = handleBackAction();
-        if (!handled) {
-          setShowExitConfirm(true);
-        }
+        triggerBack();
       });
 
       if (res && typeof (res as Promise<unknown>).then === 'function') {
@@ -218,10 +242,14 @@ export function useMobileBackButton(handlers: MobileBackHandlers) {
       window.removeEventListener('popstate', onPopState);
       document.removeEventListener('backbutton', onDocumentBackButton, false);
       if (capacitorRemove) capacitorRemove();
+      if (pressAgainTimerRef.current !== null) {
+        window.clearTimeout(pressAgainTimerRef.current);
+      }
     };
-  }, []);
+  }, [triggerBack]);
 
   return {
+    showPressAgainToast,
     showExitConfirm,
     confirmExit,
     cancelExit,

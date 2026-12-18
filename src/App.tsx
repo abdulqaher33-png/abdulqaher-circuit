@@ -240,6 +240,10 @@ export default function App() {
 
   // Mobile Hardware Back Button & Back Gesture Handler
   const closeTopModal = useCallback((): boolean => {
+    if (googlePlayModalOpen) {
+      setGooglePlayModalOpen(false);
+      return true;
+    }
     if (plcDropPromptComp) {
       setPlcDropPromptComp(null);
       return true;
@@ -322,6 +326,7 @@ export default function App() {
     bomOpen,
     guideOpen,
     aboutOpen,
+    googlePlayModalOpen,
   ]);
 
   const plcBackStepRef = useRef<(() => boolean) | null>(null);
@@ -329,7 +334,7 @@ export default function App() {
     plcBackStepRef.current = fn;
   }, []);
 
-  const { showExitConfirm, confirmExit, cancelExit } = useMobileBackButton({
+  const { showPressAgainToast, showExitConfirm, confirmExit, cancelExit } = useMobileBackButton({
     closeTopModal,
     stepBackInView: () => {
       if (viewMode === 'plc' && plcBackStepRef.current) {
@@ -340,9 +345,10 @@ export default function App() {
     viewMode,
     setViewMode,
     isMobileDrawerOpen:
-      typeof window !== 'undefined' &&
-      window.innerWidth < 1024 &&
-      Boolean(libraryOpen || propertiesOpen || menuOpen),
+      Boolean(menuOpen) ||
+      (typeof window !== 'undefined' &&
+        window.innerWidth < 1024 &&
+        Boolean(libraryOpen || propertiesOpen)),
     closeMobileDrawers: () => {
       setLibraryOpen(false);
       setPropertiesOpen(false);
@@ -3026,6 +3032,18 @@ export default function App() {
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Two-step Mobile Back Press Toast ("للخروج اضغط مرة أخرى") */}
+      {showPressAgainToast && !showExitConfirm && (
+        <div
+          role="status"
+          aria-live="polite"
+          dir="rtl"
+          className="no-print fixed bottom-16 left-1/2 -translate-x-1/2 z-[9998] px-5 py-2.5 rounded-full bg-slate-900/95 dark:bg-slate-800/95 text-white text-xs sm:text-sm font-bold shadow-2xl border border-slate-700/70 backdrop-blur-md animate-in fade-in slide-in-from-bottom-2 duration-150 whitespace-nowrap"
+        >
+          للخروج اضغط مرة أخرى
         </div>
       )}
 
