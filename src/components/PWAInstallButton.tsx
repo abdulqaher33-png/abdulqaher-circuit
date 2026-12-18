@@ -7,8 +7,20 @@ export const PWAInstallButton: React.FC = () => {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showGuide, setShowGuide] = useState(false);
 
-  // If already running as an installed PWA (standalone mode), hide the install button
-  if (isInstalled) {
+  // Helper to check if running inside Capacitor native mobile app
+  const isNativeMobile = (() => {
+    if (typeof window === 'undefined') return false;
+    const cap = (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean; getPlatform?: () => string } }).Capacitor;
+    if (!cap) return false;
+    if (typeof cap.isNativePlatform === 'function') {
+      return Boolean(cap.isNativePlatform());
+    }
+    const p = cap.getPlatform?.();
+    return p === 'android' || p === 'ios';
+  })();
+
+  // If already running as an installed PWA or inside Capacitor native mobile app, hide the install button completely
+  if (isInstalled || isNativeMobile) {
     return null;
   }
 

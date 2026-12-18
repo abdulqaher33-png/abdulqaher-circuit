@@ -470,24 +470,37 @@ export async function saveExportedFile(
   blob: Blob,
   options?: { textContent?: string; base64Data?: string }
 ): Promise<ExportResult> {
-  if (isCapacitorNativePlatform()) {
-    const nativeSaved = await saveViaCapacitorFilesystem(fileName, {
-      textContent: options?.textContent,
-      base64Data: options?.base64Data,
-      blob,
-    });
-    return {
-      fileName,
-      isNative: true,
-      savedUri: nativeSaved.savedUri,
-      savedPathLabel: nativeSaved.savedPathLabel,
-    };
+  const isNative = isCapacitorNativePlatform();
+  const cap = getCapacitor();
+  const hasFilesystem =
+    isNative &&
+    (Boolean(cap?.Plugins?.Filesystem?.writeFile) ||
+      (typeof window !== 'undefined' &&
+        (window as unknown as { Capacitor?: { isPluginAvailable?: (n: string) => boolean } }).Capacitor?.isPluginAvailable?.('Filesystem')));
+
+  if (isNative && hasFilesystem) {
+    try {
+      const nativeSaved = await saveViaCapacitorFilesystem(fileName, {
+        textContent: options?.textContent,
+        base64Data: options?.base64Data,
+        blob,
+      });
+      return {
+        fileName,
+        isNative: true,
+        savedUri: nativeSaved.savedUri,
+        savedPathLabel: nativeSaved.savedPathLabel,
+      };
+    } catch (err) {
+      console.warn('Native filesystem write failed, falling back to browser download/share:', err);
+    }
   }
 
   triggerBrowserDownload(blob, fileName);
   return {
     fileName,
     isNative: false,
+    savedPathLabel: `المتصفح / التنزيلات (${fileName})`,
   };
 }
 
