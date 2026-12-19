@@ -346,10 +346,9 @@ export default function App() {
     viewMode,
     setViewMode,
     isMobileDrawerOpen:
-      Boolean(menuOpen) ||
-      (typeof window !== 'undefined' &&
-        window.innerWidth < 1024 &&
-        Boolean(libraryOpen || propertiesOpen)),
+      typeof window !== 'undefined' && window.innerWidth < 1024
+        ? Boolean(menuOpen || libraryOpen || propertiesOpen)
+        : false,
     closeMobileDrawers: () => {
       setLibraryOpen(false);
       setPropertiesOpen(false);
@@ -3041,7 +3040,7 @@ export default function App() {
           role="status"
           aria-live="polite"
           dir="rtl"
-          className="no-print fixed bottom-16 left-1/2 -translate-x-1/2 z-[9998] px-5 py-2.5 rounded-full bg-slate-900/95 dark:bg-slate-800/95 text-white text-xs sm:text-sm font-bold shadow-2xl border border-slate-700/70 backdrop-blur-md animate-in fade-in slide-in-from-bottom-2 duration-150 whitespace-nowrap"
+          className="no-print fixed bottom-20 sm:bottom-16 left-1/2 -translate-x-1/2 z-[9998] px-5 py-2.5 rounded-full bg-slate-900/95 dark:bg-slate-800/95 text-white text-xs sm:text-sm font-bold shadow-2xl border border-slate-700/70 backdrop-blur-md animate-in fade-in slide-in-from-bottom-2 duration-150 whitespace-nowrap"
         >
           للخروج اضغط مرة أخرى
         </div>

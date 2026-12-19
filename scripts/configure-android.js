@@ -159,8 +159,16 @@ function updateAndroidManifest() {
     );
   }
 
+  // Ensure Android 13-16 predictive back gesture routes to Capacitor @capacitor/app backButton listener
+  if (!manifest.includes('android:enableOnBackInvokedCallback')) {
+    manifest = manifest.replace(
+      '<application',
+      '<application android:enableOnBackInvokedCallback="false"'
+    );
+  }
+
   fs.writeFileSync(manifestPath, manifest, 'utf-8');
-  console.log('Updated AndroidManifest.xml with external storage export permissions.');
+  console.log('Updated AndroidManifest.xml with external storage export permissions and back button compatibility.');
 }
 
 async function run() {
